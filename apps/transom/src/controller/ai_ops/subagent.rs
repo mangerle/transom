@@ -24,7 +24,7 @@ use super::app_bridge::{
 use super::event_pump::{AgentPumpSink, drive_agent_pump};
 use super::hooks_exec::ControllerHookExecutor;
 use super::task_runner::{ManagedTaskHandle, ManagedTaskRegistry};
-use crate::controller::ai_ops::control::AiApprovalMap;
+use crate::controller::ai_ops::AiRunResources;
 
 pub(in crate::controller) struct ControllerSubagentRunner {
     pub(in crate::controller) parent_run_id: String,
@@ -41,7 +41,7 @@ pub(in crate::controller) struct ControllerSubagentRunner {
     pub(in crate::controller) app_bridge_deps: AppBridgeDeps,
     pub(in crate::controller) tasks: Arc<ManagedTaskRegistry>,
     pub(in crate::controller) subagent_histories: Arc<Mutex<HashMap<String, Vec<SessionEntry>>>>,
-    pub(in crate::controller) approvals: AiApprovalMap,
+    pub(in crate::controller) run_resources: AiRunResources,
     pub(in crate::controller) event_tx: flume::Sender<AppEvent>,
     pub(in crate::controller) parent_cancel: CancellationToken,
 }
@@ -52,7 +52,7 @@ struct SubagentPumpSink {
     conversation_id: Option<String>,
     is_readonly: bool,
     task_handle: ManagedTaskHandle,
-    approvals: AiApprovalMap,
+    run_resources: AiRunResources,
     event_tx: flume::Sender<AppEvent>,
     final_text: String,
 }
@@ -92,7 +92,9 @@ impl AgentPumpSink for SubagentPumpSink {
                         .emit_chunk("[已拦截只读子 Agent 的写操作请求]\n");
                 } else {
                     let request_id = Uuid::new_v4().to_string();
-                    self.approvals.lock().insert(
+                    let owner = self.task_handle.task_id.clone();
+                    self.run_resources.register_approval(
+                        Some(&owner),
                         ApprovalRequestId::from(request_id.as_str()),
                         approval.respond,
                     );
@@ -145,9 +147,11 @@ impl SubagentRunner for ControllerSubagentRunner {
             req.call_id.clone(),
         );
         let child_cancel = task_handle.cancel.clone();
+        let mut resource_guard = self.run_resources.guard(task_handle.task_id.clone());
 
         let mut deps = self.app_bridge_deps.clone();
         deps.set_cancel(child_cancel.clone());
+        deps.set_owner_run_id(task_handle.task_id.clone());
         let target_resolver = Arc::new(ControllerTargetResolver::new(deps.clone()));
         let app_bridge: Arc<dyn transom_ai::AppActionBridge> =
             Arc::new(ControllerAppActionBridge::new(deps));
@@ -259,7 +263,7 @@ impl SubagentRunner for ControllerSubagentRunner {
             conversation_id: self.app_bridge_deps.target.conversation_id.clone(),
             is_readonly,
             task_handle,
-            approvals: self.approvals.clone(),
+            run_resources: self.run_resources.clone(),
             event_tx: self.event_tx.clone(),
             final_text: String::new(),
         };
@@ -284,6 +288,7 @@ impl SubagentRunner for ControllerSubagentRunner {
                 &mut sink,
             )
             .await;
+            resource_guard.finish();
             let SubagentPumpSink {
                 task_handle,
                 final_text,

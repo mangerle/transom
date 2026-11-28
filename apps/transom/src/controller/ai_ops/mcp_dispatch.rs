@@ -118,9 +118,9 @@ pub(super) async fn enforce_decision(
         PolicyDecision::RequireApproval => {
             let request_id = Uuid::new_v4().to_string();
             let (tx, rx) = oneshot::channel();
-            snap.approvals
-                .lock()
-                .insert(ApprovalRequestId::from(request_id.as_str()), tx);
+            let approval_id = ApprovalRequestId::from(request_id.as_str());
+            snap.run_resources
+                .register_approval(None, approval_id.clone(), tx);
             let dto = AiApprovalDto {
                 request_id: request_id.clone(),
                 owner_run_id: "mcp-external".to_owned(),
@@ -144,16 +144,12 @@ pub(super) async fn enforce_decision(
                 .await
                 .is_err()
             {
-                snap.approvals
-                    .lock()
-                    .remove(&ApprovalRequestId::from(request_id.as_str()));
+                snap.run_resources.take_approval(&approval_id);
                 return Err("UI 事件通道已关闭，无法请求人工审批".to_owned());
             }
             tokio::select! {
                 _ = cancel.cancelled() => {
-                    snap.approvals
-                        .lock()
-                        .remove(&ApprovalRequestId::from(request_id.as_str()));
+                    snap.run_resources.take_approval(&approval_id);
                     Err("Transom 正在退出，审批已取消".to_owned())
                 }
                 res = tokio::time::timeout(MCP_APPROVAL_TIMEOUT, rx) => match res {
@@ -164,9 +160,7 @@ pub(super) async fn enforce_decision(
                     Ok(Ok(_)) => Err("用户拒绝了来自外部 MCP 的操作请求".to_owned()),
                     Ok(Err(_)) => Err("审批通道已断开".to_owned()),
                     Err(_) => {
-                        snap.approvals
-                            .lock()
-                            .remove(&ApprovalRequestId::from(request_id.as_str()));
+                        snap.run_resources.take_approval(&approval_id);
                         Err("外部 MCP 审批等待超时（120 秒），用户未响应，已自动拒绝".to_owned())
                     }
                 }
@@ -297,7 +291,8 @@ pub(super) async fn dispatch_single_tool(
             let term = UiTerminalBridge {
                 tab_id: target.meta.tab_id,
                 event_tx: snap.event_tx.clone(),
-                pending: snap.terminal_reqs.clone(),
+                run_resources: snap.run_resources.clone(),
+                owner_run_id: None,
             };
             let limit = args["limit"].as_u64().unwrap_or(5).clamp(1, 20) as usize;
             term.recent_blocks(limit).await.map_err(|e| e.to_string())
@@ -306,7 +301,8 @@ pub(super) async fn dispatch_single_tool(
             let term = UiTerminalBridge {
                 tab_id: target.meta.tab_id,
                 event_tx: snap.event_tx.clone(),
-                pending: snap.terminal_reqs.clone(),
+                run_resources: snap.run_resources.clone(),
+                owner_run_id: None,
             };
             let lines = args["lines"].as_u64().unwrap_or(80).clamp(10, 300) as usize;
             term.read_screen_tail(lines)

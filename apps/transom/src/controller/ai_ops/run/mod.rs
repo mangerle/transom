@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    AcpAgentConfig, AcpRunInput, AgentEvent, ChatRole, ContextBudgetTracker, HookExecutor, RunId,
+    AcpAgentConfig, AcpRunInput, AgentEvent, ChatRole, ContextBudgetTracker, HookExecutor,
     RunInput, SessionEntry, SessionEntryKind, run_acp_turn,
 };
 use transom_core::{AiAppEvent, AppEvent};
@@ -17,9 +17,7 @@ mod sink;
 
 use super::event_pump::drive_agent_pump;
 use super::run_recorder::RunRecorder;
-use crate::controller::ai_ops::control::{
-    AiApprovalMap, AiRunMap, HandoffSenderMap, SteerQueueMap,
-};
+use crate::controller::ai_ops::{AiRunResources, RunResourceGuard};
 use events::emit_ui_event;
 use sink::MainAgentPumpSink;
 
@@ -31,10 +29,8 @@ pub(super) struct PumpContext {
     pub(super) model_name: String,
     pub(super) recorder: RunRecorder,
     pub(super) event_tx: flume::Sender<AppEvent>,
-    pub(super) approvals: AiApprovalMap,
-    pub(super) handoffs: HandoffSenderMap,
-    pub(super) runs_map: AiRunMap,
-    pub(super) steers_map: SteerQueueMap,
+    pub(super) run_resources: AiRunResources,
+    pub(super) resource_guard: RunResourceGuard,
     pub(super) title: String,
     pub(super) acp_agent: Option<AcpAgentConfig>,
     pub(super) hook_executor: Option<Arc<dyn HookExecutor>>,
@@ -68,7 +64,7 @@ pub(super) async fn execute_and_pump(
         .append_entry("追加 AI 用户提问", user_entry.clone())
         .await
     {
-        finish_with_storage_error(&ctx, err.to_string()).await;
+        finish_with_storage_error(&mut ctx, err.to_string()).await;
         return;
     }
     last_leaf_id = Some(user_entry.id.clone());
@@ -133,7 +129,7 @@ pub(super) async fn execute_and_pump(
     )
     .await;
 
-    let (ctx, last_leaf_id, persistence_error) = sink.into_parts();
+    let (mut ctx, last_leaf_id, persistence_error) = sink.into_parts();
 
     let had_persistence_error = persistence_error.is_some();
     let finalize_error = ctx
@@ -149,9 +145,7 @@ pub(super) async fn execute_and_pump(
                 .as_deref()
                 .is_some_and(|e| e.contains("已取消") || e.contains("Cancelled")));
     let runner_err = persistence_error.or(finalize_error).or(runner_err);
-    let run_id = RunId::from(ctx.run_id.as_str());
-    ctx.runs_map.lock().remove(&run_id);
-    ctx.steers_map.lock().remove(&run_id);
+    ctx.resource_guard.finish();
     emit_ui_event(
         &ctx,
         AiAppEvent::RunFinished {
@@ -165,10 +159,8 @@ pub(super) async fn execute_and_pump(
     .await;
 }
 
-async fn finish_with_storage_error(ctx: &PumpContext, error: String) {
-    let run_id = RunId::from(ctx.run_id.as_str());
-    ctx.runs_map.lock().remove(&run_id);
-    ctx.steers_map.lock().remove(&run_id);
+async fn finish_with_storage_error(ctx: &mut PumpContext, error: String) {
+    ctx.resource_guard.finish();
     events::emit_ui_event(
         ctx,
         AiAppEvent::RunFinished {

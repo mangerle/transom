@@ -22,6 +22,7 @@ pub(in crate::controller) mod process;
 mod remote_fs_probe;
 mod run;
 mod run_recorder;
+mod run_resources;
 mod runtime_bridge;
 mod subagent;
 pub(in crate::controller) mod task_runner;
@@ -37,6 +38,7 @@ pub(in crate::controller) use dispatch::shutdown_ai_runs;
 pub(in crate::controller) use mcp_bridge::{
     McpControllerSnapshot, handle_mcp_snapshot, spawn_mcp_server,
 };
+pub(in crate::controller) use run_resources::{AiRunResources, RunResourceGuard};
 
 /// 向 UI 发送 AI 事件，并在事件总线关闭时记录统一告警。
 pub(super) async fn send_ai_event(

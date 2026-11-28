@@ -1,6 +1,5 @@
 //! 控制平面 AI 命令按业务域拆分后的子分发器与存储异步任务辅助。
 
-use transom_ai::RunId;
 use transom_core::{AiAppEvent, AiCommand};
 
 use super::{acp, checkpoint_ops, compact, dispatch, inline_assist, send_ai_event, task_runner};
@@ -224,19 +223,14 @@ pub(super) async fn handle_runtime_and_tasks(
             inline_assist::spawn_inline_assist(state, ctx, request_id, prompt, host_label, platform)
         }
         AiCommand::CancelRun { run_id } => {
-            if let Some(token) = state.ai.runs.lock().get(&RunId::from(run_id.as_str())) {
-                token.cancel();
-            }
+            state.ai.run_resources.cancel_run(&run_id);
         }
         AiCommand::RespondApproval {
             request_id,
             decision,
         } => {
-            if let Some(sender) = state
-                .ai
-                .approvals
-                .lock()
-                .remove(&transom_ai::ApprovalRequestId::from(request_id.as_str()))
+            let request_id = transom_ai::ApprovalRequestId::from(request_id.as_str());
+            if let Some(sender) = state.ai.run_resources.take_approval(&request_id)
                 && sender.send(decision).is_err()
             {
                 log::debug!("AI 审批接收方已取消，决策结果被丢弃");
@@ -247,7 +241,7 @@ pub(super) async fn handle_runtime_and_tasks(
             terminal_output,
             cancelled,
         } => {
-            if let Some(sender) = state.ai.handoffs.lock().remove(&run_id) {
+            if let Some(sender) = state.ai.run_resources.take_handoff(&run_id) {
                 let payload = if cancelled {
                     Err(())
                 } else {
@@ -262,14 +256,14 @@ pub(super) async fn handle_runtime_and_tasks(
             request_id,
             content,
         } => {
-            if let Some(sender) = state.ai.terminal_reqs.lock().remove(&request_id)
+            if let Some(sender) = state.ai.run_resources.take_terminal_request(&request_id)
                 && sender.send(content).is_err()
             {
                 log::debug!("终端上下文请求方已取消，响应内容被丢弃");
             }
         }
         AiCommand::RespondAppAction { request_id, result } => {
-            if let Some(sender) = state.ai.app_action_reqs.lock().remove(&request_id)
+            if let Some(sender) = state.ai.run_resources.take_app_action_request(&request_id)
                 && sender.send(result).is_err()
             {
                 log::debug!("软件动作请求方已取消，执行结果被丢弃");
@@ -287,12 +281,11 @@ pub(super) async fn handle_runtime_and_tasks(
         AiCommand::DetachManagedTask { task_id } => {
             state.ai.managed_tasks.detach_task(&task_id);
         }
-        AiCommand::SteerRun { run_id, message } if !message.trim().is_empty() => {
-            if let Some(queue) = state.ai.steers.lock().get(&RunId::from(run_id.as_str())) {
-                queue.lock().push_back(message);
-            } else {
-                state.ai.managed_tasks.steer_task(&run_id, message);
-            }
+        AiCommand::SteerRun { run_id, message }
+            if !message.trim().is_empty()
+                && !state.ai.run_resources.steer_run(&run_id, &message) =>
+        {
+            state.ai.managed_tasks.steer_task(&run_id, message);
         }
         _ => {}
     }

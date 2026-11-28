@@ -5,12 +5,10 @@
 //! - 外部 MCP 客户端的每一次工具调用都必须严格经过 `detect_blocking_command`、`assess_tool_call`、
 //!   `evaluate_policy` / `evaluate_bulk_policy` 与 UI 审批卡片确认，并写入 `audit.jsonl`，确保安全护栏不可绕过。
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -30,7 +28,7 @@ use super::mcp_dispatch::{
     McpToolPolicyParams, dispatch_single_tool, enforce_decision, evaluate_tool_policy,
 };
 use crate::controller::Internal;
-use crate::controller::ai_ops::control::AiApprovalMap;
+use crate::controller::ai_ops::AiRunResources;
 use crate::controller::state::{ControllerCtx, ControllerState};
 
 /// 单个活跃 SSH 会话在 MCP 侧的轻量执行句柄。
@@ -49,8 +47,7 @@ pub(in crate::controller) struct McpControllerSnapshot {
     pub(super) approval_grants: Arc<parking_lot::RwLock<ApprovalGrantStore>>,
     pub(super) command_timeout: Duration,
     pub(super) output_store: Arc<ToolOutputStore>,
-    pub(super) approvals: AiApprovalMap,
-    pub(super) terminal_reqs: Arc<Mutex<HashMap<String, oneshot::Sender<Option<String>>>>>,
+    pub(super) run_resources: AiRunResources,
     pub(super) event_tx: flume::Sender<AppEvent>,
     pub(super) ai_store: Arc<AiStore>,
     pub(super) app_bridge_deps: AppBridgeDeps,
@@ -99,8 +96,7 @@ pub(in crate::controller) fn handle_mcp_snapshot(
             approval_grants: state.ai.approval_grants.clone(),
             command_timeout,
             output_store: store,
-            approvals: state.ai.approvals.clone(),
-            terminal_reqs: state.ai.terminal_reqs.clone(),
+            run_resources: state.ai.run_resources.clone(),
             event_tx: ctx.event_tx.clone(),
             ai_store: ctx.ai_store.clone(),
             app_bridge_deps,

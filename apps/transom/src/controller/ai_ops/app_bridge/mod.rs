@@ -12,7 +12,6 @@ mod target_ops;
 mod target_resolver;
 mod workspace;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,15 +31,12 @@ use transom_core::{
     SessionStore, SettingsStore, TabId,
 };
 
-/// 待 UI 回传软件级动作执行结果的异步回调映射表。
-pub(in crate::controller) type AppActionReqMap =
-    Arc<Mutex<HashMap<String, oneshot::Sender<Result<String, String>>>>>;
 use transom_git::GitConfig;
 use transom_net::SshRemote;
 use transom_platform::system::ProcessSampler;
 use transom_store::AiStore;
 
-use crate::controller::ai_ops::AiConfigService;
+use crate::controller::ai_ops::{AiConfigService, AiRunResources};
 use uuid::Uuid;
 
 use super::super::state::{ControllerCtx, ControllerState};
@@ -149,7 +145,8 @@ pub(in crate::controller) struct AppBridgeRuntime {
     pub(in crate::controller) local_processes: Arc<Mutex<ProcessSampler>>,
     pub(in crate::controller) event_tx: flume::Sender<AppEvent>,
     pub(in crate::controller) internal_tx: flume::Sender<crate::controller::Internal>,
-    pub(in crate::controller) app_action_reqs: AppActionReqMap,
+    pub(in crate::controller) run_resources: AiRunResources,
+    pub(in crate::controller) owner_run_id: Option<String>,
     pub(in crate::controller) command_timeout: Duration,
     pub(in crate::controller) cancel: CancellationToken,
     pub(in crate::controller) tasks:
@@ -202,7 +199,8 @@ impl AppBridgeDeps {
                 local_processes: ctx.local_processes.clone(),
                 event_tx: ctx.event_tx.clone(),
                 internal_tx: ctx.internal_tx.clone(),
-                app_action_reqs: state.ai.app_action_reqs.clone(),
+                run_resources: state.ai.run_resources.clone(),
+                owner_run_id: None,
                 command_timeout,
                 cancel,
                 tasks: state.ai.managed_tasks.clone(),
@@ -221,6 +219,11 @@ impl AppBridgeDeps {
     /// 替换运行时取消令牌，供派生运行或子 Agent 隔离生命周期。
     pub(in crate::controller) fn set_cancel(&mut self, cancel: CancellationToken) {
         self.runtime.cancel = cancel;
+    }
+
+    /// 绑定当前工具动作所属运行，使反向 UI 请求随运行结束统一清理。
+    pub(in crate::controller) fn set_owner_run_id(&mut self, owner_run_id: String) {
+        self.runtime.owner_run_id = Some(owner_run_id);
     }
 
     /// 构造远端 I/O 的统一超时与取消上下文。
@@ -252,11 +255,11 @@ impl ControllerAppActionBridge {
     ) -> Result<String, ToolError> {
         let request_id = Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
-        self.deps
-            .runtime
-            .app_action_reqs
-            .lock()
-            .insert(request_id.clone(), tx);
+        self.deps.runtime.run_resources.register_app_action_request(
+            self.deps.runtime.owner_run_id.as_deref(),
+            request_id.clone(),
+            tx,
+        );
 
         let evt = AppEvent::Ai(Box::new(AiAppEvent::AppActionRequested {
             request_id: request_id.clone(),
@@ -265,7 +268,10 @@ impl ControllerAppActionBridge {
             args_json: args.to_string(),
         }));
         if self.deps.runtime.event_tx.send_async(evt).await.is_err() {
-            self.deps.runtime.app_action_reqs.lock().remove(&request_id);
+            self.deps
+                .runtime
+                .run_resources
+                .take_app_action_request(&request_id);
             return Err(ToolError::ExecutionFailed {
                 tool: domain,
                 reason: "界面事件通道已关闭".to_owned(),
@@ -279,14 +285,20 @@ impl ControllerAppActionBridge {
                 reason,
             }),
             Ok(Err(_)) => {
-                self.deps.runtime.app_action_reqs.lock().remove(&request_id);
+                self.deps
+                    .runtime
+                    .run_resources
+                    .take_app_action_request(&request_id);
                 Err(ToolError::ExecutionFailed {
                     tool: domain,
                     reason: "界面未能返回操作结果".to_owned(),
                 })
             }
             Err(_) => {
-                self.deps.runtime.app_action_reqs.lock().remove(&request_id);
+                self.deps
+                    .runtime
+                    .run_resources
+                    .take_app_action_request(&request_id);
                 Err(ToolError::ExecutionTimeout { timeout_secs: 10 })
             }
         }

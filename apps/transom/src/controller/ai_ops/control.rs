@@ -4,18 +4,18 @@
 //! SFTP、容器等会话资源生命周期不同。集中到 [`AiControlState`] 后，控制器只
 //! 暴露一个 AI 状态入口，停机顺序与跨表清理也由 AI 领域自己维护。
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use transom_ai::{ApprovalGrantStore, ApprovalRequestId, RunId, SessionEntry, ToolOutputStorePool};
-use transom_core::{AiApprovalDecision, AiHostTargetDto, AppEvent, SessionId, TabId};
+use transom_ai::{ApprovalGrantStore, SessionEntry, ToolOutputStorePool};
+use transom_core::{AiHostTargetDto, AppEvent, SessionId, TabId};
 use transom_net::SshRemote;
 
-use super::app_bridge::AppActionReqMap;
+use super::AiRunResources;
 use super::task_runner::ManagedTaskRegistry;
 
 /// AI 后台静默 SSH 连接的默认空闲 TTL。
@@ -26,21 +26,6 @@ pub(in crate::controller) const MAX_HEADLESS_REMOTES: usize = 8;
 
 /// AI 工具在后台静默建立的无标签页远端 SSH 连接 LRU/TTL 缓存。
 pub(in crate::controller) type AiHeadlessRemoteMap = Arc<AiHeadlessRemoteCache>;
-
-/// 在途 AI 运行取消令牌映射。
-pub(in crate::controller) type AiRunMap = Arc<Mutex<HashMap<RunId, CancellationToken>>>;
-
-/// 待审批请求回传通道映射。
-pub(in crate::controller) type AiApprovalMap =
-    Arc<Mutex<HashMap<ApprovalRequestId, tokio::sync::oneshot::Sender<AiApprovalDecision>>>>;
-
-/// 在途 AI 运行的中途引导（Steer）注入队列映射表。
-pub(in crate::controller) type SteerQueueMap =
-    Arc<Mutex<HashMap<RunId, Arc<Mutex<VecDeque<String>>>>>>;
-
-/// 终端手动接管恢复回调映射表。
-pub(in crate::controller) type HandoffSenderMap =
-    Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<Result<Option<String>, ()>>>>>;
 
 /// 有界、带空闲 TTL 的后台远端连接缓存。
 pub(in crate::controller) struct AiHeadlessRemoteCache {
@@ -116,21 +101,10 @@ impl AiHeadlessRemoteCache {
 
 /// AI 子系统的全部控制态。
 pub(in crate::controller) struct AiControlState {
-    /// 在途 AI 运行的取消令牌。
-    pub(in crate::controller) runs: AiRunMap,
-    /// 在途 AI 运行的中途引导注入队列。
-    pub(in crate::controller) steers: SteerQueueMap,
-    /// 待用户审批的 AI 工具回调表。
-    pub(in crate::controller) approvals: AiApprovalMap,
-    /// 待用户在交互式终端完成手动操作的恢复通道。
-    pub(in crate::controller) handoffs: HandoffSenderMap,
+    /// 运行级取消、Steer、审批与反向 UI 请求的统一注册表。
+    pub(in crate::controller) run_resources: AiRunResources,
     /// 已通过审批卡片“允许同类”放行的命令前缀。
     pub(in crate::controller) approval_grants: Arc<RwLock<ApprovalGrantStore>>,
-    /// 待 UI 回传的终端上下文请求表。
-    pub(in crate::controller) terminal_reqs:
-        Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<Option<String>>>>>,
-    /// 待 UI 回传的软件级动作执行结果表。
-    pub(in crate::controller) app_action_reqs: AppActionReqMap,
     /// AI 运行后台任务集合。
     pub(in crate::controller) run_set: JoinSet<()>,
     /// 托管后台任务中心（本机/远端命令、传输与子 Agent）。
@@ -152,13 +126,8 @@ impl AiControlState {
     /// 创建空 AI 控制态。
     pub(in crate::controller) fn new(event_tx: flume::Sender<AppEvent>) -> Self {
         Self {
-            runs: Arc::new(Mutex::new(HashMap::new())),
-            steers: Arc::new(Mutex::new(HashMap::new())),
-            approvals: Arc::new(Mutex::new(HashMap::new())),
-            handoffs: Arc::new(Mutex::new(HashMap::new())),
+            run_resources: AiRunResources::default(),
             approval_grants: Arc::new(RwLock::new(ApprovalGrantStore::new())),
-            terminal_reqs: Arc::new(Mutex::new(HashMap::new())),
-            app_action_reqs: Arc::new(Mutex::new(HashMap::new())),
             run_set: JoinSet::new(),
             managed_tasks: Arc::new(ManagedTaskRegistry::new(event_tx)),
             subagent_histories: Arc::new(Mutex::new(HashMap::new())),
@@ -181,16 +150,7 @@ impl AiControlState {
         {
             log::warn!("等待反向 MCP 服务退出超过 1 秒");
         }
-        {
-            let runs = self.runs.lock();
-            for token in runs.values() {
-                token.cancel();
-            }
-        }
-        self.approvals.lock().clear();
-        self.handoffs.lock().clear();
-        self.terminal_reqs.lock().clear();
-        self.app_action_reqs.lock().clear();
+        self.run_resources.cancel_all_runs();
         self.output_stores.clear();
         self.approval_grants.write().clear();
         self.headless_remotes.clear();
@@ -202,6 +162,7 @@ impl AiControlState {
         {
             log::warn!("等待 AI 运行任务退出超过 2 秒");
         }
+        self.run_resources.clear();
         self.managed_tasks.close_background();
         if tokio::time::timeout(Duration::from_secs(2), self.managed_tasks.wait_background())
             .await

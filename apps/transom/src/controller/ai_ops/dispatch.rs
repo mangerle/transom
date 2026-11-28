@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use transom_ai::RunId;
 use transom_ai::{
     AcpAgentConfig, EVENT_CHANNEL_CAPACITY, RunInput, SessionEntry, SessionEntryKind, SessionScope,
     ThinkingEffort,
@@ -16,7 +15,8 @@ use super::context_builder::{
 use super::run::{PumpContext, execute_and_pump};
 use super::run_recorder::RunRecorder;
 use super::{
-    acp, context_builder, credentials::load_provider_api_key, hooks_exec, load_and_expand_skills,
+    RunResourceGuard, acp, context_builder, credentials::load_provider_api_key, hooks_exec,
+    load_and_expand_skills,
 };
 use crate::controller::state::{ControllerCtx, ControllerState};
 
@@ -73,6 +73,7 @@ pub(super) struct PreparedRunBase {
     pub(super) active_skill_prompt: Option<String>,
     pub(super) effective_prompt: String,
     pub(super) available_skills: Vec<transom_ai::SkillSummary>,
+    pub(super) resource_guard: RunResourceGuard,
     pub(super) cancel: CancellationToken,
     pub(super) steer_queue: Arc<parking_lot::Mutex<std::collections::VecDeque<String>>>,
     pub(super) event_tx: mpsc::Sender<transom_ai::AgentEvent>,
@@ -160,9 +161,21 @@ pub(super) async fn prepare_run_base(
 
     let cancel = CancellationToken::new();
     let steer_queue = Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::new()));
-    let run_key = RunId::from(req.run_id.as_str());
-    state.ai.runs.lock().insert(run_key.clone(), cancel.clone());
-    state.ai.steers.lock().insert(run_key, steer_queue.clone());
+    if !state
+        .ai
+        .run_resources
+        .register_run(&req.run_id, cancel.clone(), steer_queue.clone())
+    {
+        emit_run_error(
+            ctx,
+            req.run_id.clone(),
+            conversation_id,
+            "运行 ID 已存在，拒绝重复启动".to_owned(),
+        )
+        .await;
+        return None;
+    }
+    let resource_guard = state.ai.run_resources.guard(req.run_id.clone());
 
     let (event_tx, event_rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
     let current_turn_entry_id = Arc::new(parking_lot::RwLock::new(None));
@@ -178,6 +191,7 @@ pub(super) async fn prepare_run_base(
         active_skill_prompt,
         effective_prompt,
         available_skills,
+        resource_guard,
         cancel,
         steer_queue,
         event_tx,
@@ -275,6 +289,7 @@ pub(super) async fn start_ai_run(
         active_skill_prompt,
         effective_prompt,
         available_skills,
+        resource_guard,
         cancel,
         steer_queue,
         event_tx,
@@ -384,10 +399,8 @@ pub(super) async fn start_ai_run(
             .unwrap_or(target.model),
         recorder: recorder.clone(),
         event_tx: ctx.event_tx.clone(),
-        approvals: state.ai.approvals.clone(),
-        handoffs: state.ai.handoffs.clone(),
-        runs_map: state.ai.runs.clone(),
-        steers_map: state.ai.steers.clone(),
+        run_resources: state.ai.run_resources.clone(),
+        resource_guard,
         title,
         acp_agent,
         hook_executor,

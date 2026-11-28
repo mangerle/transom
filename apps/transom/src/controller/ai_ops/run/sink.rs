@@ -87,10 +87,11 @@ impl AgentPumpSink for MainAgentPumpSink {
             AgentEvent::Approval(req) => {
                 flush_deltas(&self.ctx, &mut self.text_buf, &mut self.reasoning_buf).await;
                 let request_id = Uuid::new_v4().to_string();
-                self.ctx
-                    .approvals
-                    .lock()
-                    .insert(ApprovalRequestId::from(request_id.as_str()), req.respond);
+                self.ctx.run_resources.register_approval(
+                    Some(&self.ctx.run_id),
+                    ApprovalRequestId::from(request_id.as_str()),
+                    req.respond,
+                );
                 let dto = AiApprovalDto {
                     request_id,
                     owner_run_id: self.ctx.run_id.clone(),
@@ -118,9 +119,8 @@ impl AgentPumpSink for MainAgentPumpSink {
             AgentEvent::TerminalHandoff(req) => {
                 flush_deltas(&self.ctx, &mut self.text_buf, &mut self.reasoning_buf).await;
                 self.ctx
-                    .handoffs
-                    .lock()
-                    .insert(self.ctx.run_id.clone(), req.respond);
+                    .run_resources
+                    .register_handoff(&self.ctx.run_id, req.respond);
                 emit_ui_event(
                     &self.ctx,
                     AiAppEvent::TerminalHandoffRequested {

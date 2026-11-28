@@ -116,7 +116,8 @@ pub(super) fn build_tool_context(
         terminal = Some(Arc::new(UiTerminalBridge {
             tab_id,
             event_tx: ctx.event_tx.clone(),
-            pending: state.ai.terminal_reqs.clone(),
+            run_resources: state.ai.run_resources.clone(),
+            owner_run_id: Some(req.run_id.clone()),
         }));
         runtime_inspector = Some(Arc::new(HostRuntimeBridge { remote }));
     }
@@ -182,6 +183,7 @@ pub(super) fn build_tool_context(
         command_timeout,
         cancel.clone(),
     );
+    bridge_deps.set_owner_run_id(req.run_id.clone());
     bridge_deps.target.conversation_id = Some(conversation_id.to_owned());
     bridge_deps.target.current_turn_entry_id = current_turn_entry_id;
     let subagent_runner: Option<Arc<dyn transom_ai::SubagentRunner>> = subagent_cfg.map(|cfg| {
@@ -200,7 +202,7 @@ pub(super) fn build_tool_context(
             app_bridge_deps: bridge_deps.clone(),
             tasks: state.ai.managed_tasks.clone(),
             subagent_histories: state.ai.subagent_histories.clone(),
-            approvals: state.ai.approvals.clone(),
+            run_resources: state.ai.run_resources.clone(),
             event_tx: ctx.event_tx.clone(),
             parent_cancel: cancel.clone(),
         }) as Arc<dyn transom_ai::SubagentRunner>
