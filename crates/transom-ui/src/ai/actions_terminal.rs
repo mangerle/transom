@@ -32,16 +32,17 @@ impl AiAssistantView {
         cx: &mut Context<Self>,
     ) {
         self.state.view.drawer = AiDrawerTab::Chat;
-        self.state.composer.pending_attachments.push(
-            super::attachments::ComposerAttachment::TerminalContext {
-                id: uuid::Uuid::new_v4().to_string(),
-                host,
-                cwd,
-                exit_code,
-                command,
-                output,
-            },
-        );
+        let attachment = super::attachments::ComposerAttachment::TerminalContext {
+            id: uuid::Uuid::new_v4().to_string(),
+            host,
+            cwd,
+            exit_code,
+            command,
+            output,
+        };
+        if let Err(error) = self.try_append_attachment(attachment) {
+            self.state.view.status_error = Some(error.user_message());
+        }
         cx.notify();
     }
 }

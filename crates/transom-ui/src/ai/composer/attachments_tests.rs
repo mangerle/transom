@@ -1,5 +1,6 @@
 //! AI 输入框附件与大段粘贴转文档单元测试。
 
+use super::super::attachment_budget::{MAX_ATTACHMENTS_PER_MESSAGE, validate_attachment_budget};
 use super::{ComposerAttachment, pack_attachments_for_request, should_convert_paste_to_doc};
 
 #[test]
@@ -39,7 +40,7 @@ fn packs_images_and_text_attachments_separately() {
             thumb: None,
         },
     ];
-    let packed = pack_attachments_for_request(&items);
+    let packed = pack_attachments_for_request(&items).expect("附件预算内应成功打包");
     assert_eq!(
         packed.images,
         vec![("image/png".to_owned(), "AAAA".to_owned())]
@@ -48,4 +49,20 @@ fn packs_images_and_text_attachments_separately() {
     assert!(title.contains("粘贴文档 #1"));
     assert!(body.contains("粘贴文档 #1"));
     assert!(body.contains("hello"));
+}
+
+#[test]
+fn rejects_messages_with_too_many_attachments() {
+    let items = (0..=MAX_ATTACHMENTS_PER_MESSAGE)
+        .map(|index| ComposerAttachment::PastedDoc {
+            id: format!("doc-{index}"),
+            title: format!("文档 {index}"),
+            content: "small".to_owned(),
+            lines: 1,
+            chars: 5,
+        })
+        .collect::<Vec<_>>();
+
+    assert!(validate_attachment_budget(&items).is_err());
+    assert!(pack_attachments_for_request(&items).is_err());
 }

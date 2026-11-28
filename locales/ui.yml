@@ -11042,9 +11042,30 @@ ai:
   attachment_binary_unsupported:
     en: "Unsupported binary file: %{name}"
     zh-CN: "不支持的二进制文件: %{name}"
+  attachment_text_encoding_invalid:
+    en: "Attachment %{name} is not valid UTF-8 text: %{reason}"
+    zh-CN: "附件 %{name} 不是有效的 UTF-8 文本：%{reason}"
   attachment_image_too_large:
     en: "Image remains above the size limit after compression: %{bytes} bytes"
     zh-CN: "图片压缩后仍超过上限（%{bytes} 字节）"
+  attachment_file_too_large:
+    en: "Attachment %{name} exceeds the %{limit}-byte limit"
+    zh-CN: "附件 %{name} 超过 %{limit} 字节上限"
+  attachment_size_invalid:
+    en: "Attachment %{name} has an invalid size: %{reason}"
+    zh-CN: "附件 %{name} 的尺寸无效：%{reason}"
+  attachment_limit_count:
+    en: "A message can include at most %{limit} attachments; current selection: %{actual}"
+    zh-CN: "单条消息最多包含 %{limit} 个附件，当前为 %{actual} 个"
+  attachment_limit_payload_bytes:
+    en: "Attachment payload is %{actual} bytes, exceeding the %{limit}-byte limit"
+    zh-CN: "附件原始载荷为 %{actual} 字节，超过 %{limit} 字节上限"
+  attachment_limit_base64_bytes:
+    en: "Attachment Base64 payload is %{actual} bytes, exceeding the %{limit}-byte limit"
+    zh-CN: "附件 Base64 载荷为 %{actual} 字节，超过 %{limit} 字节上限"
+  attachment_limit_context_tokens:
+    en: "Estimated attachment context is %{actual} tokens, exceeding the %{limit}-token limit"
+    zh-CN: "附件估算上下文为 %{actual} Token，超过 %{limit} Token 上限"
   pasted_doc_title:
     en: "Pasted Doc #%{index}"
     zh-CN: "粘贴文档 #%{index}"

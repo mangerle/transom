@@ -256,7 +256,14 @@ impl AiAssistantView {
         self.state.run.queue_paused_by_cancel = false;
         self.message_stream
             .update(cx, |stream, cx| stream.reset_and_scroll_bottom(cx));
-        let packed = pack_attachments_for_request(&self.state.composer.pending_attachments);
+        let packed = match pack_attachments_for_request(&self.state.composer.pending_attachments) {
+            Ok(packed) => packed,
+            Err(error) => {
+                self.state.view.status_error = Some(error.user_message());
+                cx.notify();
+                return;
+            }
+        };
         let images_base64 = packed.images;
         let attachment_text = packed.text;
         if prompt.is_empty() {

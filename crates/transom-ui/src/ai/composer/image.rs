@@ -1,4 +1,4 @@
-//! 多模态对话图片预处理：尺寸缩放、格式规整与 SHA-256 去重。
+//! 多模态对话图片预处理：尺寸缩放、格式规整与体积控制。
 //!
 //! 设计原理（Why）：
 //! - 剪贴板截图可能高达 4K 未压缩（几十 MB），而视觉模型普遍在 1568px 左右先缩图；
@@ -11,7 +11,6 @@ use base64::Engine as _;
 use gpui_kit::RenderImage;
 use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView as _, ImageFormat};
-use sha2::{Digest, Sha256};
 
 use transom_ai_contracts::AiError;
 
@@ -24,7 +23,6 @@ pub const MAX_IMAGE_BYTES: usize = 3 * 1024 * 1024;
 /// 规整后的对话图片。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedImage {
-    pub sha256: String,
     pub media_type: String,
     pub bytes: Vec<u8>,
     pub width: u32,
@@ -54,9 +52,7 @@ impl PreparedImage {
         let (out_w, out_h) = resized.dimensions();
 
         let (bytes, media_type) = encode_compact(&resized)?;
-        let sha256 = hex::encode(Sha256::digest(&bytes));
         Ok(Self {
-            sha256,
             media_type,
             bytes,
             width: out_w,
@@ -126,6 +122,5 @@ mod tests {
         let prepared = PreparedImage::prepare(&raw).expect("规整测试图片失败");
         assert_eq!(prepared.media_type, "image/png");
         assert_eq!(prepared.width, 64);
-        assert!(!prepared.sha256.is_empty());
     }
 }

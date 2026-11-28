@@ -38,8 +38,7 @@ use cards::{
     tool_card_body, work_group, work_group_summary,
 };
 use composer::{
-    acp_banner, attachments, composer_triggers, context_popup, image, mention_menu, popups,
-    slash_menu,
+    acp_banner, attachments, composer_triggers, context_popup, mention_menu, popups, slash_menu,
 };
 use drawers::{
     config_drawer, config_drawer_general, config_form, memory_drawer, model_picker, model_table,

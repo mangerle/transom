@@ -1,6 +1,8 @@
 //! AI 面板底部提问卡片：ACP 缺失告警条、附件卡片、多行输入区与单行控制条。
 
 pub(in crate::app::ai) mod acp_banner;
+pub(in crate::app::ai) mod attachment_budget;
+mod attachment_loader;
 pub(in crate::app::ai) mod attachments;
 pub(in crate::app::ai) mod composer_triggers;
 pub(in crate::app::ai) mod context_popup;

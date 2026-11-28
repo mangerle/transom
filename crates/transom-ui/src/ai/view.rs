@@ -9,7 +9,7 @@ use transom_core::{AiCommand, AppCommand};
 use transom_store::AiStore;
 
 use super::AiPanelEvent;
-use super::attachments::{ComposerAttachment, should_convert_paste_to_doc};
+use super::attachments::should_convert_paste_to_doc;
 use super::choice_card::{ChoiceCardState, init_choice_input};
 use super::config_form::ConfigFormState;
 use super::memory_drawer::MemoryFormState;
@@ -145,18 +145,18 @@ impl AiAssistantView {
                         .to_string();
                         let lines = current.lines().count().max(1);
                         let chars = current.chars().count();
-                        this.state.composer.pending_attachments.push(
-                            ComposerAttachment::PastedDoc {
-                                id: uuid::Uuid::new_v4().to_string(),
-                                title,
-                                content: current,
-                                lines,
-                                chars,
-                            },
-                        );
-                        this.last_composer_len = 0;
-                        this.composer_input
-                            .update(cx, |i, cx| i.set_value(String::new(), window, cx));
+                        let content_len = current.len();
+                        match this.try_append_pasted_doc(title, current, lines, chars) {
+                            Ok(()) => {
+                                this.last_composer_len = 0;
+                                this.composer_input
+                                    .update(cx, |i, cx| i.set_value(String::new(), window, cx));
+                            }
+                            Err(error) => {
+                                this.last_composer_len = content_len;
+                                this.state.view.status_error = Some(error.user_message());
+                            }
+                        }
                     } else {
                         this.last_composer_len = current.len();
                         if this.state.view.active_popup != AiActivePopup::None

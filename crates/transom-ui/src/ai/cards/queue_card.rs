@@ -15,6 +15,7 @@ use transom_core::{AiCommand, AppCommand};
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use crate::app::ai::attachments::ComposerAttachment;
+use crate::app::ai::composer::attachment_budget::validate_attachment_budget;
 use crate::app::ai::view::AiAssistantView;
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
@@ -217,6 +218,11 @@ impl AiAssistantView {
         prompt: String,
         cx: &mut Context<Self>,
     ) {
+        if let Err(error) = validate_attachment_budget(&self.state.composer.pending_attachments) {
+            self.state.view.status_error = Some(error.user_message());
+            cx.notify();
+            return;
+        }
         let attachments = std::mem::take(&mut self.state.composer.pending_attachments);
         match self.state.config.settings.running_message_behavior {
             RunningMessageBehavior::Queue => {
