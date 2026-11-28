@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{ExecCommandResult, RemoteExecutor, ToolError};
-use transom_core::{AiManagedTaskStatus, SessionId};
+use transom_core::{AiManagedTaskStatus, AppError, ErrorCode, SessionId};
 use transom_net::SshRemote;
 
 use super::super::app_bridge::{HeadlessConnectContext, connect_headless_by_session_id};
@@ -213,7 +213,7 @@ impl SshRemoteExecutor {
                 Err(err) => {
                     let reason = err.to_string();
                     task.finish(AiManagedTaskStatus::Failed, None, &reason);
-                    Err(map_remote_exec_err(&reason, timeout))
+                    Err(map_remote_exec_err(&err, timeout))
                 }
             };
             if tx.send(mapped).is_err() {
@@ -240,15 +240,47 @@ impl SshRemoteExecutor {
     }
 }
 
-fn map_remote_exec_err(reason: &str, timeout: Duration) -> ToolError {
-    if reason.contains("超时") {
-        ToolError::ExecutionTimeout {
+fn map_remote_exec_err(error: &AppError, timeout: Duration) -> ToolError {
+    match error.code {
+        ErrorCode::Timeout => ToolError::ExecutionTimeout {
             timeout_secs: timeout.as_secs(),
-        }
-    } else {
-        ToolError::ExecutionFailed {
+        },
+        ErrorCode::Cancelled => ToolError::Cancelled,
+        _ => ToolError::ExecutionFailed {
             tool: "remote_exec",
-            reason: reason.to_owned(),
-        }
+            reason: error.to_string(),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use transom_ai::ToolError;
+    use transom_core::{AppError, ErrorCode};
+
+    use super::map_remote_exec_err;
+
+    #[test]
+    fn timeout_and_cancel_follow_error_codes_not_message_text() {
+        let timeout = AppError::with_detail(ErrorCode::Timeout, "deadline exceeded".to_owned());
+        assert!(matches!(
+            map_remote_exec_err(&timeout, Duration::from_secs(7)),
+            ToolError::ExecutionTimeout { timeout_secs: 7 }
+        ));
+
+        let cancelled = AppError::with_detail(ErrorCode::Cancelled, "worker stopped".to_owned());
+        assert!(matches!(
+            map_remote_exec_err(&cancelled, Duration::from_secs(7)),
+            ToolError::Cancelled
+        ));
+
+        let failed =
+            AppError::with_detail(ErrorCode::ChannelFailed, "超时文案但非超时错误".to_owned());
+        assert!(matches!(
+            map_remote_exec_err(&failed, Duration::from_secs(7)),
+            ToolError::ExecutionFailed { .. }
+        ));
     }
 }
