@@ -1,0 +1,171 @@
+//! ACP 单轮 prompt 事件循环、限流重试与权限请求分派。
+//!
+//! 设计原理（Why）：握手完成后，协议主体只处理一条 prompt 请求的有序事件流。
+//! 将重试状态机独立成模块，可明确区分“会话建立失败”和“轮次执行失败”，并让
+//! 每次读取都受统一超时与取消令牌约束。
+
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::BufReader;
+use tokio::process::{ChildStdin, ChildStdout};
+
+use crate::acp_handlers::{
+    AcpTurnState, finalize_acp_turn, handle_acp_permission, handle_acp_update,
+};
+use crate::acp_parse::{
+    format_acp_rpc_error, is_retryable_acp_error, parse_acp_update, write_json_line,
+};
+use crate::protocol_lines::{MAX_PROTOCOL_LINE_BYTES, read_bounded_line};
+use transom_ai_contracts::error::AiError;
+
+use super::AcpRunInput;
+use super::session::{RpcIdSeq, initialize_acp_session};
+
+const ACP_TURN_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_RETRIES: usize = 2;
+
+/// 驱动一次完整 ACP 对话：初始化会话、发送 prompt、消费更新并完成轮次。
+pub(super) async fn drive_acp_protocol(
+    input: &AcpRunInput,
+    stdin: &mut ChildStdin,
+    reader: &mut BufReader<ChildStdout>,
+) -> Result<(), AiError> {
+    let server_name = &input.agent.name;
+    let mut id_seq = RpcIdSeq::new();
+    let session_id = initialize_acp_session(input, stdin, reader, &mut id_seq).await?;
+
+    let mut prompt_req_id = id_seq.next();
+    let mut attempt = 0usize;
+    let mut state = AcpTurnState::new();
+
+    'retry: loop {
+        write_prompt(input, stdin, &session_id, prompt_req_id).await?;
+        loop {
+            if input.cancel.is_cancelled() {
+                return Err(AiError::Cancelled);
+            }
+            let Some(line) = read_next_line(input, reader, server_name).await? else {
+                break 'retry;
+            };
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+
+            if message.get("id").and_then(Value::as_i64) == Some(prompt_req_id) {
+                match prompt_response_error(&message, &state, attempt) {
+                    Some(retry) if retry => {
+                        attempt += 1;
+                        prompt_req_id = id_seq.next();
+                        state.reset_for_retry();
+                        wait_before_retry(input, server_name, attempt).await?;
+                        continue 'retry;
+                    }
+                    Some(_) => {
+                        let error = message
+                            .get("error")
+                            .map(|error| format_acp_rpc_error(error, attempt > 0))
+                            .unwrap_or_else(|| "ACP prompt 返回未知错误".to_owned());
+                        return Err(AiError::AcpFailed {
+                            agent: server_name.clone(),
+                            reason: error,
+                        });
+                    }
+                    None => {
+                        state.usage_result = message.pointer("/result/usage").cloned();
+                        break 'retry;
+                    }
+                }
+            }
+
+            dispatch_notification(input, stdin, &message, &mut state).await?;
+        }
+    }
+
+    finalize_acp_turn(input, state).await
+}
+
+async fn write_prompt(
+    input: &AcpRunInput,
+    stdin: &mut ChildStdin,
+    session_id: &str,
+    prompt_req_id: i64,
+) -> Result<(), AiError> {
+    write_json_line(
+        stdin,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": prompt_req_id,
+            "method": "session/prompt",
+            "params": {
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": input.prompt }]
+            }
+        }),
+        &input.agent.name,
+    )
+    .await
+}
+
+async fn read_next_line(
+    input: &AcpRunInput,
+    reader: &mut BufReader<ChildStdout>,
+    server_name: &str,
+) -> Result<Option<String>, AiError> {
+    let next = tokio::select! {
+        _ = input.cancel.cancelled() => return Err(AiError::Cancelled),
+        result = tokio::time::timeout(
+            ACP_TURN_TIMEOUT,
+            read_bounded_line(reader, MAX_PROTOCOL_LINE_BYTES),
+        ) => {
+            result.map_err(|_| AiError::Timeout {
+                operation: format!("ACP Agent ({server_name}) 响应"),
+                timeout_secs: ACP_TURN_TIMEOUT.as_secs(),
+            })?
+        }
+    };
+    next.map_err(|err| AiError::AcpFailed {
+        agent: server_name.to_owned(),
+        reason: err.to_string(),
+    })
+}
+
+fn prompt_response_error(message: &Value, state: &AcpTurnState, attempt: usize) -> Option<bool> {
+    let error = message.get("error")?;
+    Some(!state.has_any_output() && attempt < MAX_RETRIES && is_retryable_acp_error(error))
+}
+
+async fn wait_before_retry(
+    input: &AcpRunInput,
+    server_name: &str,
+    attempt: usize,
+) -> Result<(), AiError> {
+    let wait_secs = 2u64 * attempt as u64;
+    log::warn!(
+        "ACP Agent（{server_name}）触发上游限流或并发上限，{wait_secs}s 后执行第 {attempt} 次退避重试"
+    );
+    tokio::select! {
+        _ = input.cancel.cancelled() => Err(AiError::Cancelled),
+        _ = tokio::time::sleep(Duration::from_secs(wait_secs)) => Ok(()),
+    }
+}
+
+async fn dispatch_notification(
+    input: &AcpRunInput,
+    stdin: &mut ChildStdin,
+    message: &Value,
+    state: &mut AcpTurnState,
+) -> Result<(), AiError> {
+    let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+    if method == "session/update"
+        && let Some(params) = message.get("params")
+        && let Some(chunk) = parse_acp_update(params)
+    {
+        handle_acp_update(input, state, chunk).await?;
+    } else if method == "session/request_permission"
+        && let Some(request_id) = message.get("id").cloned()
+    {
+        handle_acp_permission(input, stdin, message, request_id).await?;
+    }
+    Ok(())
+}
