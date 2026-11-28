@@ -21,7 +21,7 @@ use super::app_bridge::{
     AppBridgeDeps, ControllerAppActionBridge, ControllerTargetResolver, StoreKnowledgeBridge,
     StoreSkillLoader,
 };
-use super::event_pump::{AgentPumpSink, drive_agent_pump};
+use super::event_pump::{AgentFuture, AgentPumpSink, drive_agent_pump};
 use super::hooks_exec::ControllerHookExecutor;
 use super::task_runner::{ManagedTaskHandle, ManagedTaskRegistry, task_start_error};
 use crate::controller::ai_ops::AiRunResources;
@@ -282,7 +282,7 @@ impl SubagentRunner for ControllerSubagentRunner {
         let async_mode = req.async_mode;
 
         let exec_fut = async move {
-            let runner = tokio::spawn(async move { transom_ai::run(input).await });
+            let runner: AgentFuture = Box::pin(async move { transom_ai::run(input).await });
             let runner_err = drive_agent_pump(
                 Some(runner),
                 event_rx,

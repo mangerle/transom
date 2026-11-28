@@ -41,6 +41,17 @@ pub(in crate::controller) use mcp_bridge::{
 };
 pub(in crate::controller) use run_resources::{AiRunResources, RunResourceGuard};
 
+/// 将后台任务 panic 载荷转换为便于日志与 UI 诊断的中文文本。
+pub(super) fn panic_payload(payload: &(dyn std::any::Any + Send)) -> String {
+    if let Some(message) = payload.downcast_ref::<&str>() {
+        (*message).to_owned()
+    } else if let Some(message) = payload.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "未知 panic 载荷".to_owned()
+    }
+}
+
 /// 向 UI 发送 AI 事件，并在事件总线关闭时记录统一告警。
 pub(super) async fn send_ai_event(
     event_tx: &flume::Sender<AppEvent>,

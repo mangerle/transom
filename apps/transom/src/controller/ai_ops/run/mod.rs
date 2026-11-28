@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
     AcpRunInput, AgentEvent, AiError, ChatRole, ContextBudgetTracker, HookExecutor, RunInput,
@@ -16,7 +15,7 @@ mod events;
 mod persistence;
 mod sink;
 
-use super::event_pump::{RunFailure, drive_agent_pump};
+use super::event_pump::{AgentFuture, RunFailure, drive_agent_pump};
 use super::run_recorder::RunRecorder;
 use crate::controller::ai_ops::{AiRunResources, RunResourceGuard};
 use events::emit_ui_event;
@@ -46,10 +45,10 @@ enum AgentDriver {
 }
 
 impl AgentDriver {
-    fn spawn(self) -> JoinHandle<Result<(), AiError>> {
+    fn into_future(self) -> AgentFuture {
         match self {
-            Self::Rig(input) => tokio::spawn(async move { transom_ai::run(*input).await }),
-            Self::Acp(input) => tokio::spawn(async move { run_acp_turn(*input).await }),
+            Self::Rig(input) => Box::pin(async move { transom_ai::run(*input).await }),
+            Self::Acp(input) => Box::pin(async move { run_acp_turn(*input).await }),
         }
     }
 }
@@ -147,11 +146,11 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     }
 
     let runner_cancel = ctx.cancel.clone();
-    let runner_handle = driver.spawn();
+    let runner_future = driver.into_future();
 
     let mut sink = MainAgentPumpSink::new(ctx, last_leaf_id);
     let runner_failure = drive_agent_pump(
-        Some(runner_handle),
+        Some(runner_future),
         event_rx,
         Some(Duration::from_millis(25)),
         "AI 运行任务异常中断",

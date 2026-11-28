@@ -6,11 +6,14 @@
 //! - runner 完成后再等待事件通道关闭，确保已成功发送的事件全部消费完毕。
 
 use std::fmt;
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+use std::pin::Pin;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use futures::FutureExt as _;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
 use transom_ai::{AgentEvent, AiError};
 
 /// 事件泵观察到的运行失败类型。
@@ -31,6 +34,9 @@ impl fmt::Display for RunFailure {
     }
 }
 
+/// 与事件泵共同受父级任务生命周期约束的 Agent 执行 Future。
+pub(super) type AgentFuture = Pin<Box<dyn Future<Output = Result<(), AiError>> + Send + 'static>>;
+
 /// 统一事件泵的消费回调契约。
 #[async_trait]
 pub(super) trait AgentPumpSink: Send {
@@ -43,7 +49,7 @@ pub(super) trait AgentPumpSink: Send {
 
 /// 驱动 Agent 运行任务并消费有序事件，返回最终错误摘要（若失败）。
 pub(super) async fn drive_agent_pump<S: AgentPumpSink>(
-    mut runner_handle: Option<JoinHandle<Result<(), AiError>>>,
+    mut runner_future: Option<AgentFuture>,
     mut event_rx: mpsc::Receiver<AgentEvent>,
     tick_interval: Option<Duration>,
     runner_panic_prefix: &str,
@@ -55,7 +61,7 @@ pub(super) async fn drive_agent_pump<S: AgentPumpSink>(
         interval
     });
 
-    let mut runner_done = runner_handle.is_none();
+    let mut runner_done = runner_future.is_none();
     let mut events_closed = false;
     let mut runner_failure: Option<RunFailure> = None;
 
@@ -80,20 +86,21 @@ pub(super) async fn drive_agent_pump<S: AgentPumpSink>(
                 }
             }
             result = async {
-                if let Some(handle) = runner_handle.as_mut() {
-                    handle.await
+                if let Some(future) = runner_future.as_mut() {
+                    AssertUnwindSafe(future).catch_unwind().await
                 } else {
                     std::future::pending().await
                 }
             }, if !runner_done => {
                 runner_done = true;
-                runner_handle = None;
+                runner_future = None;
                 match result {
                     Ok(Ok(())) => {}
                     Ok(Err(err)) => runner_failure = Some(RunFailure::Agent(err)),
-                    Err(join_err) => {
+                    Err(payload) => {
                         runner_failure = Some(RunFailure::Panicked(format!(
-                            "{runner_panic_prefix}: {join_err}"
+                            "{runner_panic_prefix}: {}",
+                            super::panic_payload(payload.as_ref())
                         )));
                     }
                 }
@@ -110,6 +117,9 @@ mod tests {
     use async_trait::async_trait;
     use tokio::sync::mpsc;
     use transom_ai::{AgentEvent, ToolExecutionCard, TurnOutput};
+
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::{AgentPumpSink, RunFailure, drive_agent_pump};
 
@@ -149,12 +159,54 @@ mod tests {
     async fn preserves_typed_cancelled_failure() {
         let (tx, rx) = mpsc::channel(1);
         drop(tx);
-        let runner = tokio::spawn(async { Err(transom_ai::AiError::Cancelled) });
+        let runner = Box::pin(async { Err(transom_ai::AiError::Cancelled) });
         let mut sink = OrderSink { kinds: Vec::new() };
         let failure = drive_agent_pump(Some(runner), rx, None, "runner", &mut sink).await;
         assert!(matches!(
             failure,
             Some(RunFailure::Agent(transom_ai::AiError::Cancelled))
         ));
+    }
+    #[tokio::test]
+    async fn converts_runner_panic_into_typed_failure() {
+        let (tx, rx) = mpsc::channel(1);
+        drop(tx);
+        let runner = Box::pin(async {
+            panic!("测试运行器 panic");
+            #[allow(unreachable_code)]
+            Err(transom_ai::AiError::Cancelled)
+        });
+        let mut sink = OrderSink { kinds: Vec::new() };
+        let failure = drive_agent_pump(Some(runner), rx, None, "runner", &mut sink).await;
+        assert!(matches!(failure, Some(RunFailure::Panicked(_))));
+    }
+
+    struct DropFlag(Arc<AtomicBool>);
+
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
+    #[tokio::test]
+    async fn aborting_pump_drops_runner_future() {
+        let (tx, rx) = mpsc::channel(1);
+        let dropped = Arc::new(AtomicBool::new(false));
+        let runner_dropped = dropped.clone();
+        let runner = Box::pin(async move {
+            let _guard = DropFlag(runner_dropped);
+            std::future::pending::<Result<(), transom_ai::AiError>>().await
+        });
+        let mut sink = OrderSink { kinds: Vec::new() };
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_millis(10),
+            drive_agent_pump(Some(runner), rx, None, "runner", &mut sink),
+        )
+        .await;
+        assert!(result.is_err());
+        assert!(dropped.load(Ordering::Acquire));
+        drop(tx);
     }
 }

@@ -24,6 +24,7 @@ use transom_core::{AiAppEvent, AiManagedTaskDto, AiManagedTaskStatus, AppEvent};
 use transom_net::SshRemote;
 use uuid::Uuid;
 
+use super::panic_payload;
 use super::task_events::{EventEnqueueError, ManagedTaskEventDispatcher};
 
 /// 同时运行的托管任务上限。
@@ -119,7 +120,7 @@ impl ManagedTaskRegistry {
     {
         let handle = self.background.spawn(async move {
             if let Err(payload) = AssertUnwindSafe(future).catch_unwind().await {
-                log::error!("AI 后台任务异常崩溃: {}", panic_payload(&payload));
+                log::error!("AI 后台任务异常崩溃: {}", panic_payload(payload.as_ref()));
             }
         });
         // TaskTracker 已持有任务登记；JoinHandle 本身不需要由调用方保存。
@@ -439,14 +440,4 @@ fn now_epoch_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
-}
-
-fn panic_payload(payload: &Box<dyn std::any::Any + Send>) -> String {
-    if let Some(message) = payload.downcast_ref::<&str>() {
-        (*message).to_owned()
-    } else if let Some(message) = payload.downcast_ref::<String>() {
-        message.clone()
-    } else {
-        "未知 panic 载荷".to_owned()
-    }
 }
