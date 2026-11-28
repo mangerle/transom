@@ -6,12 +6,13 @@
 //!   仅在运行时构造 [`ModelTarget`] 时注入。
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::error::AiError;
 use crate::policy::ExecutionMode;
 use crate::thinking::{ThinkingEffort, ThinkingSwitch, fallback_effort};
+
+mod validate;
 
 /// Anthropic Messages 协议必填 `max_tokens`，未填写时使用的安全默认值。
 pub const DEFAULT_MAX_TOKENS: u64 = 8_192;
@@ -246,176 +247,6 @@ impl AiSettings {
             .or_else(|| self.models().next())
     }
 
-    /// 校验配置的跨字段不变量与运行时边界。
-    ///
-    /// # Errors
-    /// 供应商/模型标识重复、默认模型不存在、ACP 引用失效或数值参数越界时返回
-    /// [`AiError::InvalidConfig`]。
-    pub fn validate(&self) -> Result<(), AiError> {
-        if !(MIN_MAX_TURNS..=MAX_MAX_TURNS).contains(&self.max_turns) {
-            return Err(invalid_config(
-                "max_turns",
-                format!(
-                    "必须在 {MIN_MAX_TURNS}..={MAX_MAX_TURNS} 范围内，当前为 {}",
-                    self.max_turns
-                ),
-            ));
-        }
-        if !(MIN_COMMAND_TIMEOUT_SECS..=MAX_COMMAND_TIMEOUT_SECS)
-            .contains(&self.command_timeout_secs)
-        {
-            return Err(invalid_config(
-                "command_timeout_secs",
-                format!(
-                    "必须在 {MIN_COMMAND_TIMEOUT_SECS}..={MAX_COMMAND_TIMEOUT_SECS} 秒范围内，当前为 {}",
-                    self.command_timeout_secs
-                ),
-            ));
-        }
-        if !matches!(self.response_language.as_str(), "zh" | "en") {
-            return Err(invalid_config(
-                "response_language",
-                format!("仅支持 zh 或 en，当前为 `{}`", self.response_language),
-            ));
-        }
-
-        let model_count = self
-            .providers
-            .iter()
-            .map(|provider| provider.models.len())
-            .sum();
-        let mut provider_ids = HashSet::with_capacity(self.providers.len());
-        let mut model_ids = HashSet::with_capacity(model_count);
-        for provider in &self.providers {
-            let provider_id = provider.id.trim();
-            if provider_id.is_empty() {
-                return Err(invalid_config("provider.id", "供应商 ID 不能为空"));
-            }
-            if !provider_ids.insert(provider_id) {
-                return Err(invalid_config(
-                    "provider.id",
-                    format!("供应商标识重复: {provider_id}"),
-                ));
-            }
-            if provider_id != provider.id {
-                return Err(invalid_config(
-                    "provider.id",
-                    format!("供应商 ID 不得包含首尾空白: `{}`", provider.id),
-                ));
-            }
-            let mut model_names = HashSet::with_capacity(provider.models.len());
-            for model in &provider.models {
-                if model.id.trim().is_empty() {
-                    return Err(invalid_config(
-                        "model.id",
-                        format!("供应商 {provider_id} 中存在空模型 ID"),
-                    ));
-                }
-                if model.id.trim() != model.id {
-                    return Err(invalid_config(
-                        "model.id",
-                        format!("模型 ID 不得包含首尾空白: `{}`", model.id),
-                    ));
-                }
-                if !model_ids.insert(model.id.as_str()) {
-                    return Err(invalid_config(
-                        "model.id",
-                        format!("模型标识重复: {}", model.id),
-                    ));
-                }
-                if model.name.trim().is_empty() {
-                    return Err(invalid_config(
-                        "model.name",
-                        format!("模型 {} 的请求名称不能为空", model.id),
-                    ));
-                }
-                if model.name.trim() != model.name {
-                    return Err(invalid_config(
-                        "model.name",
-                        format!("模型 {} 的请求名称不得包含首尾空白", model.id),
-                    ));
-                }
-                if !model_names.insert(model.name.as_str()) {
-                    return Err(invalid_config(
-                        "model.name",
-                        format!("供应商 {provider_id} 中模型请求名称重复: {}", model.name),
-                    ));
-                }
-                if let Some(context_window) = model.context_window
-                    && (context_window == 0 || context_window > MAX_CONTEXT_WINDOW)
-                {
-                    return Err(invalid_config(
-                        "model.context_window",
-                        format!(
-                            "模型 {} 的上下文窗口必须在 1..={MAX_CONTEXT_WINDOW} 范围内，当前为 {context_window}",
-                            model.id
-                        ),
-                    ));
-                }
-                if let Some(max_tokens) = model.max_tokens
-                    && !(1..=MAX_MODEL_OUTPUT_TOKENS).contains(&max_tokens)
-                {
-                    return Err(invalid_config(
-                        "model.max_tokens",
-                        format!(
-                            "模型 {} 的最大输出必须在 1..={MAX_MODEL_OUTPUT_TOKENS} 范围内，当前为 {max_tokens}",
-                            model.id
-                        ),
-                    ));
-                }
-            }
-        }
-
-        if !self.default_model.trim().is_empty() && self.find_model(&self.default_model).is_none() {
-            return Err(invalid_config(
-                "default_model",
-                format!("默认模型 `{}` 不存在", self.default_model),
-            ));
-        }
-        if self
-            .providers
-            .iter()
-            .any(|provider| !provider.models.is_empty())
-            && self.default_model.trim().is_empty()
-        {
-            return Err(invalid_config(
-                "default_model",
-                "存在可用模型时必须明确指定默认模型",
-            ));
-        }
-
-        let mut acp_ids = HashSet::with_capacity(self.acp_agents.len());
-        for agent in &self.acp_agents {
-            if agent.id.trim().is_empty() {
-                return Err(invalid_config("acp_agent.id", "ACP Agent ID 不能为空"));
-            }
-            if !acp_ids.insert(agent.id.as_str()) {
-                return Err(invalid_config(
-                    "acp_agent.id",
-                    format!("ACP Agent 标识重复: {}", agent.id),
-                ));
-            }
-            if agent.enabled && agent.command.trim().is_empty() {
-                return Err(invalid_config(
-                    "acp_agent.command",
-                    format!("启用中的 ACP Agent {} 缺少启动命令", agent.id),
-                ));
-            }
-        }
-        if let Some(active) = self.active_acp_agent_id.as_deref()
-            && !self
-                .acp_agents
-                .iter()
-                .any(|agent| agent.id == active && agent.enabled)
-        {
-            return Err(invalid_config(
-                "active_acp_agent_id",
-                format!("活动 ACP Agent `{active}` 不存在或未启用"),
-            ));
-        }
-        Ok(())
-    }
-
     /// 构造运行期目标模型；API Key 由外部凭证加载函数按需注入。
     pub fn build_target(
         &self,
@@ -441,13 +272,6 @@ impl AiSettings {
         };
         target.validate_ready()?;
         Ok(target)
-    }
-}
-
-fn invalid_config(field: impl Into<String>, reason: impl Into<String>) -> AiError {
-    AiError::InvalidConfig {
-        field: field.into(),
-        reason: reason.into(),
     }
 }
 
@@ -597,50 +421,5 @@ mod tests {
             settings.build_target("missing-model", None, "sk".to_owned()),
             Err(AiError::ModelNotFound { .. })
         ));
-    }
-
-    #[test]
-    fn validation_rejects_duplicates_and_invalid_defaults() {
-        let mut duplicate_provider = settings_with_model("model-a");
-        duplicate_provider
-            .providers
-            .push(duplicate_provider.providers[0].clone());
-        assert!(matches!(
-            duplicate_provider.validate(),
-            Err(AiError::InvalidConfig { .. })
-        ));
-
-        let mut duplicate_model = settings_with_model("model-a");
-        duplicate_model.providers[0].models.push(ModelConfig {
-            id: "model-a".to_owned(),
-            name: "model-b".to_owned(),
-            ..Default::default()
-        });
-        assert!(matches!(
-            duplicate_model.validate(),
-            Err(AiError::InvalidConfig { .. })
-        ));
-
-        let mut missing_default = settings_with_model("model-a");
-        missing_default.default_model = "missing".to_owned();
-        assert!(matches!(
-            missing_default.validate(),
-            Err(AiError::InvalidConfig { .. })
-        ));
-    }
-
-    #[test]
-    fn validation_rejects_out_of_range_runtime_limits() {
-        let mut settings = settings_with_model("model-a");
-        settings.max_turns = 0;
-        assert!(settings.validate().is_err());
-
-        settings.max_turns = 10;
-        settings.command_timeout_secs = 1;
-        assert!(settings.validate().is_err());
-
-        settings.command_timeout_secs = 60;
-        settings.providers[0].models[0].context_window = Some(0);
-        assert!(settings.validate().is_err());
     }
 }
