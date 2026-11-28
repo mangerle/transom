@@ -10,7 +10,8 @@ mod checkpoint;
 mod memory_usage;
 mod session;
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -25,6 +26,9 @@ use crate::paths::config_dir;
 
 /// 会话 JSONL 追加锁的分片桶数量（按 `conversation_id` 哈希隔离不同对话的磁盘写入）。
 const SESSION_LOCK_STRIPES: usize = 16;
+
+/// AI 配置文件允许读取的最大字节数。
+const MAX_AI_CONFIG_BYTES: u64 = 1024 * 1024;
 
 type CachedIndex = (Arc<Vec<ConversationSummary>>, usize);
 type CachedSkills = (Option<SystemTime>, Vec<SkillDefinition>);
@@ -85,12 +89,54 @@ impl AiStore {
     /// 读取 AI 配置（不存在时返回默认值）。
     pub fn load_settings(&self) -> Result<AiSettings, AiError> {
         let path = self.root.join("config.json");
-        if !path.exists() {
-            return Ok(AiSettings::default());
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(AiSettings::default());
+            }
+            Err(err) => {
+                return Err(AiError::StorageFailed {
+                    target: path.display().to_string(),
+                    reason: err.to_string(),
+                });
+            }
+        };
+        if metadata.len() > MAX_AI_CONFIG_BYTES {
+            return Err(AiError::StorageFailed {
+                target: path.display().to_string(),
+                reason: format!(
+                    "AI 配置文件超过体积上限（实际 {} 字节，上限 {MAX_AI_CONFIG_BYTES} 字节）",
+                    metadata.len()
+                ),
+            });
         }
-        let text = fs::read_to_string(&path).map_err(|err| AiError::StorageFailed {
+
+        let capacity = usize::try_from(metadata.len()).map_err(|err| AiError::StorageFailed {
             target: path.display().to_string(),
-            reason: err.to_string(),
+            reason: format!("AI 配置文件尺寸无法转换: {err}"),
+        })?;
+        let mut bytes = Vec::with_capacity(capacity);
+        File::open(&path)
+            .and_then(|file| {
+                file.take(MAX_AI_CONFIG_BYTES.saturating_add(1))
+                    .read_to_end(&mut bytes)
+            })
+            .map_err(|err| AiError::StorageFailed {
+                target: path.display().to_string(),
+                reason: err.to_string(),
+            })?;
+        if bytes.len() as u64 > MAX_AI_CONFIG_BYTES {
+            return Err(AiError::StorageFailed {
+                target: path.display().to_string(),
+                reason: format!(
+                    "AI 配置文件读取期间超过体积上限（实际 {} 字节，上限 {MAX_AI_CONFIG_BYTES} 字节）",
+                    bytes.len()
+                ),
+            });
+        }
+        let text = String::from_utf8(bytes).map_err(|err| AiError::StorageFailed {
+            target: path.display().to_string(),
+            reason: format!("AI 配置文件不是有效 UTF-8: {err}"),
         })?;
         serde_json::from_str(&text).map_err(|err| AiError::StorageFailed {
             target: path.display().to_string(),
@@ -246,5 +292,37 @@ mod filename_tests {
             std::fs::read_to_string(migrated).expect("读取迁移文件失败"),
             "legacy"
         );
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::{AiStore, MAX_AI_CONFIG_BYTES};
+
+    #[test]
+    fn missing_config_uses_defaults() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let store = AiStore::with_root(dir.path().to_path_buf());
+        assert_eq!(
+            store
+                .load_settings()
+                .expect("缺失配置应返回默认值")
+                .providers
+                .len(),
+            0
+        );
+    }
+
+    #[test]
+    fn rejects_oversized_config_before_parsing() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let store = AiStore::with_root(dir.path().to_path_buf());
+        std::fs::create_dir_all(store.root()).expect("创建配置目录失败");
+        let payload =
+            vec![b' '; usize::try_from(MAX_AI_CONFIG_BYTES + 1).expect("测试上限应可转换")];
+        std::fs::write(store.root().join("config.json"), payload).expect("写入超限配置失败");
+
+        let error = store.load_settings().expect_err("超限配置必须失败");
+        assert!(error.to_string().contains("体积上限"));
     }
 }
