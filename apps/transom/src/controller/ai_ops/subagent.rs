@@ -300,10 +300,11 @@ impl SubagentRunner for ControllerSubagentRunner {
                 return Err(ToolError::Cancelled);
             }
             if let Some(err) = runner_err {
-                task_handle.finish(AiManagedTaskStatus::Failed, None, &err);
+                let reason = err.to_string();
+                task_handle.finish(AiManagedTaskStatus::Failed, None, &reason);
                 return Err(ToolError::ExecutionFailed {
                     tool: "delegate_task",
-                    reason: err,
+                    reason,
                 });
             }
             task_handle.finish(AiManagedTaskStatus::Succeeded, Some(0), "子任务完成");

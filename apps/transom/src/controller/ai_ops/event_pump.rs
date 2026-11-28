@@ -5,12 +5,31 @@
 //! - 25ms 节流仅合并高频文本，不改变最终工具记录与轮次终态的先后关系；
 //! - runner 完成后再等待事件通道关闭，确保已成功发送的事件全部消费完毕。
 
+use std::fmt;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use transom_ai::{AgentEvent, AiError};
+
+/// 事件泵观察到的运行失败类型。
+#[derive(Debug)]
+pub(super) enum RunFailure {
+    /// Agent 运行时返回了强类型领域错误。
+    Agent(AiError),
+    /// 运行任务 panic 或被运行时强制终止。
+    Panicked(String),
+}
+
+impl fmt::Display for RunFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Agent(error) => write!(formatter, "{error}"),
+            Self::Panicked(reason) => formatter.write_str(reason),
+        }
+    }
+}
 
 /// 统一事件泵的消费回调契约。
 #[async_trait]
@@ -29,7 +48,7 @@ pub(super) async fn drive_agent_pump<S: AgentPumpSink>(
     tick_interval: Option<Duration>,
     runner_panic_prefix: &str,
     sink: &mut S,
-) -> Option<String> {
+) -> Option<RunFailure> {
     let mut flush_tick = tick_interval.map(|duration| {
         let mut interval = tokio::time::interval(duration);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -38,7 +57,7 @@ pub(super) async fn drive_agent_pump<S: AgentPumpSink>(
 
     let mut runner_done = runner_handle.is_none();
     let mut events_closed = false;
-    let mut runner_err: Option<String> = None;
+    let mut runner_failure: Option<RunFailure> = None;
 
     loop {
         if runner_done && events_closed {
@@ -71,15 +90,19 @@ pub(super) async fn drive_agent_pump<S: AgentPumpSink>(
                 runner_handle = None;
                 match result {
                     Ok(Ok(())) => {}
-                    Ok(Err(err)) => runner_err = Some(err.to_string()),
-                    Err(join_err) => runner_err = Some(format!("{runner_panic_prefix}: {join_err}")),
+                    Ok(Err(err)) => runner_failure = Some(RunFailure::Agent(err)),
+                    Err(join_err) => {
+                        runner_failure = Some(RunFailure::Panicked(format!(
+                            "{runner_panic_prefix}: {join_err}"
+                        )));
+                    }
                 }
             }
         }
     }
 
     sink.on_tick().await;
-    runner_err
+    runner_failure
 }
 
 #[cfg(test)]
@@ -88,7 +111,7 @@ mod tests {
     use tokio::sync::mpsc;
     use transom_ai::{AgentEvent, ToolExecutionCard, TurnOutput};
 
-    use super::{AgentPumpSink, drive_agent_pump};
+    use super::{AgentPumpSink, RunFailure, drive_agent_pump};
 
     struct OrderSink {
         kinds: Vec<&'static str>,
@@ -120,5 +143,18 @@ mod tests {
         let error = drive_agent_pump(None, rx, None, "runner", &mut sink).await;
         assert!(error.is_none());
         assert_eq!(sink.kinds, ["tool", "turn"]);
+    }
+
+    #[tokio::test]
+    async fn preserves_typed_cancelled_failure() {
+        let (tx, rx) = mpsc::channel(1);
+        drop(tx);
+        let runner = tokio::spawn(async { Err(transom_ai::AiError::Cancelled) });
+        let mut sink = OrderSink { kinds: Vec::new() };
+        let failure = drive_agent_pump(Some(runner), rx, None, "runner", &mut sink).await;
+        assert!(matches!(
+            failure,
+            Some(RunFailure::Agent(transom_ai::AiError::Cancelled))
+        ));
     }
 }

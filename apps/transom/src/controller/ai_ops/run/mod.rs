@@ -16,7 +16,7 @@ mod events;
 mod persistence;
 mod sink;
 
-use super::event_pump::drive_agent_pump;
+use super::event_pump::{RunFailure, drive_agent_pump};
 use super::run_recorder::RunRecorder;
 use crate::controller::ai_ops::{AiRunResources, RunResourceGuard};
 use events::emit_ui_event;
@@ -150,7 +150,7 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     let runner_handle = driver.spawn();
 
     let mut sink = MainAgentPumpSink::new(ctx, last_leaf_id);
-    let runner_err = drive_agent_pump(
+    let runner_failure = drive_agent_pump(
         Some(runner_handle),
         event_rx,
         Some(Duration::from_millis(25)),
@@ -171,10 +171,10 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     let cancelled = !had_persistence_error
         && finalize_error.is_none()
         && (runner_cancel.is_cancelled()
-            || runner_err
-                .as_deref()
-                .is_some_and(|e| e.contains("已取消") || e.contains("Cancelled")));
-    let runner_err = persistence_error.or(finalize_error).or(runner_err);
+            || matches!(&runner_failure, Some(RunFailure::Agent(AiError::Cancelled))));
+    let runner_err = persistence_error
+        .or(finalize_error)
+        .or_else(|| runner_failure.map(|failure| failure.to_string()));
     ctx.resource_guard.finish();
     emit_ui_event(
         &ctx,
