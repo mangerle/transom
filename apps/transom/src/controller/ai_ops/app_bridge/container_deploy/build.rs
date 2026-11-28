@@ -44,14 +44,18 @@ pub(super) fn build_create_spec(
 ) -> Result<ContainerCreateSpec, ToolError> {
     let mut ports = Vec::new();
     if let Some(arr) = args["ports"].as_array() {
+        ports.reserve(arr.len());
         for item in arr {
             if let Some(raw) = item.as_str() {
                 ports.push(parse_port_publish(raw)?);
-            } else if let (Some(h), Some(c)) = (item["host"].as_u64(), item["container"].as_u64()) {
-                ports.push(ContainerPortPublish {
-                    host: h as u16,
-                    container: c as u16,
-                    protocol: item["protocol"].as_str().unwrap_or("tcp").to_owned(),
+            } else if item.is_object() {
+                ports.push(parse_port_object(item)?);
+            } else {
+                return Err(ToolError::InvalidArguments {
+                    tool: "container_workspace",
+                    reason: format!(
+                        "ports 项必须是 host:container 字符串或包含 host/container 的对象，收到: {item}"
+                    ),
                 });
             }
         }
@@ -79,6 +83,46 @@ pub(super) fn build_create_spec(
             .map(str::to_owned),
         ..Default::default()
     })
+}
+
+fn parse_port_object(item: &Value) -> Result<ContainerPortPublish, ToolError> {
+    let host = parse_port_number(item.get("host"), "host")?;
+    let container = parse_port_number(item.get("container"), "container")?;
+    let protocol = item
+        .get("protocol")
+        .and_then(Value::as_str)
+        .unwrap_or("tcp")
+        .trim()
+        .to_ascii_lowercase();
+    Ok(ContainerPortPublish {
+        host,
+        container,
+        protocol: validate_port_protocol(&protocol)?,
+    })
+}
+
+fn parse_port_number(value: Option<&Value>, field: &str) -> Result<u16, ToolError> {
+    let raw = value
+        .and_then(Value::as_u64)
+        .ok_or_else(|| ToolError::InvalidArguments {
+            tool: "container_workspace",
+            reason: format!("端口对象缺少非负整数字段 {field}"),
+        })?;
+    u16::try_from(raw).map_err(|_| ToolError::InvalidArguments {
+        tool: "container_workspace",
+        reason: format!("端口字段 {field} 超出 0..=65535 范围: {raw}"),
+    })
+}
+
+fn validate_port_protocol(protocol: &str) -> Result<String, ToolError> {
+    if matches!(protocol, "tcp" | "udp") {
+        Ok(protocol.to_owned())
+    } else {
+        Err(ToolError::InvalidArguments {
+            tool: "container_workspace",
+            reason: format!("端口协议仅支持 tcp 或 udp，收到: {protocol}"),
+        })
+    }
 }
 
 fn parse_port_publish(raw: &str) -> Result<ContainerPortPublish, ToolError> {
@@ -110,7 +154,7 @@ fn parse_port_publish(raw: &str) -> Result<ContainerPortPublish, ToolError> {
     Ok(ContainerPortPublish {
         host,
         container,
-        protocol,
+        protocol: validate_port_protocol(&protocol)?,
     })
 }
 
@@ -191,5 +235,37 @@ pub(super) fn map_err(err: ContainerError) -> ToolError {
     ToolError::ExecutionFailed {
         tool: "container_workspace",
         reason: err.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::build_create_spec;
+
+    #[test]
+    fn object_ports_reject_overflow_and_missing_fields() {
+        let overflow = json!({
+            "ports": [{ "host": 65_536, "container": 80, "protocol": "tcp" }]
+        });
+        let error = build_create_spec("nginx:latest", &overflow).expect_err("超限端口必须失败");
+        assert!(error.to_string().contains("65535"));
+
+        let missing = json!({ "ports": [{ "host": 8080, "protocol": "tcp" }] });
+        let error = build_create_spec("nginx:latest", &missing).expect_err("缺失端口必须失败");
+        assert!(error.to_string().contains("container"));
+    }
+
+    #[test]
+    fn string_and_object_ports_reject_unknown_protocol() {
+        for ports in [
+            json!(["8080:80/sctp"]),
+            json!([{ "host": 8080, "container": 80, "protocol": "sctp" }]),
+        ] {
+            let error = build_create_spec("nginx:latest", &json!({ "ports": ports }))
+                .expect_err("未知协议必须失败");
+            assert!(error.to_string().contains("tcp 或 udp"));
+        }
     }
 }
