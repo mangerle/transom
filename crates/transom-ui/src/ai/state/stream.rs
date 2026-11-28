@@ -1,13 +1,16 @@
 //! AI 消息流单一数据源模型（纯 Rust 状态，零 GPUI 依赖）。
 //!
 //! 设计原理（Why）：
-//! - 将消息条目列表（`items`）、卡片展开集合（`expanded_cards`）、分组版本（`group_revision`）
-//!   与渲染窗口大小（`render_window_blocks`）集中收口在 [`MessageStreamModel`] 中，
-//!   由 [`crate::app::ai::message_stream::MessageStreamView`] 唯一持有；
+//! - 将消息条目列表（`items`）、工具调用索引（`tool_card_indices`）、卡片展开集合
+//!   （`expanded_cards`）、分组版本（`group_revision`）与渲染窗口大小
+//!   （`render_window_blocks`）集中收口在 [`MessageStreamModel`] 中，由
+//!   [`crate::app::ai::message_stream::MessageStreamView`] 唯一持有；
+//! - 工具卡片增量更新通过 `call_id -> item_index` 索引定位，避免每个流式进度事件
+//!   都倒序扫描整条消息流；索引只在结构性增删时重建，查询路径保持常数复杂度。
 //! - 父视图 [`crate::app::ai::view::AiAssistantView`] 不再保存第二份 `items`，彻底消除
 //!   每次状态同步时的整表 `items.clone()` 与流式期间的双份更新漂移。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use transom_core::{AiAppEvent, AiToolCardDto};
 
@@ -21,6 +24,7 @@ pub(in crate::app::ai) const DEFAULT_RENDER_WINDOW_BLOCKS: usize = 160;
 #[derive(Debug)]
 pub(in crate::app::ai) struct MessageStreamModel {
     items: Vec<UiChatItem>,
+    tool_card_indices: HashMap<String, usize>,
     expanded_cards: HashSet<String>,
     group_revision: u64,
     render_window_blocks: usize,
@@ -30,6 +34,7 @@ impl Default for MessageStreamModel {
     fn default() -> Self {
         Self {
             items: Vec::new(),
+            tool_card_indices: HashMap::new(),
             expanded_cards: HashSet::new(),
             group_revision: 0,
             render_window_blocks: DEFAULT_RENDER_WINDOW_BLOCKS,
@@ -92,6 +97,7 @@ impl MessageStreamModel {
     /// 清空全部消息流并重置窗口与分组版本。
     pub(in crate::app::ai) fn clear(&mut self) {
         self.items.clear();
+        self.tool_card_indices.clear();
         self.expanded_cards.clear();
         self.group_revision = self.group_revision.wrapping_add(1);
         self.render_window_blocks = DEFAULT_RENDER_WINDOW_BLOCKS;
@@ -100,6 +106,7 @@ impl MessageStreamModel {
     /// 用历史会话条目整表替换当前消息流并重置窗口。
     pub(in crate::app::ai) fn replace_items(&mut self, items: Vec<UiChatItem>) {
         self.items = items;
+        self.rebuild_tool_card_indices();
         self.expanded_cards.clear();
         self.group_revision = self.group_revision.wrapping_add(1);
         self.render_window_blocks = DEFAULT_RENDER_WINDOW_BLOCKS;
@@ -108,6 +115,7 @@ impl MessageStreamModel {
     /// 追加单条消息条目。
     pub(in crate::app::ai) fn push_item(&mut self, item: UiChatItem) {
         self.items.push(item);
+        self.index_last_tool_card();
     }
 
     /// 按消息 ID 删除条目。
@@ -119,6 +127,7 @@ impl MessageStreamModel {
             | UiChatItem::ToolCard { id, .. }
             | UiChatItem::AuditNotice { id, .. } => id != target_id,
         });
+        self.rebuild_tool_card_indices();
     }
 
     /// 切换指定卡片或输出块的展开/折叠状态。
@@ -273,6 +282,7 @@ impl MessageStreamModel {
 
     fn push_tool_card(&mut self, dto: &AiToolCardDto) {
         if !dto.call_id.is_empty()
+            && let Some(index) = self.tool_card_index(&dto.call_id)
             && let Some(UiChatItem::ToolCard {
                 running,
                 tool_name,
@@ -286,9 +296,7 @@ impl MessageStreamModel {
                 revert_target_path,
                 revert_backup_path,
                 ..
-            }) = self.items.iter_mut().rev().find(
-                |it| matches!(it, UiChatItem::ToolCard { call_id, .. } if call_id == &dto.call_id),
-            )
+            }) = self.items.get_mut(index)
         {
             *running = dto.running;
             *tool_name = dto.tool_name.clone();
@@ -303,6 +311,7 @@ impl MessageStreamModel {
             *revert_backup_path = dto.revert_backup_path.clone();
             return;
         }
+
         self.items.push(UiChatItem::ToolCard {
             id: format!("tool-{}", self.items.len()),
             call_id: dto.call_id.clone(),
@@ -318,6 +327,44 @@ impl MessageStreamModel {
             revert_target_path: dto.revert_target_path.clone(),
             revert_backup_path: dto.revert_backup_path.clone(),
         });
+        self.index_last_tool_card();
+    }
+
+    fn tool_card_index(&mut self, call_id: &str) -> Option<usize> {
+        let index = self.tool_card_indices.get(call_id).copied()?;
+        let valid = matches!(
+            self.items.get(index),
+            Some(UiChatItem::ToolCard { call_id: indexed_id, .. }) if indexed_id == call_id
+        );
+        if valid {
+            return Some(index);
+        }
+
+        self.rebuild_tool_card_indices();
+        self.tool_card_indices.get(call_id).copied()
+    }
+
+    fn index_last_tool_card(&mut self) {
+        let Some(UiChatItem::ToolCard { call_id, .. }) = self.items.last() else {
+            return;
+        };
+        if call_id.is_empty() {
+            return;
+        }
+        let index = self.items.len().saturating_sub(1);
+        self.tool_card_indices.insert(call_id.clone(), index);
+    }
+
+    fn rebuild_tool_card_indices(&mut self) {
+        self.tool_card_indices.clear();
+        self.tool_card_indices.reserve(self.items.len());
+        for (index, item) in self.items.iter().enumerate() {
+            if let UiChatItem::ToolCard { call_id, .. } = item
+                && !call_id.is_empty()
+            {
+                self.tool_card_indices.insert(call_id.clone(), index);
+            }
+        }
     }
 
     fn finish_running_items(&mut self) {
@@ -345,5 +392,68 @@ impl MessageStreamModel {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use transom_core::AiToolCardDto;
+
+    use super::MessageStreamModel;
+    use crate::ai::state_types::UiChatItem;
+
+    fn tool_card_dto(call_id: &str, output: &str) -> AiToolCardDto {
+        AiToolCardDto {
+            conversation_id: "c1".to_owned(),
+            run_id: String::new(),
+            call_id: call_id.to_owned(),
+            running: true,
+            tool_name: "remote_exec".to_owned(),
+            host_label: "web-01".to_owned(),
+            risk_label: "只读".to_owned(),
+            summary: "uptime".to_owned(),
+            output: output.to_owned(),
+            ok: true,
+            duration_ms: 300,
+            diff_preview: None,
+            revert_target_path: None,
+            revert_backup_path: None,
+        }
+    }
+
+    #[test]
+    fn tool_card_index_is_rebuilt_after_structural_removal() {
+        let mut stream = MessageStreamModel::default();
+        stream.push_item(UiChatItem::UserText {
+            id: "user-1".to_owned(),
+            text: "历史问题".to_owned(),
+            images: Vec::new(),
+            timestamp: None,
+        });
+        let first = tool_card_dto("call-1", "旧输出");
+        stream.push_tool_card(&first);
+        stream.push_item(UiChatItem::AuditNotice {
+            id: "audit-1".to_owned(),
+            approved: true,
+            label: "审批通过".to_owned(),
+            host_label: "web-01".to_owned(),
+        });
+
+        stream.remove_item_by_id("user-1");
+        stream.push_tool_card(&tool_card_dto("call-1", "新输出"));
+
+        assert_eq!(stream.tool_card_indices.get("call-1"), Some(&0));
+        assert!(matches!(
+            stream.items().first(),
+            Some(UiChatItem::ToolCard { output, .. }) if output == "新输出"
+        ));
+        assert_eq!(
+            stream
+                .items()
+                .iter()
+                .filter(|item| matches!(item, UiChatItem::ToolCard { .. }))
+                .count(),
+            1
+        );
     }
 }
