@@ -3,7 +3,9 @@
 //! 设计原理（Why）：
 //! - 远端日志、容器输出或大配置文件动辄数万字符，直接截断会丢失中间关键报错；
 //! - 超出阈值的输出存入有界内存池并返回 `output_id` 与头尾预览，模型可按行偏移或关键字按需分页读取；
-//! - 采用条目数上限（64 条）与总字节上限（16 MiB）双保险 LRU 淘汰，彻底杜绝内存无限增长。
+//! - 采用条目数上限（64 条）与总字节上限（16 MiB）双保险 LRU 淘汰，彻底杜绝内存无限增长；
+//! - 读取时锁内只取得 `Arc` 快照并刷新 LRU，分页和关键字扫描全部在锁外完成，
+//!   异步调用再通过阻塞线程池隔离大文本 CPU 开销。
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -31,7 +33,7 @@ pub const DEFAULT_READ_LINES: usize = 120;
 /// 单次分页读取最大行数。
 pub const MAX_READ_LINES: usize = 300;
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct StoredOutput {
     tool_name: String,
     text: String,
@@ -49,7 +51,7 @@ pub struct ToolOutputStore {
 
 #[derive(Debug, Default)]
 struct StoreInner {
-    entries: HashMap<String, StoredOutput>,
+    entries: HashMap<String, Arc<StoredOutput>>,
     order: VecDeque<String>,
     total_bytes: usize,
 }
@@ -122,80 +124,60 @@ impl ToolOutputStore {
         limit_lines: usize,
         pattern: Option<&str>,
     ) -> Result<String, ToolError> {
+        let entry = self.snapshot(output_id)?;
+        Ok(render_page(
+            &entry,
+            output_id,
+            offset_line,
+            limit_lines,
+            pattern,
+        ))
+    }
+
+    /// 在阻塞线程池中完成分页和关键字扫描，避免大输出检索占用异步运行时线程。
+    ///
+    /// # Errors
+    /// 当 `output_id` 不存在、已被淘汰，或阻塞读取任务异常结束时返回错误。
+    pub async fn read_async(
+        &self,
+        output_id: &str,
+        offset_line: usize,
+        limit_lines: usize,
+        pattern: Option<&str>,
+    ) -> Result<String, ToolError> {
+        let entry = self.snapshot(output_id)?;
+        let output_id = output_id.to_owned();
+        let pattern = pattern.map(str::to_owned);
+        tokio::task::spawn_blocking(move || {
+            render_page(
+                &entry,
+                &output_id,
+                offset_line,
+                limit_lines,
+                pattern.as_deref(),
+            )
+        })
+        .await
+        .map_err(|error| ToolError::ExecutionFailed {
+            tool: "read_tool_output",
+            reason: format!("阻塞读取任务异常结束: {error}"),
+        })
+    }
+
+    /// 锁内只复制轻量 `Arc` 快照并刷新 LRU，文本扫描全部在锁外完成。
+    fn snapshot(&self, output_id: &str) -> Result<Arc<StoredOutput>, ToolError> {
         let mut guard = self.inner.lock();
-        let Some(entry) = guard.entries.get(output_id) else {
+        let Some(entry) = guard.entries.get(output_id).cloned() else {
             return Err(ToolError::InvalidArguments {
                 tool: "read_tool_output",
                 reason: format!("未找到输出句柄 {output_id}（可能已过期或被容量淘汰）"),
             });
         };
-
-        let limit = if limit_lines == 0 {
-            DEFAULT_READ_LINES
-        } else {
-            limit_lines.clamp(1, MAX_READ_LINES)
-        };
-        let total = entry.line_count;
-        let query = pattern.map(str::trim).filter(|s| !s.is_empty());
-
-        let body = if let Some(pat) = query {
-            let pat_is_ascii = pat.is_ascii();
-            let pat_lower = (!pat_is_ascii).then(|| pat.to_lowercase());
-            let pat_bytes = pat.as_bytes();
-            let matched: Vec<String> = entry
-                .text
-                .lines()
-                .enumerate()
-                .filter(|(_, line)| {
-                    if pat_is_ascii {
-                        contains_ignore_ascii_case(line.as_bytes(), pat_bytes)
-                    } else {
-                        let lower_pat = pat_lower.as_deref().unwrap_or("");
-                        line.to_lowercase().contains(lower_pat)
-                    }
-                })
-                .skip(offset_line)
-                .take(limit)
-                .map(|(idx, line)| format!("L{}: {line}", idx + 1))
-                .collect();
-            if matched.is_empty() {
-                format!(
-                    "[句柄 {output_id}（工具: {}，共 {total} 行）未匹配到关键字 \"{pat}\"（offset={offset_line}）]",
-                    entry.tool_name
-                )
-            } else {
-                format!(
-                    "[句柄 {output_id} 关键字 \"{pat}\" 匹配结果，共返回 {} 行（offset={offset_line}）]\n{}",
-                    matched.len(),
-                    matched.join("\n")
-                )
-            }
-        } else {
-            let start = offset_line.min(total);
-            let slice: Vec<String> = entry
-                .text
-                .lines()
-                .enumerate()
-                .skip(start)
-                .take(limit)
-                .map(|(idx, line)| format!("L{}: {line}", idx + 1))
-                .collect();
-            let shown = slice.len();
-            let remaining = total.saturating_sub(start.saturating_add(shown));
-            format!(
-                "[句柄 {output_id}（工具: {}），显示 L{}..L{} / 共 {total} 行，剩余 {remaining} 行]\n{}",
-                entry.tool_name,
-                start.saturating_add(1),
-                start.saturating_add(shown),
-                slice.join("\n")
-            )
-        };
-
         if let Some(pos) = guard.order.iter().position(|id| id == output_id) {
             guard.order.remove(pos);
             guard.order.push_back(output_id.to_owned());
         }
-        Ok(clip_head_tail(&body, DEFAULT_TOOL_OUTPUT_LIMIT))
+        Ok(entry)
     }
 
     fn insert(&self, id: String, item: StoredOutput) -> bool {
@@ -215,7 +197,7 @@ impl ToolOutputStore {
         }
         guard.total_bytes = guard.total_bytes.saturating_add(item.byte_len);
         guard.order.push_back(id.clone());
-        guard.entries.insert(id, item);
+        guard.entries.insert(id, Arc::new(item));
         true
     }
 }
@@ -224,6 +206,78 @@ impl Default for ToolOutputStore {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// 在锁外根据不可变快照完成分页、关键字过滤与格式化。
+fn render_page(
+    entry: &StoredOutput,
+    output_id: &str,
+    offset_line: usize,
+    limit_lines: usize,
+    pattern: Option<&str>,
+) -> String {
+    let limit = if limit_lines == 0 {
+        DEFAULT_READ_LINES
+    } else {
+        limit_lines.clamp(1, MAX_READ_LINES)
+    };
+    let total = entry.line_count;
+    let query = pattern.map(str::trim).filter(|s| !s.is_empty());
+
+    let body = if let Some(pat) = query {
+        let pat_is_ascii = pat.is_ascii();
+        let pat_lower = (!pat_is_ascii).then(|| pat.to_lowercase());
+        let pat_bytes = pat.as_bytes();
+        let matched: Vec<String> = entry
+            .text
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| {
+                if pat_is_ascii {
+                    contains_ignore_ascii_case(line.as_bytes(), pat_bytes)
+                } else {
+                    let lower_pat = pat_lower.as_deref().unwrap_or("");
+                    line.to_lowercase().contains(lower_pat)
+                }
+            })
+            .skip(offset_line)
+            .take(limit)
+            .map(|(idx, line)| format!("L{}: {line}", idx + 1))
+            .collect();
+        if matched.is_empty() {
+            format!(
+                "[句柄 {output_id}（工具: {}，共 {total} 行）未匹配到关键字 \"{pat}\"（offset={offset_line}）]",
+                entry.tool_name
+            )
+        } else {
+            format!(
+                "[句柄 {output_id} 关键字 \"{pat}\" 匹配结果，共返回 {} 行（offset={offset_line}）]\n{}",
+                matched.len(),
+                matched.join("\n")
+            )
+        }
+    } else {
+        let start = offset_line.min(total);
+        let slice: Vec<String> = entry
+            .text
+            .lines()
+            .enumerate()
+            .skip(start)
+            .take(limit)
+            .map(|(idx, line)| format!("L{}: {line}", idx + 1))
+            .collect();
+        let shown = slice.len();
+        let remaining = total.saturating_sub(start.saturating_add(shown));
+        format!(
+            "[句柄 {output_id}（工具: {}），显示 L{}..L{} / 共 {total} 行，剩余 {remaining} 行]\n{}",
+            entry.tool_name,
+            start.saturating_add(1),
+            start.saturating_add(shown),
+            slice.join("\n")
+        )
+    };
+
+    clip_head_tail(&body, DEFAULT_TOOL_OUTPUT_LIMIT)
 }
 
 /// 仅按 ASCII 忽略大小写匹配字节切片，避免逐行分配临时 `String`。
@@ -355,6 +409,34 @@ mod tests {
             .read(&id, 0, 10, Some("fatal_oom_marker"))
             .expect("关键字检索应成功");
         assert!(search.contains("L150: line 150 FATAL_OOM_MARKER"));
+    }
+
+    #[tokio::test]
+    async fn async_search_runs_against_snapshot() {
+        let store = ToolOutputStore::new();
+        let raw = (1..=300)
+            .map(|index| {
+                if index == 220 {
+                    "line 220 NEEDLE_FOR_ASYNC_READ".to_owned()
+                } else {
+                    format!("line {index:03} padding {}", "x".repeat(32))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let preview = store.store_and_preview("remote_exec", &raw, 800);
+        let marker = "output_id=";
+        let start = preview.find(marker).expect("必须包含 output_id") + marker.len();
+        let id: String = preview[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+
+        let result = store
+            .read_async(&id, 0, 10, Some("needle_for_async_read"))
+            .await
+            .expect("异步关键字检索应成功");
+        assert!(result.contains("L220: line 220 NEEDLE_FOR_ASYNC_READ"));
     }
 
     #[test]

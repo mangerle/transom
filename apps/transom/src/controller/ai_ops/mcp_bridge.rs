@@ -170,7 +170,8 @@ impl McpServerBackend for ControllerMcpBackend {
             let pattern = arguments["pattern"].as_str();
             return snap
                 .output_store
-                .read(output_id, offset_line, limit_lines, pattern)
+                .read_async(output_id, offset_line, limit_lines, pattern)
+                .await
                 .map_err(|e| e.to_string());
         }
 

@@ -83,12 +83,13 @@ impl Tool for ReadToolOutputTool {
         let out = self
             .ctx
             .output_store
-            .read(
+            .read_async(
                 &args.output_id,
                 args.offset_line,
                 args.limit_lines,
                 args.pattern.as_deref(),
             )
+            .await
             .map_err(to_rig_err)?;
         let summary = format!("读取输出句柄 {}", args.output_id);
         self.ctx
