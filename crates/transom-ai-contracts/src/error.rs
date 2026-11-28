@@ -15,6 +15,9 @@ pub enum AiError {
     #[error("未找到指定模型配置，模型 ID: {model_id}")]
     ModelNotFound { model_id: String },
 
+    #[error("AI 配置校验失败（{field}），原因: {reason}")]
+    InvalidConfig { field: String, reason: String },
+
     #[error("请求大模型接口失败（协议: {protocol}，模型: {model}），原因: {reason}")]
     ModelCallFailed {
         protocol: String,

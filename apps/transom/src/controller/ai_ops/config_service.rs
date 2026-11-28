@@ -47,7 +47,13 @@ impl AiConfigService {
         let load_store = store.clone();
         let (settings, load_error) =
             match tokio::task::spawn_blocking(move || load_store.load_settings()).await {
-                Ok(Ok(settings)) => (settings, None),
+                Ok(Ok(settings)) => match settings.validate() {
+                    Ok(()) => (settings, None),
+                    Err(error) => {
+                        log::warn!("AI 配置校验失败，使用默认配置继续运行: {error}");
+                        (AiSettings::default(), Some(error.to_string()))
+                    }
+                },
                 Ok(Err(err)) => {
                     log::warn!("加载 AI 配置失败，使用默认配置继续运行: {err}");
                     (AiSettings::default(), Some(err.to_string()))
@@ -144,6 +150,7 @@ impl AiConfigService {
         credential: Option<AiProviderCredentialMutation>,
         secret_store: Option<Arc<dyn SecretStore>>,
     ) -> Result<u64, AiError> {
+        settings.validate()?;
         if let Some(credential) = &credential {
             validate_credential_ownership(&settings, credential)?;
         }
@@ -334,7 +341,7 @@ mod tests {
     use std::sync::Arc;
 
     use parking_lot::Mutex;
-    use transom_ai::{AiError, AiSettings, ProviderConfig};
+    use transom_ai::{AiError, AiSettings, ModelConfig, ProviderConfig};
     use transom_core::{AiProviderCredentialMutation, AppError, SecretKey, SecretStore};
     use transom_store::AiStore;
     use zeroize::Zeroizing;
@@ -367,15 +374,29 @@ mod tests {
         }
     }
 
+    fn settings_with_model(model_id: &str) -> AiSettings {
+        AiSettings {
+            providers: vec![ProviderConfig {
+                id: "provider-1".to_owned(),
+                name: "测试供应商".to_owned(),
+                models: vec![ModelConfig {
+                    id: model_id.to_owned(),
+                    name: model_id.to_owned(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            default_model: model_id.to_owned(),
+            ..Default::default()
+        }
+    }
+
     #[tokio::test]
     async fn replace_updates_snapshot_only_after_successful_persist() {
         let dir = tempfile::tempdir().expect("创建临时目录失败");
         let store = Arc::new(AiStore::with_root(dir.path().join("ai")));
         let service = AiConfigService::new(store.clone(), AiSettings::default());
-        let next = AiSettings {
-            default_model: "model-1".to_owned(),
-            ..AiSettings::default()
-        };
+        let next = settings_with_model("model-1");
 
         let revision = service.replace(next.clone()).await.expect("保存配置失败");
         assert_eq!(revision, 1);
@@ -396,10 +417,7 @@ mod tests {
             Arc::new(AiStore::with_root(bad_root)),
             AiSettings::default(),
         );
-        let next = AiSettings {
-            default_model: "must-not-apply".to_owned(),
-            ..AiSettings::default()
-        };
+        let next = settings_with_model("must-not-apply");
 
         assert!(broken.replace(next).await.is_err());
         let snapshot = broken.snapshot_json().expect("读取失败快照失败");
@@ -426,14 +444,8 @@ mod tests {
         let dir = tempfile::tempdir().expect("创建临时目录失败");
         let store = Arc::new(AiStore::with_root(dir.path().join("ai")));
         let service = AiConfigService::new(store.clone(), AiSettings::default());
-        let first = AiSettings {
-            default_model: "model-a".to_owned(),
-            ..AiSettings::default()
-        };
-        let second = AiSettings {
-            default_model: "model-b".to_owned(),
-            ..AiSettings::default()
-        };
+        let first = settings_with_model("model-a");
+        let second = settings_with_model("model-b");
 
         let (first_result, second_result) =
             tokio::join!(service.replace(first), service.replace(second));
@@ -455,15 +467,7 @@ mod tests {
         let store = Arc::new(AiStore::with_root(dir.path().join("ai")));
         let secrets = Arc::new(MemorySecretStore::default());
         let service = AiConfigService::new(store, AiSettings::default());
-        let settings = AiSettings {
-            default_model: "model-1".to_owned(),
-            providers: vec![ProviderConfig {
-                id: "provider-1".to_owned(),
-                name: "测试供应商".to_owned(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
+        let settings = settings_with_model("model-1");
         let settings_json = serde_json::to_string(&settings).expect("序列化设置失败");
 
         let deleted_settings = AiSettings::default();
@@ -520,14 +524,7 @@ mod tests {
             Arc::new(AiStore::with_root(bad_root)),
             AiSettings::default(),
         );
-        let settings = AiSettings {
-            providers: vec![ProviderConfig {
-                id: "provider-1".to_owned(),
-                name: "测试供应商".to_owned(),
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
+        let settings = settings_with_model("model-1");
 
         let error = service
             .replace_with_credential(
