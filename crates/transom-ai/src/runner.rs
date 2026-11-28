@@ -8,6 +8,7 @@
 //!   - `on_text_delta` / `on_reasoning_delta`：记录首字时刻并流式发送增量；
 //!   - `on_model_turn_finished`：计算 `tokens/s` 并发送 [`AgentEvent::TurnEnd`]，确保工具卡片与回答顺序不乱。
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -142,25 +143,25 @@ pub fn build_dyn_model(target: &ModelTarget) -> DynModel<Completion> {
     }
 }
 
-fn prepare_initial_history(
-    input: &RunInput,
+fn prepare_initial_history<'a>(
+    input: &'a RunInput,
     working_state: &SessionWorkingState,
     keep_recent: usize,
     max_tool_chars: usize,
-) -> (Vec<SessionEntry>, Option<String>) {
+) -> (Cow<'a, [SessionEntry]>, Option<String>) {
     let refs: Vec<&SessionEntry> = input.history_branch.iter().collect();
     if needs_compaction(&refs, input.target.context_window) {
         (
-            aggressive_compact_history(
+            Cow::Owned(aggressive_compact_history(
                 &input.history_branch,
                 working_state,
                 keep_recent,
                 max_tool_chars,
-            ),
+            )),
             Some(working_state.render_markdown()),
         )
     } else {
-        (input.history_branch.clone(), None)
+        (Cow::Borrowed(input.history_branch.as_slice()), None)
     }
 }
 
@@ -168,7 +169,7 @@ fn prepare_initial_history(
 pub async fn run_with_model(model: DynModel<Completion>, input: RunInput) -> Result<(), AiError> {
     let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
     let (history, ws_markdown) = prepare_initial_history(&input, &working_state, 8, 800);
-    run_attempt(model, &input, &history, ws_markdown.as_deref())
+    run_attempt(model, &input, history.as_ref(), ws_markdown.as_deref())
         .await
         .map_err(|(err, _)| err)
 }
@@ -184,7 +185,14 @@ pub async fn run_with_model_factory(
     let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
     let (initial_history, initial_ws) = prepare_initial_history(&input, &working_state, 8, 800);
 
-    match run_attempt(factory(), &input, &initial_history, initial_ws.as_deref()).await {
+    match run_attempt(
+        factory(),
+        &input,
+        initial_history.as_ref(),
+        initial_ws.as_deref(),
+    )
+    .await
+    {
         Ok(()) => Ok(()),
         Err((AiError::ModelCallFailed { ref reason, .. }, false))
             if is_context_overflow_error(reason) =>

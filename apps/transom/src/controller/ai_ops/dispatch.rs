@@ -357,7 +357,7 @@ pub(super) async fn start_ai_run(
         target: target.clone(),
         prompt: effective_prompt,
         images_base64: req.images_base64,
-        history_branch: history_branch.clone(),
+        history_branch,
         memory: memory.clone(),
         active_skill_prompt,
         available_skills,
@@ -377,7 +377,7 @@ pub(super) async fn start_ai_run(
     let preamble_preview = transom_ai::build_run_preamble(&input, None);
     let tools_tokens = transom_ai::estimate_tool_schema_tokens(&input.tool_ctx);
 
-    let history_refs: Vec<&SessionEntry> = history_branch.iter().collect();
+    let history_refs: Vec<&SessionEntry> = input.history_branch.iter().collect();
     let budget_tracker = transom_ai::ContextBudgetTracker::new(
         &preamble_preview,
         &memory,
