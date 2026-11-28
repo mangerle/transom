@@ -18,8 +18,8 @@ use transom_core::AiAppEvent;
 use super::empty_state::render_empty_state;
 use super::markdown_blocks::CodeBlockCallbacks;
 use super::message_stream_render::{
-    StreamScrollParams, build_code_callbacks, render_running_focus_row, render_single_stream_block,
-    render_status_error_banner, wrap_stream_with_nav_and_scroll,
+    SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_running_focus_row,
+    render_single_stream_block, render_status_error_banner, wrap_stream_with_nav_and_scroll,
 };
 use super::message_stream_types::{MessageStreamEvent, MessageStreamSnapshot};
 use super::state::{MessageStreamModel, UiChatItem};
@@ -403,20 +403,21 @@ impl Render for MessageStreamView {
                 let v_exp = cx.entity();
                 match block {
                     DisplayBlock::Single(item_index) => {
-                        msg_list = msg_list.child(render_single_stream_block(
-                            b_idx,
-                            *item_index,
-                            items,
-                            blocks,
-                            expanded_cards,
-                            copied_key,
-                            has_active_terminal,
-                            frame_now,
-                            &self.managed_tasks,
-                            code_callbacks.clone(),
-                            p,
-                            v_exp,
-                        ));
+                        msg_list =
+                            msg_list.child(render_single_stream_block(SingleBlockRenderParams {
+                                block_index: b_idx,
+                                item_index: *item_index,
+                                items,
+                                blocks,
+                                expanded_cards,
+                                copied_key,
+                                has_active_terminal,
+                                now: frame_now,
+                                managed_tasks: &self.managed_tasks,
+                                code_callbacks: code_callbacks.clone(),
+                                palette: p,
+                                view: v_exp,
+                            }));
                     }
                     DisplayBlock::WorkGroup {
                         id,

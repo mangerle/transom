@@ -22,22 +22,40 @@ use crate::theme::tokens::{space, typography};
 
 use super::message_stream_types::MessageStreamEvent;
 
+/// 单条消息块渲染所需的完整数据快照。
+pub(in crate::app::ai) struct SingleBlockRenderParams<'a> {
+    pub(in crate::app::ai) block_index: usize,
+    pub(in crate::app::ai) item_index: usize,
+    pub(in crate::app::ai) items: &'a [UiChatItem],
+    pub(in crate::app::ai) blocks: &'a [DisplayBlock],
+    pub(in crate::app::ai) expanded_cards: &'a HashSet<String>,
+    pub(in crate::app::ai) copied_key: Option<&'a str>,
+    pub(in crate::app::ai) has_active_terminal: bool,
+    pub(in crate::app::ai) now: DateTime<Utc>,
+    pub(in crate::app::ai) managed_tasks: &'a [UiManagedTask],
+    pub(in crate::app::ai) code_callbacks: CodeBlockCallbacks,
+    pub(in crate::app::ai) palette: &'a Palette,
+    pub(in crate::app::ai) view: Entity<MessageStreamView>,
+}
+
 /// 渲染消息流中的单条独立条目并应用组间间距。
-#[allow(clippy::too_many_arguments)]
 pub(in crate::app::ai) fn render_single_stream_block(
-    b_idx: usize,
-    item_index: usize,
-    items: &[UiChatItem],
-    blocks: &[DisplayBlock],
-    expanded_cards: &HashSet<String>,
-    copied_key: Option<&str>,
-    has_active_terminal: bool,
-    now: DateTime<Utc>,
-    managed_tasks: &[UiManagedTask],
-    code_callbacks: CodeBlockCallbacks,
-    p: &Palette,
-    view: Entity<MessageStreamView>,
+    params: SingleBlockRenderParams<'_>,
 ) -> AnyElement {
+    let SingleBlockRenderParams {
+        block_index: b_idx,
+        item_index,
+        items,
+        blocks,
+        expanded_cards,
+        copied_key,
+        has_active_terminal,
+        now,
+        managed_tasks,
+        code_callbacks,
+        palette: p,
+        view,
+    } = params;
     let item = &items[item_index];
     let cid = chat_item_id(item).to_owned();
     let expanded = expanded_cards.contains(&cid);
