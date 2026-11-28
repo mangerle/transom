@@ -1,5 +1,6 @@
 //! 扩展只读与多主机协同工具：`read_tool_output` 与 `remote_exec_bulk`。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use futures::StreamExt as _;
@@ -29,12 +30,12 @@ pub struct ReadToolOutputArgs {
 
 /// 按行偏移或关键字分页读取超长工具输出句柄。
 pub struct ReadToolOutputTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl ReadToolOutputTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -123,12 +124,12 @@ pub struct RemoteExecBulkArgs {
 
 /// 在用户显式授权的多主机 Scope 内并发执行同一条 Shell 命令。
 pub struct RemoteExecBulkTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl RemoteExecBulkTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -331,12 +332,12 @@ pub struct PortForwardArgs {
 
 /// 端口转发管理工具（list / create / stop）。
 pub struct PortForwardTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl PortForwardTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 

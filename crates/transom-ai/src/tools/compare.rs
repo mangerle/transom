@@ -1,5 +1,6 @@
 //! 多主机横向 Diff 对比工具（`compare_hosts`）：对比两台主机的配置文件内容或诊断命令输出。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
@@ -44,12 +45,12 @@ pub struct CompareHostsArgs {
 
 /// 在两台已授权主机之间并发采集文件或命令输出，并生成结构化 Unified Diff。
 pub struct CompareHostsTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl CompareHostsTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 
     fn resolve_target(&self, wanted: &str) -> Result<BulkHostTarget, ToolError> {

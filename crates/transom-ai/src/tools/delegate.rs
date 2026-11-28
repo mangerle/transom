@@ -6,6 +6,7 @@
 //! - 子 Agent 强制剥夺 `subagent_runner`（禁止递归派生），且在控制平面受独立
 //!   托管任务 `CancellationToken` 与 `ReadOnly`/`Deploy` 策略门控。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -84,12 +85,12 @@ pub struct DelegateTaskArgs {
 
 /// 在独立上下文中派发只读调研或独立部署子任务，并汇总结果回主对话。
 pub struct DelegateTaskTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl DelegateTaskTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 

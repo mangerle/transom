@@ -1,5 +1,6 @@
 //! 软件领域全局工具（第 1~5 领域：会话目录、工作区标签/面板、SFTP 同步、主机监控、端口转发）。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
@@ -67,7 +68,7 @@ macro_rules! define_app_tool {
     ) => {
         $(#[$meta])*
         pub struct $name {
-            ctx: ToolRuntimeContext,
+            ctx: Arc<ToolRuntimeContext>,
         }
 
         impl $name {
@@ -83,8 +84,8 @@ macro_rules! define_app_tool {
                 $risk_body
             }
 
-            pub fn new(ctx: ToolRuntimeContext) -> Self {
-                Self { ctx }
+            pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+                Self { ctx: ctx.into() }
             }
         }
 

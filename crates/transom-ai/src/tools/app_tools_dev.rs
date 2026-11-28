@@ -1,5 +1,7 @@
 //! 软件领域全局工具（第 6~10 领域：容器工作区、Git 工作区、API Client、设置/备份/同步、AI 记忆与技能）。
 
+use std::sync::Arc;
+
 use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
 use serde_json::{Value, json};
 

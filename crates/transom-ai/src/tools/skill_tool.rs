@@ -1,5 +1,6 @@
 //! 按需加载运维技能正文与附带资源的工具（`load_skill`，实现 Agent Skills 渐进式披露）。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -27,12 +28,12 @@ pub struct LoadSkillArgs {
 
 /// 在命中系统提示词中的技能摘要时，按需加载完整 `SKILL.md` 正文或同目录参考资源。
 pub struct LoadSkillTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl LoadSkillTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 

@@ -1,5 +1,6 @@
 //! 结构化规划、用户澄清提问与本地知识检索工具。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
@@ -68,12 +69,12 @@ pub struct UpdatePlanArgs {
 
 /// 在复杂多步运维任务中向用户与上下文同步结构化执行计划。
 pub struct UpdatePlanTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl UpdatePlanTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -166,12 +167,12 @@ pub struct RequestUserInputArgs {
 
 /// 当关键部署参数或危险决策存在歧义时，暂停并向用户发起结构化澄清提问。
 pub struct RequestUserInputTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl RequestUserInputTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -256,12 +257,12 @@ fn default_top_k() -> usize {
 
 /// 检索本地主机长期记忆与自定义运维 Runbook（基于纯 Rust BM25）。
 pub struct SearchKnowledgeTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl SearchKnowledgeTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 

@@ -1,5 +1,6 @@
 //! 远端命令、OSC 133 命令块、终端读屏与主机记忆提议工具。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
@@ -28,12 +29,12 @@ pub struct RemoteExecArgs {
 
 /// 在本机或指定/当前远端主机上执行 Shell 命令。
 pub struct RemoteExecTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl RemoteExecTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -221,12 +222,12 @@ fn default_block_limit() -> usize {
 
 /// 读取当前终端最近的 OSC 133 语义命令块。
 pub struct GetRecentBlocksTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl GetRecentBlocksTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -311,12 +312,12 @@ fn default_screen_lines() -> usize {
 
 /// 按需读取当前终端屏幕末尾行。
 pub struct ReadTerminalTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl ReadTerminalTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -398,12 +399,12 @@ pub struct ProposeMemoryArgs {
 
 /// 提议往当前绑定主机的长期记忆中添加一条事实或约束。
 pub struct ProposeHostMemoryTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl ProposeHostMemoryTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 

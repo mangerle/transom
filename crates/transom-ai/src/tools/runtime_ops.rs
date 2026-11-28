@@ -1,5 +1,6 @@
 //! 主机运行时快照采集与容器诊断运维工具。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
@@ -16,12 +17,12 @@ pub struct EmptyArgs {}
 
 /// 采集当前主机系统指标与容器概览的只读工具。
 pub struct InspectHostRuntimeTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl InspectHostRuntimeTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -103,12 +104,12 @@ pub struct ContainerOpsArgs {
 
 /// 容器诊断与受控运维工具（list / inspect / logs / restart）。
 pub struct ContainerOpsTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl ContainerOpsTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 

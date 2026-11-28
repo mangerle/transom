@@ -212,9 +212,10 @@ pub fn attach_tools(
     ctx: &ToolRuntimeContext,
 ) -> rig_agent::AgentBuilder {
     let plan = ToolRegistrationPlan::from_context(ctx);
+    let shared_ctx = std::sync::Arc::new(ctx.clone());
     macro_rules! attach_tool {
         ($($tool_ty:path),+ $(,)?) => {
-            $(builder = builder.tool(<$tool_ty>::new(ctx.clone()));)+
+            $(builder = builder.tool(<$tool_ty>::new(shared_ctx.clone()));)+
         };
     }
     for_each_planned_tool!(plan, attach_tool);

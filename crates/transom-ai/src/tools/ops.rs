@@ -1,5 +1,6 @@
 //! 远端文件聚合操作、文件传输、运行时监控、容器操作与端口转发工具。
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
@@ -37,12 +38,12 @@ pub struct RemoteFsArgs {
 
 /// 聚合文件系统操作（list / read / search / edit / mkdir / rename / delete / chmod），支持本机与远端。
 pub struct RemoteFsTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl RemoteFsTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
@@ -278,12 +279,12 @@ fn default_true() -> bool {
 
 /// 本机与远端主机之间的 SFTP 文件/目录传输（强制人工审批）。
 pub struct TransferFileTool {
-    ctx: ToolRuntimeContext,
+    ctx: Arc<ToolRuntimeContext>,
 }
 
 impl TransferFileTool {
-    pub fn new(ctx: ToolRuntimeContext) -> Self {
-        Self { ctx }
+    pub fn new(ctx: impl Into<Arc<ToolRuntimeContext>>) -> Self {
+        Self { ctx: ctx.into() }
     }
 }
 
