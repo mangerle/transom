@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use transom_ai::ToolError;
 use transom_container::{Engine, discover_all};
-use transom_core::ContainerLifecycleAction;
+use transom_core::{AiUiActionRequest, ContainerLifecycleAction};
 use transom_git::{LogQuery, Repo, Side};
 
 use super::ControllerAppActionBridge;
@@ -22,7 +22,7 @@ pub(super) async fn handle_container(
 ) -> Result<String, ToolError> {
     if action == "open_exec_terminal" {
         return bridge
-            .request_ui_action("container_workspace", action, args)
+            .request_ui_action(AiUiActionRequest::OpenContainerExecTerminal)
             .await;
     }
     if action == "create_and_start_container" {

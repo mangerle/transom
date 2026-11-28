@@ -265,6 +265,12 @@ enum Internal {
     ContainerPullTaskFinished { tab_id: TabId, task_id: String },
     /// 反向 MCP Server 请求控制器快照（活跃 SSH 会话、审批表与终端回调表）。
     McpSnapshot(tokio::sync::oneshot::Sender<ai_ops::McpControllerSnapshot>),
+    /// AI 请求控制平面执行领域动作并回传结果。
+    AiForwardOps {
+        request: ai_ops::app_bridge::ForwardOpsRequest,
+        respond:
+            tokio::sync::oneshot::Sender<Result<ai_ops::app_bridge::ForwardOpsResponse, String>>,
+    },
 }
 
 /// 建连任务的完成形态：SSH 会话，或"IO + 退出通知"的本地/串口/Telnet。

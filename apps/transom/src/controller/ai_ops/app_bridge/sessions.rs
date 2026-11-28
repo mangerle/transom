@@ -170,8 +170,14 @@ async fn mutate_catalog_and_reload(
         reason: e.to_string(),
     })?;
 
-    let payload = serde_json::json!({ "catalog": catalog });
-    sync_ui_after_persist(bridge, "session_catalog", "reload_catalog", &payload).await;
+    sync_ui_after_persist(
+        bridge,
+        "session_catalog",
+        transom_core::AiUiActionRequest::ReloadCatalog {
+            catalog: Box::new(catalog),
+        },
+    )
+    .await;
     Ok(())
 }
 

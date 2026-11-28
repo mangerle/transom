@@ -35,6 +35,7 @@ use crate::controller::state::{ControllerCtx, ControllerState};
 #[derive(Clone)]
 pub(in crate::controller) struct McpLiveSession {
     pub(super) meta: AiHostTargetDto,
+    pub(super) connection_id: Option<transom_core::ConnectionId>,
     pub(super) remote: SshRemote,
     pub(super) sftp: Option<SftpClient>,
 }
@@ -67,6 +68,7 @@ pub(in crate::controller) fn handle_mcp_snapshot(
             let meta = state.ai.mcp_session_meta.get(tab_id)?.clone();
             Some(McpLiveSession {
                 meta,
+                connection_id: Some(managed.connection_id),
                 remote,
                 sftp: managed.sftp_client.clone(),
             })

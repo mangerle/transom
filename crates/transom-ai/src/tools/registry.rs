@@ -222,10 +222,11 @@ pub fn attach_tools(
 #[cfg(test)]
 #[test]
 fn every_registered_app_action_has_a_shared_risk() {
+    use serde_json::{Value, json};
+
     use super::AppBridgeDomain;
     use super::app_bridge_types::validate_software_action;
 
-    let empty_args = serde_json::json!({});
     macro_rules! assert_actions {
         ($($tool_ty:path),+ $(,)?) => {
             $(
@@ -242,7 +243,12 @@ fn every_registered_app_action_has_a_shared_risk() {
                         <$tool_ty>::NAME
                     );
                     assert!(
-                        validate_software_action(domain, action, &empty_args).is_ok(),
+                        validate_software_action(
+                            domain,
+                            action,
+                            &sample_action_args(<$tool_ty>::NAME, action)
+                        )
+                        .is_ok(),
                         "工具 {} 的动作 {action} 缺少强类型 Action 枚举定义",
                         <$tool_ty>::NAME
                     );
@@ -251,6 +257,22 @@ fn every_registered_app_action_has_a_shared_risk() {
         };
     }
     for_each_app_bridge_tool!(assert_actions);
+
+    fn sample_action_args(tool_name: &str, action: &str) -> Value {
+        match (tool_name, action) {
+            ("workspace_control", "switch_tab" | "close_tab") => {
+                json!({ "tab_id": uuid::Uuid::new_v4().to_string() })
+            }
+            ("workspace_control", "send_terminal_input") => json!({ "input": "uptime" }),
+            ("port_forward_ops", "create") => {
+                json!({ "listen_port": 8080, "target_port": 80, "kind": "local" })
+            }
+            ("port_forward_ops", "start" | "stop" | "delete" | "probe") => {
+                json!({ "forward_id": uuid::Uuid::new_v4().to_string() })
+            }
+            _ => json!({}),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -183,6 +183,11 @@ pub(super) fn build_tool_context(
         command_timeout,
         cancel.clone(),
     );
+    bridge_deps.target.active_session_id = req.session_id;
+    bridge_deps.target.active_connection_id = req
+        .tab_id
+        .and_then(|tab_id| state.sessions.get(&tab_id))
+        .map(|session| session.connection_id);
     bridge_deps.set_owner_run_id(req.run_id.clone());
     bridge_deps.target.conversation_id = Some(conversation_id.to_owned());
     bridge_deps.target.current_turn_entry_id = current_turn_entry_id;

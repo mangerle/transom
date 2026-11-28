@@ -184,6 +184,7 @@ pub(super) async fn resolve_or_connect_target(
     if let Some(cached) = bridge.deps.target.headless_remotes.get(&session.id) {
         return Ok(McpLiveSession {
             meta,
+            connection_id: None,
             remote: cached,
             sftp: None,
         });
@@ -205,6 +206,7 @@ pub(super) async fn resolve_or_connect_target(
     .await?;
     Ok(McpLiveSession {
         meta,
+        connection_id: None,
         remote,
         sftp: None,
     })

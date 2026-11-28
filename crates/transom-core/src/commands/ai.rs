@@ -10,6 +10,10 @@ use zeroize::Zeroizing;
 use crate::ids::{SessionId, TabId};
 use crate::model::session::HostProtection;
 
+mod ui_action;
+
+pub use ui_action::{AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel};
+
 /// 托管后台任务的运行状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -349,9 +353,7 @@ pub enum AiAppEvent {
     /// 请求 UI 执行软件级动作（切换标签/面板、连接会话、操作转发或传输队列等）。
     AppActionRequested {
         request_id: String,
-        domain: String,
-        action: String,
-        args_json: String,
+        action: AiUiActionRequest,
     },
     RunFinished {
         run_id: String,

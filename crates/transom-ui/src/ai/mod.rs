@@ -110,14 +110,8 @@ pub(crate) fn dispatch_ai_event(
         );
         return;
     }
-    if let AiAppEvent::AppActionRequested {
-        request_id,
-        domain,
-        action,
-        args_json,
-    } = &event
-    {
-        let result = app_actions::handle_app_action(state, domain, action, args_json, cx);
+    if let AiAppEvent::AppActionRequested { request_id, action } = &event {
+        let result = app_actions::handle_app_action(state, action.clone(), cx);
         send_ai_response(
             state,
             cx,

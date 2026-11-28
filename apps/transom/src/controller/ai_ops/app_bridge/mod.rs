@@ -4,6 +4,7 @@ mod api_client;
 mod container_deploy;
 mod dev;
 mod file_io;
+pub(in crate::controller) mod forward_ops;
 pub(in crate::controller::ai_ops) mod local_ops;
 mod memory;
 mod sessions;
@@ -16,6 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+pub(in crate::controller) use forward_ops::{ForwardOpsRequest, ForwardOpsResponse};
 pub(super) use memory::{StoreKnowledgeBridge, StoreMemoryBridge, StoreSkillLoader};
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -27,8 +29,8 @@ use tokio_util::sync::CancellationToken;
 use transom_ai::{AppActionBridge, AppBridgeDomain, ToolError, ToolIoContext};
 use transom_api::{ApiHttpService, ApiProjectStore};
 use transom_core::{
-    AiAppEvent, AppEvent, BackupService, GitProjectStore, KnownHostsStore, SecretStore,
-    SessionStore, SettingsStore, TabId,
+    AiAppEvent, AiUiActionRequest, AppEvent, BackupService, ConnectionId, GitProjectStore,
+    KnownHostsStore, SecretStore, SessionId, SessionStore, SettingsStore, TabId,
 };
 
 use transom_git::GitConfig;
@@ -98,14 +100,11 @@ pub(super) fn u32_or(
 /// 忽略，因此统一记录包含领域与动作的告警，由后续界面刷新或重连自愈。
 pub(super) async fn sync_ui_after_persist(
     bridge: &ControllerAppActionBridge,
-    domain: &'static str,
-    action: &str,
-    payload: &Value,
+    context: &'static str,
+    action: AiUiActionRequest,
 ) {
-    if let Err(err) = bridge.request_ui_action(domain, action, payload).await {
-        log::warn!(
-            "AI 软件操作已持久化，但通知界面刷新失败（领域: {domain}，动作: {action}）: {err}"
-        );
+    if let Err(err) = bridge.request_ui_action(action).await {
+        log::warn!("AI 软件操作已持久化，但通知界面刷新失败（上下文: {context}）: {err}");
     }
 }
 
@@ -157,6 +156,8 @@ pub(in crate::controller) struct AppBridgeRuntime {
 #[derive(Clone)]
 pub(in crate::controller) struct AppBridgeTarget {
     pub(in crate::controller) active_tab_id: Option<TabId>,
+    pub(in crate::controller) active_connection_id: Option<ConnectionId>,
+    pub(in crate::controller) active_session_id: Option<SessionId>,
     pub(in crate::controller) active_remote: Option<SshRemote>,
     pub(in crate::controller) active_sftp: Option<transom_net::SftpClient>,
     pub(in crate::controller) conversation_id: Option<String>,
@@ -207,6 +208,8 @@ impl AppBridgeDeps {
             },
             target: AppBridgeTarget {
                 active_tab_id,
+                active_connection_id: None,
+                active_session_id: None,
                 active_remote,
                 active_sftp,
                 conversation_id: None,
@@ -249,10 +252,9 @@ impl ControllerAppActionBridge {
     /// 向 GPUI 界面派发同步动作并等待其通过 `RespondAppAction` 回传结果。
     pub(super) async fn request_ui_action(
         &self,
-        domain: &'static str,
-        action: &str,
-        args: &Value,
+        action: AiUiActionRequest,
     ) -> Result<String, ToolError> {
+        let action_label = action.label();
         let request_id = Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
         self.deps.runtime.run_resources.register_app_action_request(
@@ -263,9 +265,7 @@ impl ControllerAppActionBridge {
 
         let evt = AppEvent::Ai(Box::new(AiAppEvent::AppActionRequested {
             request_id: request_id.clone(),
-            domain: domain.to_owned(),
-            action: action.to_owned(),
-            args_json: args.to_string(),
+            action,
         }));
         if self.deps.runtime.event_tx.send_async(evt).await.is_err() {
             self.deps
@@ -273,7 +273,7 @@ impl ControllerAppActionBridge {
                 .run_resources
                 .take_app_action_request(&request_id);
             return Err(ToolError::ExecutionFailed {
-                tool: domain,
+                tool: action_label,
                 reason: "界面事件通道已关闭".to_owned(),
             });
         }
@@ -281,7 +281,7 @@ impl ControllerAppActionBridge {
         match tokio::time::timeout(Duration::from_secs(10), rx).await {
             Ok(Ok(Ok(out))) => Ok(out),
             Ok(Ok(Err(reason))) => Err(ToolError::ExecutionFailed {
-                tool: domain,
+                tool: action_label,
                 reason,
             }),
             Ok(Err(_)) => {
@@ -290,7 +290,7 @@ impl ControllerAppActionBridge {
                     .run_resources
                     .take_app_action_request(&request_id);
                 Err(ToolError::ExecutionFailed {
-                    tool: domain,
+                    tool: action_label,
                     reason: "界面未能返回操作结果".to_owned(),
                 })
             }

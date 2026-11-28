@@ -53,8 +53,8 @@ use transom_ai_contracts::policy::{HostProtection, ToolRisk};
 pub use app_bridge::{AppActionBridge, AppBridgeDomain};
 pub use app_bridge_types::{
     AiMemorySkillsAction, ApiClientAction, AppSettingsOpsAction, ContainerWorkspaceAction,
-    GitWorkspaceAction, HostMonitorAction, PortForwardOpsAction, SessionCatalogAction,
-    SftpTransferAction, WorkspaceControlAction, parse_app_action,
+    GitWorkspaceAction, HostMonitorAction, PortForwardKind, PortForwardOpsAction,
+    SessionCatalogAction, SftpTransferAction, WorkspaceControlAction, parse_app_action,
 };
 pub use assess::{assess_tool_call, assess_tool_call_value};
 pub use bulk::BulkHostTarget;

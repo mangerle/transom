@@ -1,17 +1,27 @@
 //! 领域 2（工作区/标签/面板）、领域 4（监控/进程）与领域 5（端口转发）。
 
-use serde_json::{Value, json};
-use transom_ai::{HostMonitorAction, ToolError, parse_app_action};
+use std::time::Duration;
 
-use super::{ControllerAppActionBridge, port_or};
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+use transom_ai::{
+    HostMonitorAction, PortForwardKind, PortForwardOpsAction, ToolError, WorkspaceControlAction,
+    parse_app_action,
+};
+use transom_core::{AiUiActionRequest, ForwardId};
+
+use super::forward_ops;
+use super::{ControllerAppActionBridge, port_or, sync_ui_after_persist};
+use crate::controller::Internal;
 
 pub(super) async fn handle_workspace(
     bridge: &ControllerAppActionBridge,
     action: &str,
     args: &Value,
 ) -> Result<String, ToolError> {
+    let action: WorkspaceControlAction = parse_app_action("workspace_control", action, args)?;
     bridge
-        .request_ui_action("workspace_control", action, args)
+        .request_ui_action(AiUiActionRequest::Workspace(action))
         .await
 }
 
@@ -20,9 +30,129 @@ pub(super) async fn handle_forward(
     action: &str,
     args: &Value,
 ) -> Result<String, ToolError> {
+    let action: PortForwardOpsAction = parse_app_action("port_forward_ops", action, args)?;
+    let tab_id = bridge
+        .deps
+        .target
+        .active_tab_id
+        .ok_or_else(|| ToolError::ExecutionFailed {
+            tool: "port_forward_ops",
+            reason: "当前没有活动标签页".to_owned(),
+        })?;
+    let connection_id =
+        bridge
+            .deps
+            .target
+            .active_connection_id
+            .ok_or_else(|| ToolError::ExecutionFailed {
+                tool: "port_forward_ops",
+                reason: "当前标签页未建立连接".to_owned(),
+            })?;
+    let session_id =
+        bridge
+            .deps
+            .target
+            .active_session_id
+            .ok_or_else(|| ToolError::ExecutionFailed {
+                tool: "port_forward_ops",
+                reason: "当前标签页未绑定已保存会话".to_owned(),
+            })?;
+    let request = match action {
+        PortForwardOpsAction::List => forward_ops::ForwardOpsRequest::List { session_id },
+        PortForwardOpsAction::Create {
+            listen_host,
+            listen_port,
+            target_host,
+            target_port,
+            kind,
+            name,
+        } => forward_ops::ForwardOpsRequest::Create {
+            tab_id,
+            connection_id,
+            session_id,
+            rule: forward_ops::build_rule(
+                listen_host,
+                listen_port,
+                target_host,
+                target_port,
+                kind.unwrap_or(PortForwardKind::Local),
+                name,
+            )
+            .map_err(|reason| ToolError::InvalidArguments {
+                tool: "port_forward_ops",
+                reason,
+            })?,
+        },
+        PortForwardOpsAction::Start { forward_id } => forward_ops::ForwardOpsRequest::Start {
+            tab_id,
+            connection_id,
+            session_id,
+            rule_id: parse_forward_id(&forward_id)?,
+        },
+        PortForwardOpsAction::Stop { forward_id } => forward_ops::ForwardOpsRequest::Stop {
+            tab_id,
+            connection_id,
+            rule_id: parse_forward_id(&forward_id)?,
+        },
+        PortForwardOpsAction::Delete { forward_id } => forward_ops::ForwardOpsRequest::Delete {
+            tab_id,
+            connection_id,
+            session_id,
+            rule_id: parse_forward_id(&forward_id)?,
+        },
+        PortForwardOpsAction::Probe { forward_id } => forward_ops::ForwardOpsRequest::Probe {
+            tab_id,
+            connection_id,
+            session_id,
+            rule_id: parse_forward_id(&forward_id)?,
+        },
+    };
+
+    let (tx, rx) = oneshot::channel();
     bridge
-        .request_ui_action("port_forward_ops", action, args)
+        .deps
+        .runtime
+        .internal_tx
+        .send_async(Internal::AiForwardOps {
+            request,
+            respond: tx,
+        })
         .await
+        .map_err(|error| ToolError::ExecutionFailed {
+            tool: "port_forward_ops",
+            reason: format!("控制平面动作通道已关闭: {error}"),
+        })?;
+    let response = tokio::time::timeout(Duration::from_secs(15), rx)
+        .await
+        .map_err(|_| ToolError::ExecutionTimeout { timeout_secs: 15 })?
+        .map_err(|_| ToolError::ExecutionFailed {
+            tool: "port_forward_ops",
+            reason: "控制平面未返回动作结果".to_owned(),
+        })?
+        .map_err(|reason| ToolError::ExecutionFailed {
+            tool: "port_forward_ops",
+            reason,
+        })?;
+    if let Some(catalog) = response.catalog {
+        sync_ui_after_persist(
+            bridge,
+            "port_forward_ops",
+            AiUiActionRequest::ReloadCatalog {
+                catalog: Box::new(catalog),
+            },
+        )
+        .await;
+    }
+    Ok(response.message)
+}
+
+fn parse_forward_id(raw: &str) -> Result<ForwardId, ToolError> {
+    uuid::Uuid::parse_str(raw.trim())
+        .map(ForwardId::from)
+        .map_err(|error| ToolError::InvalidArguments {
+            tool: "port_forward_ops",
+            reason: format!("forward_id 非法: {error}"),
+        })
 }
 
 pub(super) async fn handle_monitor(
@@ -32,9 +162,10 @@ pub(super) async fn handle_monitor(
 ) -> Result<String, ToolError> {
     let parsed: HostMonitorAction = parse_app_action("host_monitor", action, args)?;
     match parsed {
-        HostMonitorAction::ToggleSampling { .. } => {
+        HostMonitorAction::ToggleSampling { enabled } => {
+            let enabled = enabled.unwrap_or(true);
             bridge
-                .request_ui_action("host_monitor", "toggle_sampling", args)
+                .request_ui_action(AiUiActionRequest::SetHostSampling { enabled })
                 .await
         }
         HostMonitorAction::Snapshot => monitor_snapshot(bridge).await,

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use transom_ai::ToolError;
-use transom_core::{BackupExportOptions, Snippet, SnippetId};
+use transom_core::{AiUiActionRequest, BackupExportOptions, Snippet, SnippetId, TabId};
 
 use super::{ControllerAppActionBridge, sync_ui_after_persist};
 
@@ -15,9 +15,24 @@ pub(super) async fn handle_sftp_transfer(
 ) -> Result<String, ToolError> {
     match action {
         "list_transfers" | "cancel_transfer" => {
-            bridge
-                .request_ui_action("sftp_transfer", action, args)
-                .await
+            let tab_id = optional_tab_id(args, bridge.deps.target.active_tab_id)?;
+            let action = if action == "list_transfers" {
+                AiUiActionRequest::ListSftpTransfers { tab_id }
+            } else {
+                let transfer_id = args["transfer_id"]
+                    .as_str()
+                    .filter(|value| !value.trim().is_empty())
+                    .ok_or_else(|| ToolError::InvalidArguments {
+                        tool: "sftp_transfer",
+                        reason: "cancel_transfer 必须提供 transfer_id".to_owned(),
+                    })?
+                    .to_owned();
+                AiUiActionRequest::CancelSftpTransfer {
+                    tab_id,
+                    transfer_id,
+                }
+            };
+            bridge.request_ui_action(action).await
         }
         "sync_preview" | "sync_apply" => {
             let Some(sftp) = &bridge.deps.target.active_sftp else {
@@ -215,8 +230,14 @@ async fn mutate_settings_and_reload(
         reason: e.to_string(),
     })?;
 
-    let payload = json!({ "settings": settings });
-    sync_ui_after_persist(bridge, "app_settings_ops", "reload_settings", &payload).await;
+    sync_ui_after_persist(
+        bridge,
+        "app_settings_ops",
+        AiUiActionRequest::ReloadSettings {
+            settings: Box::new(settings),
+        },
+    )
+    .await;
     Ok(())
 }
 
@@ -326,13 +347,42 @@ async fn handle_sync(
         });
     }
 
-    bridge
-        .request_ui_action(
-            "app_settings_ops",
-            action,
-            &json!({ "sync_settings": settings.sync }),
-        )
-        .await
+    let request = match action {
+        "sync_push" => AiUiActionRequest::SyncPush {
+            settings: Box::new(settings.sync),
+        },
+        "sync_pull" => AiUiActionRequest::SyncPull {
+            settings: Box::new(settings.sync),
+        },
+        other => {
+            return Err(ToolError::InvalidArguments {
+                tool: "app_settings_ops",
+                reason: format!("未知同步动作: {other}"),
+            });
+        }
+    };
+    bridge.request_ui_action(request).await
+}
+
+fn optional_tab_id(args: &Value, active: Option<TabId>) -> Result<TabId, ToolError> {
+    match args.get("tab_id") {
+        None | Some(Value::Null) => active.ok_or_else(|| ToolError::InvalidArguments {
+            tool: "sftp_transfer",
+            reason: "当前没有活动标签页".to_owned(),
+        }),
+        Some(Value::String(raw)) => {
+            uuid::Uuid::parse_str(raw.trim())
+                .map(TabId::from)
+                .map_err(|error| ToolError::InvalidArguments {
+                    tool: "sftp_transfer",
+                    reason: format!("tab_id 非法: {error}"),
+                })
+        }
+        Some(_) => Err(ToolError::InvalidArguments {
+            tool: "sftp_transfer",
+            reason: "tab_id 必须是 UUID 字符串".to_owned(),
+        }),
+    }
 }
 
 async fn export_backup(

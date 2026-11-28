@@ -41,5 +41,13 @@ pub(super) async fn handle_internal(
         Internal::McpSnapshot(tx) => {
             crate::controller::ai_ops::handle_mcp_snapshot(state, ctx, tx);
         }
+        Internal::AiForwardOps { request, respond } => {
+            let result =
+                crate::controller::ai_ops::app_bridge::forward_ops::execute(state, ctx, request)
+                    .await;
+            if respond.send(result).is_err() {
+                log::debug!("AI 端口转发动作请求方已取消，结果被丢弃");
+            }
+        }
     }
 }

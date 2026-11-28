@@ -12,7 +12,7 @@ pub use ai::{
     AiAppEvent, AiApprovalDecision, AiApprovalDto, AiCommand, AiContextBreakdownDto,
     AiHostTargetDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto, AiPlanStepDto,
     AiPlanStepStatus, AiPromptRequest, AiProviderCredentialMutation, AiTerminalContextKind,
-    AiToolCardDto, AiTurnMetricsDto,
+    AiToolCardDto, AiTurnMetricsDto, AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel,
 };
 
 pub use domain_commands::{

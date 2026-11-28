@@ -35,6 +35,8 @@ pub(super) async fn exec_app_domain_tool(
     let mut deps = snap.app_bridge_deps.clone();
     if let Some(target) = matched {
         deps.target.active_tab_id = Some(target.meta.tab_id);
+        deps.target.active_session_id = Some(target.meta.session_id);
+        deps.target.active_connection_id = target.connection_id;
         deps.target.active_remote = Some(target.remote.clone());
         deps.target.active_sftp = target.sftp.clone();
     }

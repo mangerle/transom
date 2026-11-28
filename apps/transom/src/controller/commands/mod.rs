@@ -4,7 +4,7 @@
 //! 超过七百行，四条命令分支之外还混着状态表管理）；拆到本模块后，主循环
 //! 只负责"收事件、委托处理、判定是否停机"，新增命令不再触碰循环本体。
 
-mod forward;
+pub(in crate::controller) mod forward;
 mod host;
 mod sync;
 

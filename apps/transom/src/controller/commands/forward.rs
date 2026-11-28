@@ -8,7 +8,7 @@ use transom_core::{
 };
 use transom_net::{start_forward, test_forward_target};
 
-pub(super) async fn handle_forward_command(
+pub(in crate::controller) async fn handle_forward_command(
     state: &mut ControllerState,
     ctx: &ControllerCtx,
     command: ForwardCommand,

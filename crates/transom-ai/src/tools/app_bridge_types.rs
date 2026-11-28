@@ -14,6 +14,8 @@ use serde_json::{Map, Value};
 use super::AppBridgeDomain;
 use transom_ai_contracts::error::ToolError;
 
+pub use transom_core::AiWorkspaceAction as WorkspaceControlAction;
+
 /// 将 `(action, args)` 合并反序列化为强类型领域动作枚举。
 ///
 /// # Errors
@@ -160,20 +162,6 @@ pub enum SessionCatalogAction {
     },
 }
 
-/// 领域 2：`workspace_control` 强类型动作。
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum WorkspaceControlAction {
-    ListTabs,
-    ConnectSession,
-    OpenLocalTerminal,
-    SwitchTab,
-    CloseTab,
-    SplitPane,
-    OpenPanel,
-    SendTerminalInput,
-}
-
 /// 领域 3：`sftp_transfer` 强类型动作。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -221,15 +209,45 @@ pub enum HostMonitorAction {
 }
 
 /// 领域 5：`port_forward_ops` 强类型动作。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortForwardKind {
+    Local,
+    Remote,
+    Dynamic,
+}
+
+/// 领域 5：`port_forward_ops` 强类型动作。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum PortForwardOpsAction {
     List,
-    Create,
-    Start,
-    Stop,
-    Delete,
-    Probe,
+    Create {
+        #[serde(default)]
+        listen_host: Option<String>,
+        #[serde(default)]
+        listen_port: Option<u16>,
+        #[serde(default)]
+        target_host: Option<String>,
+        #[serde(default)]
+        target_port: Option<u16>,
+        #[serde(default)]
+        kind: Option<PortForwardKind>,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    Start {
+        forward_id: String,
+    },
+    Stop {
+        forward_id: String,
+    },
+    Delete {
+        forward_id: String,
+    },
+    Probe {
+        forward_id: String,
+    },
 }
 
 /// 领域 6：`container_workspace` 强类型动作。
@@ -346,4 +364,67 @@ pub enum AiMemorySkillsAction {
     ListSkills,
     SaveSkill,
     DeleteSkill,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{PortForwardKind, PortForwardOpsAction, WorkspaceControlAction, parse_app_action};
+
+    #[test]
+    fn port_forward_action_rejects_overflow_and_unknown_kind() {
+        assert!(
+            parse_app_action::<PortForwardOpsAction>(
+                "port_forward_ops",
+                "create",
+                &json!({ "listen_port": 70_000 })
+            )
+            .is_err()
+        );
+        assert!(
+            parse_app_action::<PortForwardOpsAction>(
+                "port_forward_ops",
+                "create",
+                &json!({ "listen_port": 8080, "kind": "wireguard" })
+            )
+            .is_err()
+        );
+
+        let parsed = parse_app_action::<PortForwardOpsAction>(
+            "port_forward_ops",
+            "create",
+            &json!({ "listen_port": 8080, "kind": "local" }),
+        )
+        .expect("合法端口转发动作应解析成功");
+        assert!(matches!(
+            parsed,
+            PortForwardOpsAction::Create {
+                kind: Some(PortForwardKind::Local),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn workspace_action_parses_typed_fields_and_rejects_unknown_enum() {
+        let parsed = parse_app_action::<WorkspaceControlAction>(
+            "workspace_control",
+            "send_terminal_input",
+            &json!({ "input": "uptime" }),
+        )
+        .expect("合法工作区动作应解析成功");
+        assert!(matches!(
+            parsed,
+            WorkspaceControlAction::SendTerminalInput { input, .. } if input == "uptime"
+        ));
+        assert!(
+            parse_app_action::<WorkspaceControlAction>(
+                "workspace_control",
+                "split_pane",
+                &json!({ "axis": "diagonal" })
+            )
+            .is_err()
+        );
+    }
 }
