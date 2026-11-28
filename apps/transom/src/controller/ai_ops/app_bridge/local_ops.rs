@@ -14,6 +14,7 @@ use super::file_io::read_text_prefix;
 use crate::controller::ai_ops::process::{
     MAX_PROCESS_CAPTURE_BYTES, append_bounded_text, terminate_child_and_reap,
 };
+use crate::controller::ai_ops::task_runner::task_start_error;
 
 pub(super) const MAX_LOCAL_READ_BYTES: usize = 256 * 1024;
 
@@ -43,13 +44,18 @@ pub(super) async fn exec_local_shell(
         .kill_on_drop(true);
 
     let title = command.chars().take(60).collect::<String>();
-    let task = bridge.deps.runtime.tasks.start_task(
-        "local_exec",
-        &title,
-        "本机 (Local)",
-        &bridge.deps.runtime.cancel,
-        None,
-    );
+    let task = bridge
+        .deps
+        .runtime
+        .tasks
+        .start_task(
+            "local_exec",
+            &title,
+            "本机 (Local)",
+            &bridge.deps.runtime.cancel,
+            None,
+        )
+        .map_err(|error| task_start_error("remote_exec", error))?;
 
     let mut child = cmd.spawn().map_err(|e| ToolError::ExecutionFailed {
         tool: "remote_exec",

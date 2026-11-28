@@ -19,6 +19,7 @@ use super::target_resolver::{
     resolve_or_connect_target,
 };
 use crate::controller::ai_ops::bridge::{SshRemoteExecutor, SshRemoteFsBridge};
+use crate::controller::ai_ops::task_runner::task_start_error;
 
 /// 统一处理 `remote_exec`（支持 `target = "local"`、远端目标自动连接或当前活动标签）。
 pub(super) async fn handle_remote_exec(
@@ -210,13 +211,18 @@ pub(super) async fn handle_transfer_file(
     }
 
     // 目录上传：采用显式栈迭代遍历，严禁递归爆栈，跳过 .git 目录，并纳入托管任务实时推送进度。
-    let task = bridge.deps.runtime.tasks.start_task(
-        "transfer",
-        &format!("上传目录 {local_raw}"),
-        &session.meta.host_name,
-        &bridge.deps.runtime.cancel,
-        None,
-    );
+    let task = bridge
+        .deps
+        .runtime
+        .tasks
+        .start_task(
+            "transfer",
+            &format!("上传目录 {local_raw}"),
+            &session.meta.host_name,
+            &bridge.deps.runtime.cancel,
+            None,
+        )
+        .map_err(|error| task_start_error("transfer_file", error))?;
     ensure_remote_dir(&session.remote, remote_root).await?;
     let mut stack: Vec<(PathBuf, String)> = vec![(local.to_path_buf(), remote_root.to_owned())];
     let mut file_count = 0usize;

@@ -23,7 +23,7 @@ use super::app_bridge::{
 };
 use super::event_pump::{AgentPumpSink, drive_agent_pump};
 use super::hooks_exec::ControllerHookExecutor;
-use super::task_runner::{ManagedTaskHandle, ManagedTaskRegistry};
+use super::task_runner::{ManagedTaskHandle, ManagedTaskRegistry, task_start_error};
 use crate::controller::ai_ops::AiRunResources;
 
 pub(in crate::controller) struct ControllerSubagentRunner {
@@ -138,14 +138,17 @@ impl SubagentRunner for ControllerSubagentRunner {
             .filter(|s| !s.is_empty())
             .unwrap_or("全局")
             .to_owned();
-        let task_handle = self.tasks.start_task_with_source(
-            "subagent",
-            &req.title,
-            &target_label,
-            &self.parent_cancel,
-            None,
-            req.call_id.clone(),
-        );
+        let task_handle = self
+            .tasks
+            .start_task_with_source(
+                "subagent",
+                &req.title,
+                &target_label,
+                &self.parent_cancel,
+                None,
+                req.call_id.clone(),
+            )
+            .map_err(|error| task_start_error("delegate_task", error))?;
         let child_cancel = task_handle.cancel.clone();
         let mut resource_guard = self.run_resources.guard(task_handle.task_id.clone());
 

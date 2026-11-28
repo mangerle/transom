@@ -6,6 +6,7 @@
 //! - 用户在 UI 上点击单个任务的“停止”按钮时，可精确中止该任务而不打断整轮主对话，并对远端进程组发信号清理。
 
 use std::collections::{HashMap, VecDeque};
+use std::fmt;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
@@ -14,11 +15,65 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures::FutureExt as _;
 use parking_lot::Mutex;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use transom_ai::ToolError;
 use transom_core::{AiAppEvent, AiManagedTaskDto, AiManagedTaskStatus, AppEvent};
 use transom_net::SshRemote;
 use uuid::Uuid;
+
+use super::task_events::{EventEnqueueError, ManagedTaskEventDispatcher};
+
+/// 同时运行的托管任务上限。
+///
+/// 每个任务会预留“开始 + 结束”两个状态事件槽位；限制活动任务数后，
+/// 即使 UI 长时间不消费事件，生命周期事件队列也不会越过固定容量。
+pub(in crate::controller) const MAX_ACTIVE_MANAGED_TASKS: usize = 64;
+const MAX_PENDING_STATE_EVENTS: usize = MAX_ACTIVE_MANAGED_TASKS * 2;
+const MAX_PENDING_OUTPUT_EVENTS: usize = MAX_ACTIVE_MANAGED_TASKS * 4;
+
+/// 托管任务无法启动的强类型原因。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::controller) enum ManagedTaskStartError {
+    /// 在途任务已达到并发上限，必须等待已有任务结束。
+    CapacityExceeded { limit: usize },
+    /// 事件分发器已经关闭，无法可靠通知 UI。
+    EventDispatcherClosed,
+    /// 生命周期事件队列异常耗尽，无法保证开始与结束事件有序送达。
+    EventQueueCapacityExhausted,
+}
+
+impl fmt::Display for ManagedTaskStartError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CapacityExceeded { limit } => {
+                write!(
+                    formatter,
+                    "托管任务并发数已达到上限 {limit}，请等待已有任务结束"
+                )
+            }
+            Self::EventDispatcherClosed => write!(formatter, "托管任务事件分发器已关闭"),
+            Self::EventQueueCapacityExhausted => {
+                write!(formatter, "托管任务生命周期事件队列容量已耗尽")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ManagedTaskStartError {}
+
+/// 将任务启动失败转换为工具执行失败，保留并发上限等可诊断原因。
+pub(in crate::controller) fn task_start_error(
+    tool: &'static str,
+    error: ManagedTaskStartError,
+) -> ToolError {
+    ToolError::ExecutionFailed {
+        tool,
+        reason: error.to_string(),
+    }
+}
 
 struct ActiveTaskEntry {
     cancel: CancellationToken,
@@ -30,16 +85,29 @@ struct ActiveTaskEntry {
 
 /// 控制平面托管任务注册表。
 pub(in crate::controller) struct ManagedTaskRegistry {
-    event_tx: flume::Sender<AppEvent>,
+    event_dispatcher: ManagedTaskEventDispatcher,
+    event_dispatcher_task: Mutex<Option<JoinHandle<()>>>,
+    task_slots: Arc<Semaphore>,
     tasks: Mutex<HashMap<String, ActiveTaskEntry>>,
     background: TaskTracker,
 }
 
 impl ManagedTaskRegistry {
+    /// 创建任务注册表及其唯一事件分发器。
+    ///
+    /// 分发器 JoinHandle 由注册表持有并在停机时等待，不形成脱管后台任务。
     pub(in crate::controller) fn new(event_tx: flume::Sender<AppEvent>) -> Self {
-        Self {
+        let (event_dispatcher, wake_rx, dispatcher_task) = ManagedTaskEventDispatcher::new(
             event_tx,
-            tasks: Mutex::new(HashMap::new()),
+            MAX_PENDING_STATE_EVENTS,
+            MAX_PENDING_OUTPUT_EVENTS,
+        );
+        let event_dispatcher_task = tokio::spawn(dispatcher_task.run(wake_rx));
+        Self {
+            event_dispatcher,
+            event_dispatcher_task: Mutex::new(Some(event_dispatcher_task)),
+            task_slots: Arc::new(Semaphore::new(MAX_ACTIVE_MANAGED_TASKS)),
+            tasks: Mutex::new(HashMap::with_capacity(MAX_ACTIVE_MANAGED_TASKS)),
             background: TaskTracker::new(),
         }
     }
@@ -63,29 +131,32 @@ impl ManagedTaskRegistry {
         self.background.close();
     }
 
-    /// 等待所有已登记后台任务退出。
+    /// 等待全部任务与事件分发器退出。
     pub(in crate::controller) async fn wait_background(&self) {
         self.background.wait().await;
-    }
-
-    fn emit_event(&self, event: AppEvent) {
-        match self.event_tx.try_send(event) {
-            Ok(()) => {}
-            Err(flume::TrySendError::Full(event)) => {
-                let event_tx = self.event_tx.clone();
-                self.spawn_background(async move {
-                    if let Err(error) = event_tx.send_async(event).await {
-                        log::warn!("发送 AI 托管任务状态事件失败: {error}");
-                    }
-                });
-            }
-            Err(flume::TrySendError::Disconnected(_)) => {
-                log::warn!("发送 AI 托管任务状态事件失败: 事件通道已关闭");
-            }
+        self.event_dispatcher.close();
+        let dispatcher_task = self.event_dispatcher_task.lock().take();
+        if let Some(task) = dispatcher_task
+            && let Err(error) = task.await
+        {
+            log::warn!("AI 托管任务事件分发器异常退出: {error}");
         }
     }
 
+    fn emit_state(
+        &self,
+        event: AppEvent,
+        completion_permit: Option<OwnedSemaphorePermit>,
+    ) -> Result<(), EventEnqueueError> {
+        self.event_dispatcher
+            .enqueue_state(event, completion_permit)
+    }
+
     /// 注册并启动一个新的托管任务，推送 `ManagedTaskStarted` 事件给 UI。
+    ///
+    /// # Errors
+    ///
+    /// 在途任务达到并发上限或事件分发器已关闭时返回错误，调用方不得假装任务已启动。
     pub(in crate::controller) fn start_task(
         self: &Arc<Self>,
         kind: &str,
@@ -93,11 +164,15 @@ impl ManagedTaskRegistry {
         target_label: &str,
         parent_cancel: &CancellationToken,
         remote: Option<SshRemote>,
-    ) -> ManagedTaskHandle {
+    ) -> Result<ManagedTaskHandle, ManagedTaskStartError> {
         self.start_task_with_source(kind, title, target_label, parent_cancel, remote, None)
     }
 
     /// 注册并启动一个新的托管任务，并附带发起工具的 `source_call_id` 强关联标识。
+    ///
+    /// # Errors
+    ///
+    /// 在途任务达到并发上限或事件分发器已关闭时返回错误。
     pub(in crate::controller) fn start_task_with_source(
         self: &Arc<Self>,
         kind: &str,
@@ -106,7 +181,12 @@ impl ManagedTaskRegistry {
         parent_cancel: &CancellationToken,
         remote: Option<SshRemote>,
         source_call_id: Option<String>,
-    ) -> ManagedTaskHandle {
+    ) -> Result<ManagedTaskHandle, ManagedTaskStartError> {
+        let slot_permit = self.task_slots.clone().try_acquire_owned().map_err(|_| {
+            ManagedTaskStartError::CapacityExceeded {
+                limit: MAX_ACTIVE_MANAGED_TASKS,
+            }
+        })?;
         let task_id = format!("task-{}", Uuid::new_v4().simple());
         let cancel = parent_cancel.child_token();
         let detach = CancellationToken::new();
@@ -132,17 +212,29 @@ impl ManagedTaskRegistry {
             exit_code: None,
             source_call_id,
         };
-        self.emit_event(AppEvent::Ai(Box::new(AiAppEvent::ManagedTaskStarted(dto))));
-        ManagedTaskHandle {
+        if let Err(error) = self.emit_state(
+            AppEvent::Ai(Box::new(AiAppEvent::ManagedTaskStarted(dto))),
+            None,
+        ) {
+            self.tasks.lock().remove(&task_id);
+            return Err(match error {
+                EventEnqueueError::Closed => ManagedTaskStartError::EventDispatcherClosed,
+                EventEnqueueError::CapacityExhausted => {
+                    ManagedTaskStartError::EventQueueCapacityExhausted
+                }
+            });
+        }
+        Ok(ManagedTaskHandle {
             task_id,
             cancel,
             detach,
             remote_pid,
             registry: self.clone(),
+            slot_permit: Some(slot_permit),
             finished: false,
             line_buf: Mutex::new(String::new()),
             pgid_parsed: std::sync::atomic::AtomicBool::new(false),
-        }
+        })
     }
 
     /// 为子 Agent 等可交互任务绑定中途引导（Steer）指令队列。
@@ -171,10 +263,8 @@ impl ManagedTaskRegistry {
             return false;
         }
         queue.lock().push_back(trimmed.clone());
-        self.emit_event(AppEvent::Ai(Box::new(AiAppEvent::ManagedTaskOutput {
-            task_id: task_id.to_owned(),
-            chunk: format!("[追加指令] {trimmed}\n"),
-        })));
+        self.event_dispatcher
+            .enqueue_output(task_id, format!("[追加指令] {trimmed}\n"));
         true
     }
 
@@ -218,6 +308,7 @@ pub(in crate::controller) struct ManagedTaskHandle {
     pub(in crate::controller) detach: CancellationToken,
     remote_pid: Arc<AtomicU32>,
     registry: Arc<ManagedTaskRegistry>,
+    slot_permit: Option<OwnedSemaphorePermit>,
     finished: bool,
     line_buf: Mutex<String>,
     pgid_parsed: std::sync::atomic::AtomicBool,
@@ -255,20 +346,9 @@ impl ManagedTaskHandle {
         };
 
         if !chunk.is_empty() {
-            match self.registry.event_tx.try_send(AppEvent::Ai(Box::new(
-                AiAppEvent::ManagedTaskOutput {
-                    task_id: self.task_id.clone(),
-                    chunk,
-                },
-            ))) {
-                Ok(()) => {}
-                Err(flume::TrySendError::Full(_)) => {
-                    log::trace!("AI 托管任务输出事件通道已满，丢弃实时输出分片");
-                }
-                Err(flume::TrySendError::Disconnected(_)) => {
-                    log::warn!("发送 AI 托管任务输出失败，事件通道已关闭");
-                }
-            }
+            self.registry
+                .event_dispatcher
+                .enqueue_output(&self.task_id, chunk);
         }
     }
 
@@ -279,34 +359,44 @@ impl ManagedTaskHandle {
         exit_code: Option<i32>,
         summary: impl Into<String>,
     ) {
+        self.finish_inner(status, exit_code, summary.into());
+    }
+
+    fn finish_inner(
+        &mut self,
+        status: AiManagedTaskStatus,
+        exit_code: Option<i32>,
+        summary: String,
+    ) {
+        if self.finished {
+            return;
+        }
         self.finished = true;
         self.registry.tasks.lock().remove(&self.task_id);
-        self.registry
-            .emit_event(AppEvent::Ai(Box::new(AiAppEvent::ManagedTaskFinished {
-                task_id: self.task_id.clone(),
-                status,
-                exit_code,
-                summary: summary.into(),
-            })));
+        let event = AppEvent::Ai(Box::new(AiAppEvent::ManagedTaskFinished {
+            task_id: self.task_id.clone(),
+            status,
+            exit_code,
+            summary,
+        }));
+        if let Err(error) = self.registry.emit_state(event, self.slot_permit.take()) {
+            log::warn!(
+                "发送 AI 托管任务结束事件失败，任务: {}，原因: {error:?}",
+                self.task_id
+            );
+        }
     }
 }
 
 impl Drop for ManagedTaskHandle {
     fn drop(&mut self) {
         if !self.finished {
-            self.registry.tasks.lock().remove(&self.task_id);
             let status = if self.cancel.is_cancelled() {
                 AiManagedTaskStatus::Cancelled
             } else {
                 AiManagedTaskStatus::Failed
             };
-            self.registry
-                .emit_event(AppEvent::Ai(Box::new(AiAppEvent::ManagedTaskFinished {
-                    task_id: self.task_id.clone(),
-                    status,
-                    exit_code: None,
-                    summary: "任务已结束".to_owned(),
-                })));
+            self.finish_inner(status, None, "任务已结束".to_owned());
         }
     }
 }

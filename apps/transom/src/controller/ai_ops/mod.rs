@@ -25,6 +25,7 @@ mod run_recorder;
 mod run_resources;
 mod runtime_bridge;
 mod subagent;
+mod task_events;
 pub(in crate::controller) mod task_runner;
 
 use transom_ai::{SkillSummary, extract_skill_command};

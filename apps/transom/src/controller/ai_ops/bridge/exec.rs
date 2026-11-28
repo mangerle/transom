@@ -13,7 +13,8 @@ use transom_net::SshRemote;
 use super::super::app_bridge::{HeadlessConnectContext, connect_headless_by_session_id};
 
 use super::super::task_runner::{
-    ManagedTaskRegistry, kill_remote_pid, strip_pgid_marker, wrap_remote_command_with_pgid,
+    ManagedTaskRegistry, kill_remote_pid, strip_pgid_marker, task_start_error,
+    wrap_remote_command_with_pgid,
 };
 
 /// 复用 `SshRemote` 独立 exec 通道执行远端命令（全量纳管至托管任务中心）。
@@ -134,13 +135,15 @@ impl SshRemoteExecutor {
         };
 
         let title = command.chars().take(60).collect::<String>();
-        let task = tasks.start_task(
-            "remote_exec",
-            &title,
-            &self.host_label,
-            &cancel,
-            Some(self.remote.clone()),
-        );
+        let task = tasks
+            .start_task(
+                "remote_exec",
+                &title,
+                &self.host_label,
+                &cancel,
+                Some(self.remote.clone()),
+            )
+            .map_err(|error| task_start_error("remote_exec", error))?;
         let wrapped = wrap_remote_command_with_pgid(command);
         let remote_bg = self.remote.clone();
         let tasks_bg = tasks.clone();
