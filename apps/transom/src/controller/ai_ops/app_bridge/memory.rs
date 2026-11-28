@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use transom_ai::{
-    Bm25Document, Bm25Index, KnowledgeSearcher, MemoryProposal, MemoryWriter, SkillLoader,
+    AiError, Bm25Document, Bm25Index, KnowledgeSearcher, MemoryProposal, MemoryWriter, SkillLoader,
     ToolError, append_host_fact, delete_custom_skill, load_skills_with_disabled,
     read_skill_resource, save_custom_skill,
 };
@@ -80,25 +80,28 @@ pub(in crate::controller::ai_ops) struct StoreMemoryBridge {
 #[async_trait]
 impl MemoryWriter for StoreMemoryBridge {
     async fn propose_host_memory(&self, proposal: MemoryProposal) -> Result<String, ToolError> {
-        let snap = self
-            .store
-            .load_memory(Some(&proposal.host_id))
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || apply_memory_proposal(&store, proposal))
+            .await
+            .map_err(|err| ToolError::ExecutionFailed {
+                tool: "propose_host_memory",
+                reason: format!("记忆写入任务异常结束: {err}"),
+            })?
             .map_err(|err| ToolError::ExecutionFailed {
                 tool: "propose_host_memory",
                 reason: err.to_string(),
-            })?;
-        let updated = append_host_fact(&snap.host_markdown, &proposal.fact, &proposal.category);
-        self.store
-            .save_host_memory(&proposal.host_id, &updated)
-            .map_err(|err| ToolError::ExecutionFailed {
-                tool: "propose_host_memory",
-                reason: err.to_string(),
-            })?;
-        Ok(format!(
-            "已将经验写入主机 {} 的长期记忆。",
-            proposal.host_name
-        ))
+            })
     }
+}
+
+fn apply_memory_proposal(store: &AiStore, proposal: MemoryProposal) -> Result<String, AiError> {
+    let snap = store.load_memory(Some(&proposal.host_id))?;
+    let updated = append_host_fact(&snap.host_markdown, &proposal.fact, &proposal.category);
+    store.save_host_memory(&proposal.host_id, &updated)?;
+    Ok(format!(
+        "已将经验写入主机 {} 的长期记忆。",
+        proposal.host_name
+    ))
 }
 
 /// 基于目录元数据指纹的跨轮次 BM25 索引缓存（避免每次检索全量读取 `.md` 文件并重建倒排表）。
@@ -397,4 +400,32 @@ pub(super) async fn handle_memory_skills(
         tool: "ai_memory_skills",
         reason: e.to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use transom_ai::MemoryProposal;
+    use transom_store::AiStore;
+
+    use super::apply_memory_proposal;
+
+    #[test]
+    fn memory_proposal_appends_and_persists_fact() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let store = AiStore::with_root(dir.path().join("ai"));
+
+        apply_memory_proposal(
+            &store,
+            MemoryProposal {
+                host_id: "host-1".to_owned(),
+                host_name: "生产主机".to_owned(),
+                fact: "Nginx 配置位于 /etc/nginx".to_owned(),
+                category: "路径".to_owned(),
+            },
+        )
+        .expect("写入记忆提议失败");
+
+        let memory = store.load_memory(Some("host-1")).expect("读取记忆失败");
+        assert!(memory.host_markdown.contains("Nginx 配置位于 /etc/nginx"));
+    }
 }
