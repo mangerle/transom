@@ -13,6 +13,8 @@ use transom_ai_contracts::policy::{
     ToolRisk, classify_shell_command, detect_blocking_command, format_blocking_command_hint,
 };
 
+mod policy;
+
 #[derive(Deserialize)]
 pub struct RemoteExecArgs {
     command: String,

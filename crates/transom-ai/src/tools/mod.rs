@@ -11,14 +11,13 @@ pub mod app_bridge;
 pub mod app_bridge_types;
 pub mod app_tools;
 pub mod app_tools_dev;
-pub mod assess;
-pub mod assess_app;
 pub(crate) mod bulk;
 pub mod compare;
 pub mod delegate;
 pub mod extra;
 pub mod ops;
 pub mod plan;
+mod policy;
 mod registry;
 pub mod remote;
 pub mod runtime_ops;
@@ -56,9 +55,9 @@ pub use app_bridge_types::{
     GitWorkspaceAction, HostMonitorAction, PortForwardKind, PortForwardOpsAction,
     SessionCatalogAction, SftpTransferAction, WorkspaceControlAction, parse_app_action,
 };
-pub use assess::{assess_tool_call, assess_tool_call_value};
 pub use bulk::BulkHostTarget;
 pub use delegate::{DelegateMode, DelegateTaskRequest, SubagentModelTier, SubagentRunner};
+pub use policy::{ToolPolicy, assess_tool_call, assess_tool_call_value};
 pub use skill_tool::SkillLoader;
 
 /// 工具静态元信息契约，使 MCP Schema 导出与 Token 估算无需构造 [`ToolRuntimeContext`] 实例。

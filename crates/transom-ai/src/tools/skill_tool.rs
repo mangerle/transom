@@ -7,6 +7,7 @@ use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::policy::impl_fixed_tool_policy;
 use super::{ToolRuntimeContext, to_rig_err};
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::ToolRisk;
@@ -102,3 +103,11 @@ impl Tool for LoadSkillTool {
             .await
     }
 }
+
+impl_fixed_tool_policy!(
+    LoadSkillTool,
+    ToolRisk::SafeRead,
+    false,
+    "加载运维技能",
+    "按需读取技能正文或参考资源"
+);

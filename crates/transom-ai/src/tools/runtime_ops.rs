@@ -6,7 +6,8 @@ use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{ToolRuntimeContext, to_rig_err};
+use super::policy::{fixed_assessment, impl_fixed_tool_policy};
+use super::{ToolPolicy, ToolRuntimeContext, to_rig_err};
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::ToolRisk;
 
@@ -82,6 +83,14 @@ impl Tool for InspectHostRuntimeTool {
         Ok(clipped)
     }
 }
+
+impl_fixed_tool_policy!(
+    InspectHostRuntimeTool,
+    ToolRisk::SafeRead,
+    false,
+    "采集主机运行状态快照",
+    "获取 CPU、内存、磁盘及容器概览"
+);
 
 #[derive(Deserialize)]
 pub struct ContainerOpsArgs {
@@ -178,5 +187,28 @@ impl Tool for ContainerOpsTool {
             )
             .await;
         Ok(clipped)
+    }
+}
+
+impl ToolPolicy for ContainerOpsTool {
+    fn assess_policy(
+        args: &Self::Args,
+        _args_json: &str,
+        _ctx: &ToolRuntimeContext,
+        target: &super::ResolvedToolTarget,
+    ) -> super::ToolRiskAssessment {
+        let risk = if matches!(args.action.as_str(), "list" | "inspect" | "logs" | "stats") {
+            ToolRisk::SafeRead
+        } else {
+            ToolRisk::Write
+        };
+        fixed_assessment(
+            Self::NAME,
+            risk,
+            risk == ToolRisk::Write,
+            format!("容器操作: {}", args.action),
+            args.container_id.as_deref().unwrap_or("全部容器"),
+            target,
+        )
     }
 }

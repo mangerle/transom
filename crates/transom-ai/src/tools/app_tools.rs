@@ -137,6 +137,24 @@ macro_rules! define_app_tool {
                 invoke_app_tool(&self.ctx, Self::NAME, Self::ACTIONS, risk, args).await
             }
         }
+
+        impl $crate::tools::ToolPolicy for $name {
+            fn assess_policy(
+                args: &Self::Args,
+                args_json: &str,
+                _ctx: &$crate::tools::ToolRuntimeContext,
+                target: &$crate::tools::ResolvedToolTarget,
+            ) -> $crate::tools::ToolRiskAssessment {
+                $crate::tools::policy::app_action_assessment(
+                    Self::NAME,
+                    &args.action,
+                    args_json,
+                    args.extra.contains_key("passphrase"),
+                    target,
+                    Self::risk_for(&args.action),
+                )
+            }
+        }
     };
 }
 

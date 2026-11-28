@@ -13,7 +13,8 @@ use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{ToolExecutionCard, ToolRuntimeContext, to_rig_err};
+use super::policy::fixed_assessment;
+use super::{ToolExecutionCard, ToolPolicy, ToolRuntimeContext, to_rig_err};
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::ToolRisk;
 
@@ -240,5 +241,27 @@ impl Tool for DelegateTaskTool {
                 Err(to_rig_err(err))
             }
         }
+    }
+}
+
+impl ToolPolicy for DelegateTaskTool {
+    fn assess_policy(
+        args: &Self::Args,
+        _args_json: &str,
+        _ctx: &ToolRuntimeContext,
+        target: &super::ResolvedToolTarget,
+    ) -> super::ToolRiskAssessment {
+        let risk = match args.mode {
+            DelegateMode::Readonly => ToolRisk::SafeRead,
+            DelegateMode::Deploy => ToolRisk::Write,
+        };
+        fixed_assessment(
+            Self::NAME,
+            risk,
+            false,
+            format!("派发子任务 Agent · {}", args.title),
+            args.task.clone(),
+            target,
+        )
     }
 }

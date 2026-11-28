@@ -7,7 +7,10 @@ use serde::Deserialize;
 use serde_json::json;
 use similar::TextDiff;
 
-use super::{AppBridgeDomain, ToolCardMeta, ToolRuntimeContext, TransferDirection, to_rig_err};
+use super::policy::fixed_assessment;
+use super::{
+    AppBridgeDomain, ToolCardMeta, ToolPolicy, ToolRuntimeContext, TransferDirection, to_rig_err,
+};
 use crate::compaction::truncate_tool_output;
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::ToolRisk;
@@ -228,6 +231,36 @@ impl Tool for RemoteFsTool {
     }
 }
 
+impl ToolPolicy for RemoteFsTool {
+    fn assess_policy(
+        args: &Self::Args,
+        _args_json: &str,
+        _ctx: &ToolRuntimeContext,
+        target: &super::ResolvedToolTarget,
+    ) -> super::ToolRiskAssessment {
+        let risk = match args.action.as_str() {
+            "delete" => ToolRisk::Destructive,
+            "edit" | "mkdir" | "rename" | "chmod" => ToolRisk::Write,
+            _ => ToolRisk::SafeRead,
+        };
+        let mut assessment = fixed_assessment(
+            Self::NAME,
+            risk,
+            risk != ToolRisk::SafeRead,
+            format!("远端文件操作: {}", args.action),
+            format!("目标路径: {}", args.path),
+            target,
+        );
+        assessment.summary.diff_preview = args.content.as_ref().map(|content| {
+            format!(
+                "即将写入（共 {} 字节），执行前将自动备份原文件",
+                content.len()
+            )
+        });
+        assessment
+    }
+}
+
 #[derive(Deserialize)]
 pub struct TransferFileArgs {
     direction: TransferDirection,
@@ -355,6 +388,28 @@ impl Tool for TransferFileTool {
                 res,
             )
             .await
+    }
+}
+
+impl ToolPolicy for TransferFileTool {
+    fn assess_policy(
+        args: &Self::Args,
+        _args_json: &str,
+        _ctx: &ToolRuntimeContext,
+        target: &super::ResolvedToolTarget,
+    ) -> super::ToolRiskAssessment {
+        let direction = match args.direction {
+            TransferDirection::Upload => "upload",
+            TransferDirection::Download => "download",
+        };
+        fixed_assessment(
+            Self::NAME,
+            ToolRisk::Write,
+            true,
+            "SFTP 文件传输",
+            format!("{direction}: {} -> {}", args.local_path, args.remote_path),
+            target,
+        )
     }
 }
 

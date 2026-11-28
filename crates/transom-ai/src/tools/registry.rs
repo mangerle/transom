@@ -10,6 +10,7 @@ use super::{
     delegate, extra, ops, plan, remote, skill_tool,
 };
 use crate::compaction::estimate_tokens;
+#[cfg(test)]
 use transom_ai_contracts::policy::ToolRisk;
 use transom_ai_contracts::session::SessionScope;
 
@@ -72,6 +73,7 @@ macro_rules! for_each_app_bridge_tool {
 }
 
 /// 按工具名与动作读取软件工具的声明式风险，避免审批评估另维护一套 match。
+#[cfg(test)]
 pub(crate) fn app_tool_action_risk(tool_name: &str, action: &str) -> Option<ToolRisk> {
     macro_rules! lookup_risk {
         ($($tool_ty:path),+ $(,)?) => {

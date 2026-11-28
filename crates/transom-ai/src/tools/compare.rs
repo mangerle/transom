@@ -7,8 +7,9 @@ use serde::Deserialize;
 use serde_json::json;
 use similar::TextDiff;
 
-use super::bulk::resolve_target;
-use super::{BulkHostTarget, ToolExecutionCard, ToolRuntimeContext, to_rig_err};
+use super::bulk::{resolve_target, worst_protection};
+use super::policy::fixed_assessment;
+use super::{BulkHostTarget, ToolExecutionCard, ToolPolicy, ToolRuntimeContext, to_rig_err};
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::{
     ToolRisk, classify_shell_command, detect_blocking_command, format_blocking_command_hint,
@@ -260,6 +261,60 @@ impl Tool for CompareHostsTool {
             .await;
 
         Ok(model_reply)
+    }
+}
+
+impl ToolPolicy for CompareHostsTool {
+    fn assess_policy(
+        args: &Self::Args,
+        args_json: &str,
+        ctx: &ToolRuntimeContext,
+        target: &super::ResolvedToolTarget,
+    ) -> super::ToolRiskAssessment {
+        let target_a = match resolve_target(&ctx.bulk_hosts, &args.host_a) {
+            Ok(target) => target,
+            Err(error) => {
+                return super::policy::invalid_args_assessment(
+                    Self::NAME,
+                    args_json,
+                    target,
+                    error.to_string(),
+                );
+            }
+        };
+        let target_b = match resolve_target(&ctx.bulk_hosts, &args.host_b) {
+            Ok(target) => target,
+            Err(error) => {
+                return super::policy::invalid_args_assessment(
+                    Self::NAME,
+                    args_json,
+                    target,
+                    error.to_string(),
+                );
+            }
+        };
+        let shell_assessment = (args.kind.eq_ignore_ascii_case("command"))
+            .then(|| transom_ai_contracts::policy::assess_shell_command(&args.target));
+        let risk = shell_assessment
+            .map(|assessment| assessment.risk)
+            .unwrap_or(ToolRisk::SafeRead);
+        let mut assessment = fixed_assessment(
+            Self::NAME,
+            risk,
+            matches!(risk, ToolRisk::Write | ToolRisk::Destructive)
+                || shell_assessment.is_some_and(|assessment| assessment.requires_confirmation),
+            "多主机横向对比",
+            format!(
+                "对比主机: {} 与 {}\n模式: {}\n目标: {}",
+                target_a.host_name, target_b.host_name, args.kind, args.target
+            ),
+            target,
+        );
+        assessment.summary.host_label = format!("{} ↔ {}", target_a.host_name, target_b.host_name);
+        assessment.summary.protection = worst_protection(&[target_a, target_b]);
+        assessment.summary.requires_fresh_approval =
+            matches!(risk, ToolRisk::Write | ToolRisk::Destructive);
+        assessment
     }
 }
 

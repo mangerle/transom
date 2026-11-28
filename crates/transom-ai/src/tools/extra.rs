@@ -8,7 +8,9 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::bulk::resolve_targets;
-use super::{ToolExecutionCard, ToolRuntimeContext, to_rig_err};
+use super::bulk::worst_protection;
+use super::policy::{fixed_assessment, impl_fixed_tool_policy};
+use super::{ToolExecutionCard, ToolPolicy, ToolRuntimeContext, to_rig_err};
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::{
     ToolRisk, classify_shell_command, detect_blocking_command, format_blocking_command_hint,
@@ -103,6 +105,14 @@ impl Tool for ReadToolOutputTool {
         Ok(out)
     }
 }
+
+impl_fixed_tool_policy!(
+    ReadToolOutputTool,
+    ToolRisk::SafeRead,
+    false,
+    "读取工具输出句柄",
+    "按偏移或关键字读取已缓存的超长工具输出"
+);
 
 #[derive(Deserialize)]
 pub struct RemoteExecBulkArgs {
@@ -257,6 +267,55 @@ impl Tool for RemoteExecBulkTool {
     }
 }
 
+impl ToolPolicy for RemoteExecBulkTool {
+    fn assess_policy(
+        args: &Self::Args,
+        args_json: &str,
+        ctx: &ToolRuntimeContext,
+        target: &super::ResolvedToolTarget,
+    ) -> super::ToolRiskAssessment {
+        let shell_assessment = transom_ai_contracts::policy::assess_shell_command(&args.command);
+        let targets = match resolve_targets(&ctx.bulk_hosts, &args.host_names) {
+            Ok(targets) => targets,
+            Err(error) => {
+                return super::policy::invalid_args_assessment(
+                    Self::NAME,
+                    args_json,
+                    target,
+                    error.to_string(),
+                );
+            }
+        };
+        let host_list = targets
+            .iter()
+            .map(|host| {
+                format!(
+                    "{} ({}, {})",
+                    host.host_name,
+                    host.login,
+                    host.protection.label()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("、");
+        let risk = shell_assessment.risk;
+        let mut assessment = fixed_assessment(
+            Self::NAME,
+            risk,
+            matches!(risk, ToolRisk::Write | ToolRisk::Destructive)
+                || shell_assessment.requires_confirmation,
+            "多主机批量执行 Shell 命令",
+            format!("目标主机: {host_list}\n命令: {}", args.command),
+            target,
+        );
+        assessment.summary.host_label = format!("批量 {} 台主机", targets.len());
+        assessment.summary.protection = worst_protection(&targets);
+        assessment.summary.requires_fresh_approval =
+            matches!(risk, ToolRisk::Write | ToolRisk::Destructive);
+        assessment
+    }
+}
+
 #[derive(Deserialize)]
 pub struct PortForwardArgs {
     action: String,
@@ -370,5 +429,28 @@ impl Tool for PortForwardTool {
             )
             .await;
         Ok(out)
+    }
+}
+
+impl ToolPolicy for PortForwardTool {
+    fn assess_policy(
+        args: &Self::Args,
+        args_json: &str,
+        _ctx: &ToolRuntimeContext,
+        target: &super::ResolvedToolTarget,
+    ) -> super::ToolRiskAssessment {
+        let risk = if args.action == "list" {
+            ToolRisk::SafeRead
+        } else {
+            ToolRisk::Write
+        };
+        fixed_assessment(
+            Self::NAME,
+            risk,
+            risk == ToolRisk::Write,
+            format!("端口转发: {}", args.action),
+            args_json,
+            target,
+        )
     }
 }

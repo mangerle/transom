@@ -6,6 +6,7 @@ use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::policy::impl_fixed_tool_policy;
 use super::{ToolExecutionCard, ToolRuntimeContext, to_rig_err};
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::ToolRisk;
@@ -331,3 +332,25 @@ impl Tool for SearchKnowledgeTool {
         Ok(clipped)
     }
 }
+
+impl_fixed_tool_policy!(
+    UpdatePlanTool,
+    ToolRisk::SafeRead,
+    false,
+    "更新任务计划",
+    "同步结构化任务步骤与当前焦点"
+);
+impl_fixed_tool_policy!(
+    RequestUserInputTool,
+    ToolRisk::SafeRead,
+    false,
+    "请求用户补充信息",
+    "向用户展示澄清问题或候选项"
+);
+impl_fixed_tool_policy!(
+    SearchKnowledgeTool,
+    ToolRisk::SafeRead,
+    false,
+    "检索本地知识库",
+    "只读检索用户维护的运维知识"
+);
