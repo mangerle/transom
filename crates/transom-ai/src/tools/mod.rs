@@ -13,6 +13,7 @@ pub mod app_tools;
 pub mod app_tools_dev;
 pub mod assess;
 pub mod assess_app;
+pub(crate) mod bulk;
 pub mod compare;
 pub mod delegate;
 pub mod extra;
@@ -56,6 +57,7 @@ pub use app_bridge_types::{
     SftpTransferAction, WorkspaceControlAction, parse_app_action,
 };
 pub use assess::{assess_tool_call, assess_tool_call_value};
+pub use bulk::BulkHostTarget;
 pub use delegate::{DelegateMode, DelegateTaskRequest, SubagentModelTier, SubagentRunner};
 pub use skill_tool::SkillLoader;
 
@@ -158,16 +160,6 @@ impl Default for ToolExecutionCard {
             revert_backup_path: None,
         }
     }
-}
-
-/// 已授权加入多主机协同 Scope 的单个远端目标。
-#[derive(Clone)]
-pub struct BulkHostTarget {
-    pub session_id: String,
-    pub host_name: String,
-    pub login: String,
-    pub protection: HostProtection,
-    pub executor: Arc<dyn RemoteExecutor>,
 }
 
 /// 动态风险评估结果（供审批门 `Gate::on_dispatch` 使用）。

@@ -7,6 +7,7 @@ use rig_agent::tool::{Tool, ToolContext, ToolExecutionError};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::bulk::resolve_targets;
 use super::{ToolExecutionCard, ToolRuntimeContext, to_rig_err};
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::{
@@ -167,25 +168,11 @@ impl Tool for RemoteExecBulkTool {
             return Ok(format_blocking_command_hint(&hit));
         }
 
-        let targets: Vec<_> = if args.host_names.is_empty() {
-            self.ctx.bulk_hosts.to_vec()
-        } else {
-            let mut matched = Vec::with_capacity(args.host_names.len());
-            for wanted in &args.host_names {
-                let Some(found) = self
-                    .ctx
-                    .bulk_hosts
-                    .iter()
-                    .find(|h| h.host_name == *wanted || h.session_id == *wanted)
-                else {
-                    return Err(to_rig_err(ToolError::PolicyDenied {
-                        reason: format!("主机 `{wanted}` 不在当前会话已授权的多主机协同 Scope 内"),
-                    }));
-                };
-                matched.push(found.clone());
-            }
-            matched
-        };
+        let targets = resolve_targets(&self.ctx.bulk_hosts, &args.host_names)
+            .map_err(to_rig_err)?
+            .into_iter()
+            .cloned()
+            .collect::<Vec<_>>();
 
         if targets.is_empty() {
             return Err(to_rig_err(ToolError::NoActiveSession));

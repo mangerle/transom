@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 use similar::TextDiff;
 
+use super::bulk::resolve_target;
 use super::{BulkHostTarget, ToolExecutionCard, ToolRuntimeContext, to_rig_err};
 use transom_ai_contracts::error::ToolError;
 use transom_ai_contracts::policy::{
@@ -51,14 +52,7 @@ impl CompareHostsTool {
     }
 
     fn resolve_target(&self, wanted: &str) -> Result<BulkHostTarget, ToolError> {
-        self.ctx
-            .bulk_hosts
-            .iter()
-            .find(|h| h.host_name == wanted || h.session_id == wanted)
-            .cloned()
-            .ok_or_else(|| ToolError::PolicyDenied {
-                reason: format!("主机 `{wanted}` 不在当前会话已授权的多主机协同 Scope 内"),
-            })
+        resolve_target(&self.ctx.bulk_hosts, wanted).cloned()
     }
 }
 

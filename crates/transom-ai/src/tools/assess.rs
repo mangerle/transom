@@ -1,6 +1,7 @@
 //! 工具调用动态风险评估与审批摘要生成。
 
 use super::assess_app::assess_app_tool;
+use super::bulk::{resolve_target, resolve_targets_from_args, worst_protection};
 use super::{ApprovalSummary, ResolvedToolTarget, ToolRiskAssessment, ToolRuntimeContext};
 use transom_ai_contracts::policy::{HostProtection, ToolRisk, assess_shell_command};
 
@@ -280,36 +281,19 @@ fn assess_bulk_exec(
     let cmd = parsed["command"].as_str().unwrap_or(args_json);
     let assessment = assess_shell_command(cmd);
     let risk = assessment.risk;
-    let requested_names: Option<Vec<&str>> = parsed["host_names"]
-        .as_array()
-        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect());
-    let targets: Vec<_> = ctx
-        .bulk_hosts
-        .iter()
-        .filter(|h| match &requested_names {
-            Some(names) if !names.is_empty() => names.contains(&h.host_name.as_str()),
-            _ => true,
-        })
-        .collect();
+    let targets = match resolve_targets_from_args(&ctx.bulk_hosts, parsed) {
+        Ok(targets) => targets,
+        Err(err) => {
+            return target_resolution_failure("remote_exec_bulk", args_json, err.to_string());
+        }
+    };
 
     let host_list = targets
         .iter()
         .map(|h| format!("{} ({}, {})", h.host_name, h.login, h.protection.label()))
         .collect::<Vec<_>>()
         .join("、");
-    let worst_protection = if targets
-        .iter()
-        .any(|h| h.protection == HostProtection::ReadOnly)
-    {
-        HostProtection::ReadOnly
-    } else if targets
-        .iter()
-        .any(|h| h.protection == HostProtection::Production)
-    {
-        HostProtection::Production
-    } else {
-        HostProtection::Normal
-    };
+    let protection = worst_protection(&targets);
     let is_write = matches!(risk, ToolRisk::Write | ToolRisk::Destructive);
 
     ToolRiskAssessment {
@@ -318,7 +302,7 @@ fn assess_bulk_exec(
         summary: ApprovalSummary {
             tool_name: "remote_exec_bulk".to_owned(),
             host_label: format!("批量 {} 台主机", targets.len()),
-            protection: worst_protection,
+            protection,
             risk,
             title: "多主机批量执行 Shell 命令".to_owned(),
             detail: format!("目标主机: {host_list}\n命令: {cmd}"),
@@ -334,25 +318,26 @@ fn assess_compare_hosts(
 ) -> ToolRiskAssessment {
     let host_a = parsed["host_a"].as_str().unwrap_or("");
     let host_b = parsed["host_b"].as_str().unwrap_or("");
+    let target_a = match resolve_target(&ctx.bulk_hosts, host_a) {
+        Ok(target) => target,
+        Err(err) => {
+            return target_resolution_failure("compare_hosts", host_a, err.to_string());
+        }
+    };
+    let target_b = match resolve_target(&ctx.bulk_hosts, host_b) {
+        Ok(target) => target,
+        Err(err) => {
+            return target_resolution_failure("compare_hosts", host_b, err.to_string());
+        }
+    };
     let kind = parsed["kind"].as_str().unwrap_or("file");
     let target = parsed["target"].as_str().unwrap_or("");
     let assessment = (kind.eq_ignore_ascii_case("command")).then(|| assess_shell_command(target));
     let risk = assessment
         .map(|assessment| assessment.risk)
         .unwrap_or(ToolRisk::SafeRead);
-    let protections: Vec<HostProtection> = ctx
-        .bulk_hosts
-        .iter()
-        .filter(|h| h.host_name == host_a || h.host_name == host_b)
-        .map(|h| h.protection)
-        .collect();
-    let worst = if protections.contains(&HostProtection::ReadOnly) {
-        HostProtection::ReadOnly
-    } else if protections.contains(&HostProtection::Production) {
-        HostProtection::Production
-    } else {
-        HostProtection::Normal
-    };
+    let targets = [target_a, target_b];
+    let protection = worst_protection(&targets);
     let is_write = matches!(risk, ToolRisk::Write | ToolRisk::Destructive);
     ToolRiskAssessment {
         risk,
@@ -360,13 +345,34 @@ fn assess_compare_hosts(
             || assessment.is_some_and(|assessment| assessment.requires_confirmation),
         summary: ApprovalSummary {
             tool_name: "compare_hosts".to_owned(),
-            host_label: format!("{host_a} ↔ {host_b}"),
-            protection: worst,
+            host_label: format!("{} ↔ {}", target_a.host_name, target_b.host_name),
+            protection,
             risk,
             title: "多主机横向对比".to_owned(),
             detail: format!("对比主机: {host_a} 与 {host_b}\n模式: {kind}\n目标: {target}"),
             diff_preview: None,
             requires_fresh_approval: is_write,
+        },
+    }
+}
+
+fn target_resolution_failure(
+    tool_name: &str,
+    args_json: &str,
+    reason: String,
+) -> ToolRiskAssessment {
+    ToolRiskAssessment {
+        risk: ToolRisk::Destructive,
+        force_confirm: true,
+        summary: ApprovalSummary {
+            tool_name: tool_name.to_owned(),
+            host_label: "目标解析失败".to_owned(),
+            protection: HostProtection::ReadOnly,
+            risk: ToolRisk::Destructive,
+            title: format!("{tool_name} 目标解析失败"),
+            detail: format!("{reason}\n参数: {args_json}"),
+            diff_preview: None,
+            requires_fresh_approval: true,
         },
     }
 }

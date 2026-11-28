@@ -19,6 +19,7 @@ use transom_core::AiApprovalDecision;
 use crate::approval_flow::{PolicyApprovalOutcome, PolicyApprovalParams, request_policy_approval};
 use crate::hooks::{HookContext, HookEvent, HookExecutor};
 use crate::runner::{AgentEvent, HandoffRequest, TurnOutput};
+use crate::tools::bulk::{resolve_target, resolve_targets_from_args};
 use crate::tools::{
     ResolvedToolTarget, ToolRiskAssessment, ToolRuntimeContext, assess_tool_call_value,
     target_argument_for_tool,
@@ -309,11 +310,15 @@ impl Gate {
         target: &ResolvedToolTarget,
     ) -> PolicyDecision {
         let mode = *self.execution_mode.read();
-        let command = matches!(tool_name, "remote_exec" | "remote_exec_bulk")
-            .then_some(cmd_str)
-            .flatten();
+        let command = match tool_name {
+            "remote_exec" | "remote_exec_bulk" => cmd_str,
+            "compare_hosts" if parsed["kind"].as_str() == Some("command") => {
+                parsed["target"].as_str()
+            }
+            _ => None,
+        };
 
-        if tool_name == "remote_exec_bulk" {
+        if tool_name == "remote_exec_bulk" || tool_name == "compare_hosts" {
             let mut effective_risk = assessment.risk;
             if let Some(cmd) = command {
                 let grants = self.approval_grants.read();
@@ -330,19 +335,26 @@ impl Gate {
                     effective_risk = chain.worst_risk;
                 }
             }
-            let requested: Option<Vec<&str>> = parsed["host_names"]
-                .as_array()
-                .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect());
-            let targets: Vec<HostProtection> = self
-                .tool_ctx
-                .bulk_hosts
-                .iter()
-                .filter(|h| match &requested {
-                    Some(names) if !names.is_empty() => names.contains(&h.host_name.as_str()),
-                    _ => true,
+            let selected = if tool_name == "remote_exec_bulk" {
+                resolve_targets_from_args(&self.tool_ctx.bulk_hosts, parsed)
+            } else {
+                let target_a = parsed["host_a"].as_str().unwrap_or("");
+                let target_b = parsed["host_b"].as_str().unwrap_or("");
+                resolve_target(&self.tool_ctx.bulk_hosts, target_a).and_then(|target_a| {
+                    resolve_target(&self.tool_ctx.bulk_hosts, target_b)
+                        .map(|target_b| vec![target_a, target_b])
                 })
-                .map(|h| h.protection)
-                .collect();
+            };
+            let selected = match selected {
+                Ok(selected) => selected,
+                Err(err) => {
+                    return PolicyDecision::Deny {
+                        reason: format!("多主机目标解析失败: {err}"),
+                    };
+                }
+            };
+            let targets: Vec<HostProtection> =
+                selected.iter().map(|target| target.protection).collect();
             return evaluate_bulk_policy(&targets, mode, effective_risk).0;
         }
 
