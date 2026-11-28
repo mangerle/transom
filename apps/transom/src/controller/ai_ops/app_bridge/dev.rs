@@ -55,32 +55,8 @@ pub(super) async fn handle_container(
         return container_deploy::handle_compose_lifecycle(bridge, action, args).await;
     }
 
-    let engine = pick_engine(args["engine_id"].as_str()).await?;
+    let engine = container_deploy::pick_local_engine(args["engine_id"].as_str()).await?;
     dispatch_engine_action(&engine, action, args, bridge.deps.runtime.cancel.clone()).await
-}
-
-async fn pick_engine(wanted: Option<&str>) -> Result<Engine, ToolError> {
-    let (engines, failures) = discover_all().await;
-    if let Some(id) = wanted.filter(|s| !s.is_empty())
-        && let Some(found) = engines.into_iter().find(|e| {
-            e.info.engine.endpoint.describe().contains(id)
-                || e.info.engine.kind.label().eq_ignore_ascii_case(id)
-        })
-    {
-        return Ok(found);
-    }
-    let (engines_retry, _) = discover_all().await;
-    engines_retry
-        .into_iter()
-        .next()
-        .ok_or_else(|| ToolError::ExecutionFailed {
-            tool: "container_workspace",
-            reason: if failures.is_empty() {
-                "本机未发现可用的 Docker 或 Podman 引擎".to_owned()
-            } else {
-                failures.join("；")
-            },
-        })
 }
 
 async fn dispatch_engine_action(

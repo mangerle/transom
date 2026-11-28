@@ -18,9 +18,9 @@ use super::target_resolver::{
 };
 use crate::controller::ai_ops::bridge::{SshRemoteExecutor, SshRemoteFsBridge};
 use crate::controller::ai_ops::process::{MAX_PROCESS_CAPTURE_BYTES, capture_command_output};
+pub(super) use build::pick_local_engine;
 use build::{
-    build_create_spec, build_run_args, map_err, pick_local_engine, remote_target, req_str,
-    sanitize_project_name,
+    build_create_spec, build_run_args, map_err, remote_target, req_str, sanitize_project_name,
 };
 
 /// 一键创建并启动容器（支持本机引擎与远端 SSH 主机）。

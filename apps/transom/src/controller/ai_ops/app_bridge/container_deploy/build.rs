@@ -185,15 +185,27 @@ pub(super) fn remote_target(args: &Value) -> Option<&str> {
         .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("local"))
 }
 
-pub(super) async fn pick_local_engine(wanted: Option<&str>) -> Result<Engine, ToolError> {
+pub(in crate::controller::ai_ops::app_bridge) async fn pick_local_engine(
+    wanted: Option<&str>,
+) -> Result<Engine, ToolError> {
     let (engines, failures) = discover_all().await;
-    if let Some(id) = wanted.filter(|s| !s.is_empty())
-        && let Some(found) = engines.into_iter().find(|e| {
-            e.info.engine.endpoint.describe().contains(id)
-                || e.info.engine.kind.label().eq_ignore_ascii_case(id)
-        })
-    {
-        return Ok(found);
+    match select_engine_by_identifier(
+        engines,
+        wanted,
+        |engine, id| {
+            engine.info.engine.endpoint.describe().contains(id)
+                || engine.info.engine.kind.label().eq_ignore_ascii_case(id)
+        },
+        |engine| engine.info.engine.endpoint.describe(),
+    ) {
+        Ok(Some(found)) => return Ok(found),
+        Err(reason) => {
+            return Err(ToolError::InvalidArguments {
+                tool: "container_workspace",
+                reason,
+            });
+        }
+        Ok(None) => {}
     }
     let (engines_retry, _) = discover_all().await;
     engines_retry
@@ -207,6 +219,30 @@ pub(super) async fn pick_local_engine(wanted: Option<&str>) -> Result<Engine, To
                 failures.join("；")
             },
         })
+}
+
+fn select_engine_by_identifier<T>(
+    engines: Vec<T>,
+    wanted: Option<&str>,
+    matches: impl Fn(&T, &str) -> bool,
+    describe: impl Fn(&T) -> String,
+) -> Result<Option<T>, String> {
+    let Some(wanted) = wanted.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(engines.into_iter().next());
+    };
+    let available = engines.iter().map(&describe).collect::<Vec<_>>().join("、");
+    let found = engines.into_iter().find(|engine| matches(engine, wanted));
+    match found {
+        Some(engine) => Ok(Some(engine)),
+        None => Err(format!(
+            "未找到指定容器引擎 `{wanted}`，当前可用引擎: {}",
+            if available.is_empty() {
+                "无"
+            } else {
+                &available
+            }
+        )),
+    }
 }
 
 pub(super) fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str, ToolError> {
@@ -242,7 +278,7 @@ pub(super) fn map_err(err: ContainerError) -> ToolError {
 mod tests {
     use serde_json::json;
 
-    use super::build_create_spec;
+    use super::{build_create_spec, select_engine_by_identifier};
 
     #[test]
     fn object_ports_reject_overflow_and_missing_fields() {
@@ -267,5 +303,31 @@ mod tests {
                 .expect_err("未知协议必须失败");
             assert!(error.to_string().contains("tcp 或 udp"));
         }
+    }
+
+    #[test]
+    fn explicit_engine_must_match_instead_of_falling_back() {
+        let engines = vec![
+            ("docker", "unix:///docker.sock"),
+            ("podman", "unix:///podman.sock"),
+        ];
+        let selected = select_engine_by_identifier(
+            engines.clone(),
+            Some("podman"),
+            |engine, id| engine.0 == id,
+            |engine| engine.0.to_owned(),
+        )
+        .expect("显式引擎应精确命中");
+        assert_eq!(selected.map(|engine| engine.0), Some("podman"));
+
+        let error = select_engine_by_identifier(
+            engines,
+            Some("containerd"),
+            |engine, id| engine.0 == id,
+            |engine| engine.0.to_owned(),
+        )
+        .expect_err("未知引擎不得回退");
+        assert!(error.contains("containerd"));
+        assert!(error.contains("docker"));
     }
 }
