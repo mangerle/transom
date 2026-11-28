@@ -4,10 +4,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    AcpAgentConfig, AcpRunInput, AgentEvent, ChatRole, ContextBudgetTracker, HookExecutor,
-    RunInput, SessionEntry, SessionEntryKind, run_acp_turn,
+    AcpRunInput, AgentEvent, AiError, ChatRole, ContextBudgetTracker, HookExecutor, RunInput,
+    SessionEntry, SessionEntryKind, run_acp_turn,
 };
 use transom_core::{AiAppEvent, AppEvent};
 
@@ -32,27 +33,89 @@ pub(super) struct PumpContext {
     pub(super) run_resources: AiRunResources,
     pub(super) resource_guard: RunResourceGuard,
     pub(super) title: String,
-    pub(super) acp_agent: Option<AcpAgentConfig>,
     pub(super) hook_executor: Option<Arc<dyn HookExecutor>>,
     pub(super) budget_tracker: ContextBudgetTracker,
     pub(super) current_turn_entry_id: Arc<parking_lot::RwLock<Option<String>>>,
     pub(super) cancel: CancellationToken,
 }
 
-/// 驱动 `transom_ai::run` 并同步泵送事件回 UI，同时负责 JSONL 与审计落盘。
-pub(super) async fn execute_and_pump(
-    input: RunInput,
+/// 单次运行的真实 Agent 驱动。
+enum AgentDriver {
+    Rig(Box<RunInput>),
+    Acp(Box<AcpRunInput>),
+}
+
+impl AgentDriver {
+    fn spawn(self) -> JoinHandle<Result<(), AiError>> {
+        match self {
+            Self::Rig(input) => tokio::spawn(async move { transom_ai::run(*input).await }),
+            Self::Acp(input) => tokio::spawn(async move { run_acp_turn(*input).await }),
+        }
+    }
+}
+
+/// 公共运行管线所需的完整计划。
+pub(super) struct RunPlan {
+    ctx: PumpContext,
+    driver: AgentDriver,
+    user_prompt: String,
+    initial_leaf_id: Option<String>,
     event_rx: mpsc::Receiver<AgentEvent>,
-    mut ctx: PumpContext,
-) {
-    let mut last_leaf_id = input.history_branch.last().map(|entry| entry.id.clone());
+}
+
+impl RunPlan {
+    /// 使用内置 Rig Agent 构造运行计划。
+    pub(super) fn rig(
+        driver: RunInput,
+        event_rx: mpsc::Receiver<AgentEvent>,
+        ctx: PumpContext,
+    ) -> Self {
+        let initial_leaf_id = driver.history_branch.last().map(|entry| entry.id.clone());
+        let user_prompt = driver.prompt.clone();
+        Self {
+            ctx,
+            driver: AgentDriver::Rig(Box::new(driver)),
+            user_prompt,
+            initial_leaf_id,
+            event_rx,
+        }
+    }
+
+    /// 使用外部 ACP Agent 构造运行计划。
+    pub(super) fn acp(
+        driver: AcpRunInput,
+        user_prompt: String,
+        initial_leaf_id: Option<String>,
+        event_rx: mpsc::Receiver<AgentEvent>,
+        ctx: PumpContext,
+    ) -> Self {
+        Self {
+            ctx,
+            driver: AgentDriver::Acp(Box::new(driver)),
+            user_prompt,
+            initial_leaf_id,
+            event_rx,
+        }
+    }
+}
+
+/// 驱动真实 Agent 并同步泵送事件回 UI，同时负责 JSONL 与审计落盘。
+pub(super) async fn execute_and_pump(plan: RunPlan) {
+    let RunPlan {
+        mut ctx,
+        driver,
+        user_prompt,
+        initial_leaf_id,
+        event_rx,
+    } = plan;
+    let mut last_leaf_id = initial_leaf_id;
 
     // 先落盘用户提问条目
     let user_entry = SessionEntry::new(
         last_leaf_id.clone(),
         SessionEntryKind::Message {
             role: ChatRole::User,
-            text: input.prompt.clone(),
+            text: user_prompt,
             images: Vec::new(),
             model: None,
             tokens_per_sec: None,
@@ -83,41 +146,8 @@ pub(super) async fn execute_and_pump(
         log::warn!("发送 AI 运行开始事件失败: {err}");
     }
 
-    let runner_cancel = input.cancel.clone();
-    let runner_handle = if let Some(agent) = ctx.acp_agent.clone() {
-        let exe = std::env::current_exe()
-            .ok()
-            .map(|p| p.display().to_string());
-        let mut acp_prompt = match &input.active_skill_prompt {
-            Some(tmpl) => format!("{tmpl}\n\n用户请求：{}", input.prompt),
-            None => input.prompt.clone(),
-        };
-        if let Some(inst) = input
-            .response_language
-            .as_deref()
-            .and_then(transom_ai::language_instruction)
-        {
-            acp_prompt = format!("[语言要求] {inst}\n\n{acp_prompt}");
-        }
-        let acp_input = AcpRunInput {
-            agent,
-            prompt: acp_prompt,
-            model: (!input.target.model.is_empty()).then(|| input.target.model.clone()),
-            cwd: None,
-            mcp_stdio_exe: exe,
-            events: input.events.clone(),
-            execution_mode: input.execution_mode.clone(),
-            protection: input.tool_ctx.protection(),
-            plan_mode: input.plan_mode,
-            exec_policy_rules: input.exec_policy_rules.clone(),
-            approval_scope: input.approval_scope.clone(),
-            approval_grants: input.approval_grants.clone(),
-            cancel: input.cancel.clone(),
-        };
-        tokio::spawn(async move { run_acp_turn(acp_input).await })
-    } else {
-        tokio::spawn(async move { transom_ai::run(input).await })
-    };
+    let runner_cancel = ctx.cancel.clone();
+    let runner_handle = driver.spawn();
 
     let mut sink = MainAgentPumpSink::new(ctx, last_leaf_id);
     let runner_err = drive_agent_pump(

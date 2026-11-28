@@ -12,7 +12,7 @@ use transom_core::AiPromptRequest;
 use super::context_builder::{
     ToolContextBuildParams, build_tool_context, emit_run_error, prepare_conversation,
 };
-use super::run::{PumpContext, execute_and_pump};
+use super::run::{PumpContext, RunPlan, execute_and_pump};
 use super::run_recorder::RunRecorder;
 use super::{
     RunResourceGuard, acp, context_builder, credentials::load_provider_api_key, hooks_exec,
@@ -216,10 +216,11 @@ pub(super) async fn start_ai_run(
             .cloned()
     });
 
+    if let Some(agent) = acp_agent {
+        return acp::start_acp_only_run(state, ctx, req, agent).await;
+    }
+
     let Some((provider, _)) = settings.resolve_model(&req.model_id) else {
-        if let Some(agent) = acp_agent {
-            return acp::start_acp_only_run(state, ctx, req, agent).await;
-        }
         emit_run_error(
             ctx,
             req.run_id,
@@ -374,11 +375,7 @@ pub(super) async fn start_ai_run(
         steer_queue,
     };
     let preamble_preview = transom_ai::build_run_preamble(&input, None);
-    let tools_tokens = if acp_agent.is_some() {
-        0
-    } else {
-        transom_ai::estimate_tool_schema_tokens(&input.tool_ctx)
-    };
+    let tools_tokens = transom_ai::estimate_tool_schema_tokens(&input.tool_ctx);
 
     let history_refs: Vec<&SessionEntry> = history_branch.iter().collect();
     let budget_tracker = transom_ai::ContextBudgetTracker::new(
@@ -393,16 +390,12 @@ pub(super) async fn start_ai_run(
         run_id: req.run_id,
         conversation_id,
         host_label,
-        model_name: acp_agent
-            .as_ref()
-            .map(|a| a.name.clone())
-            .unwrap_or(target.model),
+        model_name: target.model,
         recorder: recorder.clone(),
         event_tx: ctx.event_tx.clone(),
         run_resources: state.ai.run_resources.clone(),
         resource_guard,
         title,
-        acp_agent,
         hook_executor,
         budget_tracker,
         current_turn_entry_id,
@@ -412,7 +405,7 @@ pub(super) async fn start_ai_run(
     state
         .ai
         .run_set
-        .spawn(execute_and_pump(input, event_rx, pump_ctx));
+        .spawn(execute_and_pump(RunPlan::rig(input, event_rx, pump_ctx)));
 }
 
 /// 停机时取消所有在途 AI 运行与反向 MCP 服务并限时等待回收。

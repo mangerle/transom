@@ -6,8 +6,8 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    AcpAgentConfig, ProviderProtocol, RunInput, default_acp_presets, discover_models,
-    probe_acp_models, test_provider_connection,
+    AcpAgentConfig, AcpRunInput, ProviderProtocol, default_acp_presets, discover_models,
+    language_instruction, probe_acp_models, test_provider_connection,
 };
 use transom_core::{AiAppEvent, AiPromptRequest};
 
@@ -16,7 +16,7 @@ use super::context_builder::ToolContextBuildParams;
 use super::credentials::load_provider_api_key;
 use super::dispatch::{PreparedRunBase, prepare_run_base};
 use super::process::{MAX_PROCESS_CAPTURE_BYTES, capture_command_output};
-use super::run::{PumpContext, execute_and_pump};
+use super::run::{PumpContext, RunPlan, execute_and_pump};
 use crate::controller::state::{ControllerCtx, ControllerState};
 
 pub(super) fn parse_protocol(raw: &str) -> ProviderProtocol {
@@ -172,7 +172,7 @@ pub(super) async fn start_acp_only_run(
         mut effective_prompt,
         resource_guard,
         cancel,
-        steer_queue,
+        steer_queue: _,
         event_tx,
         event_rx,
         current_turn_entry_id,
@@ -201,63 +201,50 @@ pub(super) async fn start_acp_only_run(
         .filter(|m| !m.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| agent.default_model.clone());
+    let model_name = if effective_model.is_empty() {
+        agent.name.clone()
+    } else {
+        effective_model.clone()
+    };
     let execution_mode = Arc::new(parking_lot::RwLock::new(settings.execution_mode));
+    let prompt_for_record = effective_prompt.clone();
+    if let Some(instruction) = language_instruction(&settings.response_language) {
+        effective_prompt = format!("[语言要求] {instruction}\n\n{effective_prompt}");
+    }
     if let Some(skill_body) = active_skill_prompt.as_deref() {
-        effective_prompt = if effective_prompt.trim().is_empty() {
-            skill_body.to_owned()
-        } else {
-            format!("{skill_body}\n\n{effective_prompt}")
-        };
+        effective_prompt = format!("{skill_body}\n\n用户请求：\n{effective_prompt}");
     }
     if let Some((label, content)) = req.attachment_text.take() {
         effective_prompt.push_str(&format!("\n\n[附件: {label}]\n{content}"));
     }
-    let input = RunInput {
-        target: transom_ai::ModelTarget {
-            protocol: ProviderProtocol::OpenAi,
-            base_url: String::new(),
-            api_key: String::new(),
-            model: effective_model.clone(),
-            vision: false,
-            effort: None,
-            thinking_switch: Default::default(),
-            max_tokens: None,
-            context_window: 128_000,
-        },
+    let initial_leaf_id = history_branch.last().map(|entry| entry.id.clone());
+    let input = AcpRunInput {
+        agent,
         prompt: effective_prompt,
-        images_base64: Vec::new(),
-        history_branch: history_branch.clone(),
-        memory: Default::default(),
-        active_skill_prompt,
-        available_skills: Vec::new(),
-        response_language: Some(settings.response_language),
+        model: (!effective_model.is_empty()).then_some(effective_model.clone()),
+        cwd: None,
+        mcp_stdio_exe: std::env::current_exe()
+            .ok()
+            .map(|path| path.display().to_string()),
+        events: event_tx,
         execution_mode,
+        protection: tool_ctx.protection(),
         plan_mode: req.plan_mode,
         exec_policy_rules: settings.exec_policy_rules.clone(),
         approval_scope,
         approval_grants: state.ai.approval_grants.clone(),
-        hook_executor: None,
-        max_turns: 15,
-        tool_ctx,
-        events: event_tx,
         cancel: cancel.clone(),
-        steer_queue,
     };
     let pump_ctx = PumpContext {
         run_id: req.run_id,
         conversation_id,
         host_label,
-        model_name: if effective_model.is_empty() {
-            agent.name.clone()
-        } else {
-            effective_model
-        },
+        model_name,
         recorder,
         event_tx: ctx.event_tx.clone(),
         run_resources: state.ai.run_resources.clone(),
         resource_guard,
         title,
-        acp_agent: Some(agent),
         hook_executor: None,
         budget_tracker: {
             let refs: Vec<&transom_ai::SessionEntry> = history_branch.iter().collect();
@@ -272,10 +259,13 @@ pub(super) async fn start_acp_only_run(
         current_turn_entry_id,
         cancel,
     };
-    state
-        .ai
-        .run_set
-        .spawn(execute_and_pump(input, event_rx, pump_ctx));
+    state.ai.run_set.spawn(execute_and_pump(RunPlan::acp(
+        input,
+        prompt_for_record,
+        initial_leaf_id,
+        event_rx,
+        pump_ctx,
+    )));
 }
 
 pub(super) fn spawn_install_acp_agent(
