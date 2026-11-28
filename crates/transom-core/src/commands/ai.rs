@@ -404,6 +404,8 @@ pub enum AiAppEvent {
         agent_id: String,
         current_model: Option<String>,
         models: Vec<String>,
+        warnings: Vec<String>,
+        error: Option<String>,
     },
     ManagedTaskStarted(AiManagedTaskDto),
     ManagedTaskOutput {

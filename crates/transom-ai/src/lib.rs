@@ -31,7 +31,7 @@ pub use transom_ai_contracts::{
 };
 
 pub use acp::{AcpRunInput, is_acp_command_available, run_acp_turn};
-pub use acp_probe::{AcpModelProbeResult, probe_acp_models};
+pub use acp_probe::{AcpModelProbeResult, AcpModelProbeSource, probe_acp_models};
 pub use approval::{ApprovalGrantStore, ApprovalScope};
 pub use audit::AiAuditEntry;
 pub use bm25::{Bm25Document, Bm25Hit, Bm25Index};

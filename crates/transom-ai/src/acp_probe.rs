@@ -1,7 +1,6 @@
 //! 外部 ACP Agent 真实模型探测：结合 ACP `session/new` 协议响应与本地 CLI 配置。
 
 use std::env;
-use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -15,7 +14,23 @@ use crate::protocol_lines::{MAX_PROTOCOL_LINE_BYTES, read_bounded_line};
 use transom_ai_contracts::config::AcpAgentConfig;
 use transom_ai_contracts::error::AiError;
 
+mod local;
+
 const ACP_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// 模型信息的实际来源。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AcpModelProbeSource {
+    /// 未取得任何有效来源。
+    #[default]
+    Unknown,
+    /// 仅来自本地 CLI 配置。
+    LocalConfig,
+    /// 仅来自 ACP 协议响应。
+    Acp,
+    /// ACP 协议与本地 CLI 配置合并。
+    Merged,
+}
 
 /// 外部 ACP Agent 模型探测结果。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,6 +39,12 @@ pub struct AcpModelProbeResult {
     pub current_model: Option<String>,
     /// 探测到的可用模型列表。
     pub models: Vec<String>,
+    /// 模型信息主要来源。
+    pub source: AcpModelProbeSource,
+    /// 可恢复的本地配置或探测告警。
+    pub warnings: Vec<String>,
+    /// ACP 协议探测失败的完整原因；本地配置可用时仍保留该错误供 UI 展示。
+    pub acp_error: Option<String>,
 }
 
 fn push_unique(list: &mut Vec<String>, model: &str) {
@@ -101,99 +122,6 @@ pub(crate) fn parse_session_new_models(result: &Value) -> AcpModelProbeResult {
                 }
             }
         }
-    }
-
-    out
-}
-
-/// 解析 Claude Code 本地 `~/.claude/settings.json` 中的模型配置。
-pub(crate) fn parse_claude_settings_json(raw: &str) -> AcpModelProbeResult {
-    let mut out = AcpModelProbeResult::default();
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
-        return out;
-    };
-    if let Some(m) = val.get("model").and_then(Value::as_str) {
-        let trimmed = m.trim();
-        if !trimmed.is_empty() && trimmed != "default" {
-            out.current_model = Some(trimmed.to_owned());
-            push_unique(&mut out.models, trimmed);
-        }
-    }
-    if let Some(env_obj) = val.get("env").and_then(Value::as_object) {
-        for key in [
-            "ANTHROPIC_MODEL",
-            "ANTHROPIC_DEFAULT_SONNET_MODEL",
-            "ANTHROPIC_DEFAULT_OPUS_MODEL",
-            "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-            "ANTHROPIC_SMALL_FAST_MODEL",
-        ] {
-            if let Some(m) = env_obj.get(key).and_then(Value::as_str) {
-                let trimmed = m.trim();
-                if !trimmed.is_empty() {
-                    if key == "ANTHROPIC_MODEL" && out.current_model.is_none() {
-                        out.current_model = Some(trimmed.to_owned());
-                    }
-                    push_unique(&mut out.models, trimmed);
-                }
-            }
-        }
-    }
-    out
-}
-
-fn read_local_cli_models(agent_id: &str) -> AcpModelProbeResult {
-    let mut out = AcpModelProbeResult::default();
-    let home = env::var_os("HOME")
-        .or_else(|| env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
-
-    if agent_id.contains("claude") {
-        if let Ok(m) = env::var("ANTHROPIC_MODEL")
-            && !m.trim().is_empty()
-        {
-            out.current_model = Some(m.trim().to_owned());
-            push_unique(&mut out.models, &m);
-        }
-        if let Some(h) = &home {
-            for path in [
-                h.join(".claude").join("settings.json"),
-                h.join(".claude").join("settings.local.json"),
-                h.join(".claude.json"),
-            ] {
-                if let Ok(raw) = std::fs::read_to_string(path) {
-                    let parsed = parse_claude_settings_json(&raw);
-                    if out.current_model.is_none() {
-                        out.current_model = parsed.current_model;
-                    }
-                    for m in parsed.models {
-                        push_unique(&mut out.models, &m);
-                    }
-                }
-            }
-        }
-    } else if agent_id.contains("codex") {
-        if let Some(h) = &home
-            && let Ok(raw) = std::fs::read_to_string(h.join(".codex").join("config.toml"))
-        {
-            for line in raw.lines() {
-                let trimmed = line.trim();
-                if let Some(rest) = trimmed.strip_prefix("model")
-                    && let Some(rhs) = rest.trim_start().strip_prefix('=')
-                {
-                    let val = rhs.trim().trim_matches('"').trim_matches('\'').trim();
-                    if !val.is_empty() {
-                        out.current_model = Some(val.to_owned());
-                        push_unique(&mut out.models, val);
-                    }
-                }
-            }
-        }
-    } else if agent_id.contains("kimi")
-        && let Ok(m) = env::var("KIMI_MODEL")
-        && !m.trim().is_empty()
-    {
-        out.current_model = Some(m.trim().to_owned());
-        push_unique(&mut out.models, &m);
     }
 
     out
@@ -319,34 +247,62 @@ async fn probe_via_acp_stdio(agent: &AcpAgentConfig) -> Result<AcpModelProbeResu
 /// # Errors
 /// 当外部命令不存在且本地 CLI 配置中也未发现有效模型配置时返回 [`AiError`]。
 pub async fn probe_acp_models(agent: &AcpAgentConfig) -> Result<AcpModelProbeResult, AiError> {
-    let local = read_local_cli_models(&agent.id);
-    let acp_res = if is_acp_command_available(&agent.command) {
-        probe_via_acp_stdio(agent).await.ok()
+    let agent_id = agent.id.clone();
+    let command = agent.command.clone();
+    let (local, command_available) = tokio::task::spawn_blocking(move || {
+        (
+            local::read_local_cli_models(&agent_id),
+            is_acp_command_available(&command),
+        )
+    })
+    .await
+    .map_err(|err| AiError::AcpFailed {
+        agent: agent.name.clone(),
+        reason: format!("本地 ACP 配置探测任务异常结束: {err}"),
+    })?;
+    let local_has_models = !local.models.is_empty() || local.current_model.is_some();
+
+    let mut acp_result = None;
+    let mut acp_error = None;
+    if command_available {
+        match probe_via_acp_stdio(agent).await {
+            Ok(result) => acp_result = Some(result),
+            Err(err) => acp_error = Some(err.to_string()),
+        }
     } else {
-        None
+        acp_error = Some(format!("未找到可用的 ACP 命令: {}", agent.command));
+    }
+    let acp_has_models = acp_result
+        .as_ref()
+        .is_some_and(|result| !result.models.is_empty() || result.current_model.is_some());
+
+    let mut merged = acp_result.unwrap_or_default();
+    for model in local.models {
+        push_unique(&mut merged.models, &model);
+    }
+    if merged
+        .current_model
+        .as_deref()
+        .is_none_or(|current| current.is_empty() || current == "default")
+        && let Some(local_current) = local.current_model
+    {
+        merged.current_model = Some(local_current);
+    }
+    merged.source = match (acp_has_models, local_has_models) {
+        (true, true) => AcpModelProbeSource::Merged,
+        (true, false) => AcpModelProbeSource::Acp,
+        (false, true) => AcpModelProbeSource::LocalConfig,
+        (false, false) => AcpModelProbeSource::Unknown,
     };
-
-    let mut merged = acp_res.unwrap_or_default();
-    for m in local.models {
-        if !merged.models.iter().any(|x| x == &m) {
-            merged.models.insert(0, m);
-        }
+    merged.warnings.extend(local.warnings);
+    if let Some(error) = &acp_error {
+        merged.warnings.push(format!("ACP 协议探测失败: {error}"));
     }
-    if let Some(local_cur) = local.current_model {
-        let replace = merged
-            .current_model
-            .as_deref()
-            .is_none_or(|c| c.is_empty() || c == "default");
-        if replace {
-            merged.current_model = Some(local_cur);
-        }
-    }
-
-    if merged.models.is_empty() && merged.current_model.is_none() {
-        return Err(AiError::AcpFailed {
-            agent: agent.name.clone(),
-            reason: "未能从 ACP 或本地配置获取到可用模型".to_owned(),
-        });
+    merged.acp_error = acp_error;
+    if merged.models.is_empty() && merged.current_model.is_none() && merged.warnings.is_empty() {
+        merged
+            .warnings
+            .push("未能从 ACP 或本地配置获取到可用模型".to_owned());
     }
     Ok(merged)
 }
@@ -395,25 +351,6 @@ mod tests {
         assert_eq!(
             parsed_fallback.models,
             vec!["gpt-5.3-codex".to_owned(), "o4-mini".to_owned()]
-        );
-    }
-
-    #[test]
-    fn parses_claude_settings_custom_model() {
-        let raw = r#"{
-            "env": {
-                "ANTHROPIC_MODEL": "deepseek-v4.1-flash",
-                "ANTHROPIC_DEFAULT_HAIKU_MODEL": "deepseek-v4.1-flash-eco"
-            }
-        }"#;
-        let parsed = parse_claude_settings_json(raw);
-        assert_eq!(parsed.current_model.as_deref(), Some("deepseek-v4.1-flash"));
-        assert_eq!(
-            parsed.models,
-            vec![
-                "deepseek-v4.1-flash".to_owned(),
-                "deepseek-v4.1-flash-eco".to_owned()
-            ]
         );
     }
 }

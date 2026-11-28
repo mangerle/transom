@@ -373,13 +373,26 @@ pub(super) fn spawn_probe_acp_models(
                         agent_id,
                         current_model: res.current_model,
                         models: res.models,
+                        warnings: res.warnings,
+                        error: res.acp_error,
                     },
                     "ACP 模型探测完成",
                 )
                 .await;
             }
             Err(err) => {
-                log::debug!("探测 ACP Agent（{}）模型列表失败: {err}", agent.id);
+                super::send_ai_event(
+                    &event_tx,
+                    AiAppEvent::AcpModelsProbed {
+                        agent_id,
+                        current_model: None,
+                        models: Vec::new(),
+                        warnings: Vec::new(),
+                        error: Some(err.to_string()),
+                    },
+                    "ACP 模型探测失败",
+                )
+                .await;
             }
         }
     });

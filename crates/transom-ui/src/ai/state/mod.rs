@@ -163,6 +163,8 @@ impl Default for AiViewUiState {
     }
 }
 
+#[cfg(test)]
+mod acp_probe_tests;
 mod history;
 mod run;
 mod settings;
@@ -374,7 +376,20 @@ impl AiPanelState {
                 agent_id,
                 current_model,
                 models,
+                warnings,
+                error,
             } => {
+                if let Some(message) = error.as_ref().filter(|message| !message.trim().is_empty()) {
+                    self.config.discovery_status = Some(message.clone());
+                    self.view.status_error = Some(message.clone());
+                } else if !warnings.is_empty() {
+                    let message = warnings.join("；");
+                    self.config.discovery_status = Some(message.clone());
+                    self.view.status_error = Some(message);
+                } else {
+                    self.config.discovery_status = None;
+                    self.view.status_error = None;
+                }
                 if !self
                     .config
                     .settings
