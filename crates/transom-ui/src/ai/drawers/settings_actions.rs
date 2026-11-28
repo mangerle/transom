@@ -6,7 +6,8 @@ use transom_ai_contracts::{
     ExecutionMode, ModelConfig, ProviderConfig, ThinkingEffort, default_acp_presets,
     new_provider_id, provider_model_id,
 };
-use transom_core::{AiCommand, AppCommand};
+use transom_core::{AiCommand, AiProviderCredentialMutation, AppCommand};
+use zeroize::Zeroizing;
 
 use crate::app::ai::state::{AiActivePopup, AiDrawerTab};
 use crate::app::ai::view::AiAssistantView;
@@ -14,6 +15,14 @@ use crate::app::ai::view::AiAssistantView;
 impl AiAssistantView {
     /// 通过控制平面异步持久化当前 AI 设置，避免阻塞 GPUI 主线程。
     pub(in crate::app::ai) fn persist_settings(&mut self) -> Result<(), String> {
+        self.persist_settings_with_credential(None)
+    }
+
+    /// 将设置与可选凭据变更作为一个事务提交给控制平面。
+    fn persist_settings_with_credential(
+        &mut self,
+        credential: Option<AiProviderCredentialMutation>,
+    ) -> Result<(), String> {
         let settings_json =
             serde_json::to_string(&self.state.config.settings).map_err(|err| err.to_string())?;
         let request_id = uuid::Uuid::new_v4().to_string();
@@ -21,6 +30,7 @@ impl AiAssistantView {
             .try_send(AppCommand::Ai(Box::new(AiCommand::SaveSettingsJson {
                 request_id: request_id.clone(),
                 settings_json,
+                credential,
             })))
             .map_err(|err| err.to_string())?;
         self.state.config.pending_settings_save = Some(request_id);
@@ -152,18 +162,10 @@ impl AiAssistantView {
             models,
         };
 
-        if !api_key.trim().is_empty()
-            && let Err(err) = self.ai_store.save_provider_api_key(
-                self.secret_store.as_ref(),
-                &provider.id,
-                &api_key,
-            )
-        {
-            self.state.view.status_error =
-                Some(rust_i18n::t!("ai.save_key_failed", error = err.to_string()).to_string());
-            cx.notify();
-            return;
-        }
+        let credential = (!api_key.trim().is_empty()).then(|| AiProviderCredentialMutation::Save {
+            provider_id: provider.id.clone(),
+            api_key: Zeroizing::new(api_key.trim().to_owned()),
+        });
 
         self.state
             .config
@@ -172,7 +174,7 @@ impl AiAssistantView {
             .retain(|p| p.id != provider.id);
         self.config_form.editing_provider = Some(provider.clone());
         self.state.config.settings.providers.push(provider);
-        if let Err(err) = self.persist_settings() {
+        if let Err(err) = self.persist_settings_with_credential(credential) {
             self.state.view.status_error =
                 Some(rust_i18n::t!("ai.save_config_failed", error = err).to_string());
         } else {
@@ -216,7 +218,15 @@ impl AiAssistantView {
                 .unwrap_or_default();
             self.state.config.settings.default_model = self.state.config.selected_model_id.clone();
         }
-        self.persist_settings_reported(cx);
+        if let Err(err) =
+            self.persist_settings_with_credential(Some(AiProviderCredentialMutation::Delete {
+                provider_id: provider_id.to_owned(),
+            }))
+        {
+            self.state.view.status_error =
+                Some(rust_i18n::t!("ai.save_config_failed", error = err).to_string());
+        }
+        cx.notify();
     }
 
     pub(in crate::app::ai) fn save_memory_from_drawer(

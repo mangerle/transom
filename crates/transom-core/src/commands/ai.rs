@@ -5,6 +5,7 @@
 //!   交互所需的结构化摘要、流式增量与审批响应。
 
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::ids::{SessionId, TabId};
 use crate::model::session::HostProtection;
@@ -172,6 +173,18 @@ pub struct AiPromptRequest {
     pub plan_mode: bool,
 }
 
+/// AI 供应商凭据变更，与配置保存共同提交并在失败时补偿。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AiProviderCredentialMutation {
+    /// 写入或替换供应商 API Key。
+    Save {
+        provider_id: String,
+        api_key: Zeroizing<String>,
+    },
+    /// 删除供应商 API Key。
+    Delete { provider_id: String },
+}
+
 /// UI 发送给控制平面的 AI 命令。
 #[derive(Debug, Clone)]
 pub enum AiCommand {
@@ -242,6 +255,8 @@ pub enum AiCommand {
     SaveSettingsJson {
         request_id: String,
         settings_json: String,
+        /// 可选凭据变更；非空时由控制平面与配置保存组成可补偿事务。
+        credential: Option<AiProviderCredentialMutation>,
     },
     /// 异步持久化全局记忆或指定主机长期记忆。
     SaveMemory {

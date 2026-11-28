@@ -10,7 +10,9 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use tokio::sync::Mutex;
 use transom_ai::{AiError, AiSettings};
+use transom_core::{AiProviderCredentialMutation, SecretStore};
 use transom_store::AiStore;
+use zeroize::Zeroizing;
 
 /// 配置服务对外提供的只读快照。
 pub(in crate::controller) struct AiConfigSnapshot {
@@ -104,33 +106,81 @@ impl AiConfigService {
         })
     }
 
-    /// 解析并保存 JSON 配置，成功后更新内存快照。
-    pub(in crate::controller) async fn replace_json(
+    /// 解析配置并可选地同时提交供应商凭据变更。
+    ///
+    /// # Errors
+    /// JSON 解析、凭据读写、配置落盘或失败补偿回滚失败时返回 [`AiError`]。
+    pub(in crate::controller) async fn replace_json_with_credential(
         &self,
         settings_json: &str,
+        credential: Option<AiProviderCredentialMutation>,
+        secret_store: Option<Arc<dyn SecretStore>>,
     ) -> Result<u64, AiError> {
         let settings: AiSettings =
             serde_json::from_str(settings_json).map_err(|err| AiError::StorageFailed {
                 target: "解析 AI 设置".to_owned(),
                 reason: err.to_string(),
             })?;
-        self.replace(settings).await
+        self.replace_with_credential(settings, credential, secret_store)
+            .await
     }
 
     /// 串行保存完整配置，成功后才替换运行期快照并递增版本。
+    #[cfg(test)]
     pub(in crate::controller) async fn replace(
         &self,
         settings: AiSettings,
     ) -> Result<u64, AiError> {
+        self.replace_with_credential(settings, None, None).await
+    }
+
+    /// 串行提交配置与可选凭据变更；配置失败时恢复旧凭据。
+    ///
+    /// # Errors
+    /// 凭据读写失败、配置落盘失败或补偿回滚失败时返回 [`AiError`]。
+    pub(in crate::controller) async fn replace_with_credential(
+        &self,
+        settings: AiSettings,
+        credential: Option<AiProviderCredentialMutation>,
+        secret_store: Option<Arc<dyn SecretStore>>,
+    ) -> Result<u64, AiError> {
+        if let Some(credential) = &credential {
+            validate_credential_ownership(&settings, credential)?;
+        }
         let _guard = self.write_lock.lock().await;
         let store = self.store.clone();
+        let rollback = match (credential, secret_store) {
+            (Some(credential), Some(secret_store)) => {
+                Some(apply_credential_mutation(store.clone(), secret_store, credential).await?)
+            }
+            (Some(_), None) => {
+                return Err(AiError::ConfigNotReady {
+                    field: "凭据存储服务",
+                });
+            }
+            (None, _) => None,
+        };
         let persisted = settings.clone();
-        tokio::task::spawn_blocking(move || store.save_settings(&persisted))
+        let persist_result = tokio::task::spawn_blocking(move || store.save_settings(&persisted))
             .await
             .map_err(|err| AiError::StorageFailed {
                 target: "AI 配置保存任务".to_owned(),
                 reason: err.to_string(),
-            })??;
+            })
+            .and_then(|result| result);
+        if let Err(persist_error) = persist_result {
+            if let Some(rollback) = rollback
+                && let Err(rollback_error) = rollback.credential.apply().await
+            {
+                return Err(AiError::StorageFailed {
+                    target: "AI 配置与凭据事务补偿".to_owned(),
+                    reason: format!(
+                        "配置保存失败: {persist_error}；旧凭据恢复失败: {rollback_error}"
+                    ),
+                });
+            }
+            return Err(persist_error);
+        }
         let mut state = self.state.write();
         let revision = state.revision.saturating_add(1);
         *state = AiConfigState {
@@ -142,14 +192,180 @@ impl AiConfigService {
     }
 }
 
+struct AppliedCredential {
+    store: Arc<AiStore>,
+    secret_store: Arc<dyn SecretStore>,
+    provider_id: String,
+    previous: Option<Zeroizing<String>>,
+}
+
+impl AppliedCredential {
+    async fn apply(self) -> Result<(), AiError> {
+        let Self {
+            store,
+            secret_store,
+            provider_id,
+            previous,
+        } = self;
+        let provider_for_task = provider_id.clone();
+        tokio::task::spawn_blocking(move || match previous {
+            Some(secret) => store.save_provider_api_key(
+                secret_store.as_ref(),
+                &provider_for_task,
+                secret.as_str(),
+            ),
+            None => store.save_provider_api_key(secret_store.as_ref(), &provider_for_task, ""),
+        })
+        .await
+        .map_err(|err| AiError::StorageFailed {
+            target: "恢复 AI 供应商凭据任务".to_owned(),
+            reason: err.to_string(),
+        })?
+        .map_err(|err| AiError::StorageFailed {
+            target: format!("恢复 AI 供应商凭据（{provider_id}）"),
+            reason: err.to_string(),
+        })
+    }
+}
+
+async fn apply_credential_mutation(
+    store: Arc<AiStore>,
+    secret_store: Arc<dyn SecretStore>,
+    mutation: AiProviderCredentialMutation,
+) -> Result<CredentialRollback, AiError> {
+    let (provider_id, api_key) = match mutation {
+        AiProviderCredentialMutation::Save {
+            provider_id,
+            api_key,
+        } => (provider_id, Some(api_key)),
+        AiProviderCredentialMutation::Delete { provider_id } => (provider_id, None),
+    };
+    let provider_id = provider_id.trim().to_owned();
+    if provider_id.is_empty() {
+        return Err(AiError::ConfigNotReady {
+            field: "供应商 ID"
+        });
+    }
+
+    let store_for_task = store.clone();
+    let secrets_for_task = secret_store.clone();
+    let provider_for_task = provider_id.clone();
+    let previous = tokio::task::spawn_blocking(move || {
+        store_for_task.load_provider_api_key(secrets_for_task.as_ref(), &provider_for_task)
+    })
+    .await
+    .map_err(|err| AiError::StorageFailed {
+        target: "读取旧 AI 供应商凭据任务".to_owned(),
+        reason: err.to_string(),
+    })?
+    .map_err(|err| AiError::StorageFailed {
+        target: format!("读取旧 AI 供应商凭据（{provider_id}）"),
+        reason: err.to_string(),
+    })?;
+
+    let store_for_write = store.clone();
+    let secrets_for_write = secret_store.clone();
+    let provider_for_write = provider_id.clone();
+    tokio::task::spawn_blocking(move || {
+        store_for_write.save_provider_api_key(
+            secrets_for_write.as_ref(),
+            &provider_for_write,
+            api_key.as_ref().map(|value| value.as_str()).unwrap_or(""),
+        )
+    })
+    .await
+    .map_err(|err| AiError::StorageFailed {
+        target: "写入 AI 供应商凭据任务".to_owned(),
+        reason: err.to_string(),
+    })?
+    .map_err(|err| AiError::StorageFailed {
+        target: format!("写入 AI 供应商凭据（{provider_id}）"),
+        reason: err.to_string(),
+    })?;
+
+    Ok(CredentialRollback {
+        credential: AppliedCredential {
+            store,
+            secret_store,
+            provider_id,
+            previous,
+        },
+    })
+}
+
+struct CredentialRollback {
+    credential: AppliedCredential,
+}
+
+fn validate_credential_ownership(
+    settings: &AiSettings,
+    mutation: &AiProviderCredentialMutation,
+) -> Result<(), AiError> {
+    match mutation {
+        AiProviderCredentialMutation::Save { provider_id, .. }
+            if !settings
+                .providers
+                .iter()
+                .any(|provider| provider.id == *provider_id) =>
+        {
+            Err(AiError::StorageFailed {
+                target: "AI 供应商凭据事务".to_owned(),
+                reason: format!("配置中不存在供应商标识 `{provider_id}`，拒绝写入无归属密钥"),
+            })
+        }
+        AiProviderCredentialMutation::Delete { provider_id }
+            if settings
+                .providers
+                .iter()
+                .any(|provider| provider.id == *provider_id) =>
+        {
+            Err(AiError::StorageFailed {
+                target: "AI 供应商凭据事务".to_owned(),
+                reason: format!("配置仍引用供应商标识 `{provider_id}`，拒绝提前删除密钥"),
+            })
+        }
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::sync::Arc;
 
-    use transom_ai::AiSettings;
+    use parking_lot::Mutex;
+    use transom_ai::{AiError, AiSettings, ProviderConfig};
+    use transom_core::{AiProviderCredentialMutation, AppError, SecretKey, SecretStore};
     use transom_store::AiStore;
+    use zeroize::Zeroizing;
 
     use super::AiConfigService;
+
+    #[derive(Default)]
+    struct MemorySecretStore {
+        values: Mutex<HashMap<String, String>>,
+    }
+
+    impl SecretStore for MemorySecretStore {
+        fn get(&self, key: &SecretKey) -> Result<Option<Zeroizing<String>>, AppError> {
+            Ok(self
+                .values
+                .lock()
+                .get(&key.account())
+                .cloned()
+                .map(Zeroizing::new))
+        }
+
+        fn set(&self, key: &SecretKey, secret: &str) -> Result<(), AppError> {
+            self.values.lock().insert(key.account(), secret.to_owned());
+            Ok(())
+        }
+
+        fn delete(&self, key: &SecretKey) -> Result<(), AppError> {
+            self.values.lock().remove(&key.account());
+            Ok(())
+        }
+    }
 
     #[tokio::test]
     async fn replace_updates_snapshot_only_after_successful_persist() {
@@ -230,6 +446,108 @@ mod tests {
         assert_eq!(
             snapshot.settings_json,
             serde_json::to_string(&disk).expect("序列化磁盘配置失败")
+        );
+    }
+
+    #[tokio::test]
+    async fn credential_and_settings_commit_together_and_delete_removes_key() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let store = Arc::new(AiStore::with_root(dir.path().join("ai")));
+        let secrets = Arc::new(MemorySecretStore::default());
+        let service = AiConfigService::new(store, AiSettings::default());
+        let settings = AiSettings {
+            default_model: "model-1".to_owned(),
+            providers: vec![ProviderConfig {
+                id: "provider-1".to_owned(),
+                name: "测试供应商".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let settings_json = serde_json::to_string(&settings).expect("序列化设置失败");
+
+        let deleted_settings = AiSettings::default();
+        let deleted_settings_json =
+            serde_json::to_string(&deleted_settings).expect("序列化删除后设置失败");
+        service
+            .replace_json_with_credential(
+                &settings_json,
+                Some(AiProviderCredentialMutation::Save {
+                    provider_id: "provider-1".to_owned(),
+                    api_key: Zeroizing::new("sk-new".to_owned()),
+                }),
+                Some(secrets.clone()),
+            )
+            .await
+            .expect("配置与凭据事务应成功");
+        assert_eq!(
+            secrets
+                .get(&SecretKey::ai_provider_key("provider-1"))
+                .expect("读取密钥失败")
+                .as_ref()
+                .map(|secret| secret.as_str()),
+            Some("sk-new")
+        );
+
+        service
+            .replace_json_with_credential(
+                &deleted_settings_json,
+                Some(AiProviderCredentialMutation::Delete {
+                    provider_id: "provider-1".to_owned(),
+                }),
+                Some(secrets.clone()),
+            )
+            .await
+            .expect("删除凭据事务应成功");
+        assert!(
+            secrets
+                .get(&SecretKey::ai_provider_key("provider-1"))
+                .expect("读取密钥失败")
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_settings_save_restores_previous_credential() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let bad_root = dir.path().join("not-a-directory");
+        std::fs::write(&bad_root, "file").expect("创建测试文件失败");
+        let secrets = Arc::new(MemorySecretStore::default());
+        secrets
+            .set(&SecretKey::ai_provider_key("provider-1"), "sk-old")
+            .expect("写入旧密钥失败");
+        let service = AiConfigService::new(
+            Arc::new(AiStore::with_root(bad_root)),
+            AiSettings::default(),
+        );
+        let settings = AiSettings {
+            providers: vec![ProviderConfig {
+                id: "provider-1".to_owned(),
+                name: "测试供应商".to_owned(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let error = service
+            .replace_with_credential(
+                settings,
+                Some(AiProviderCredentialMutation::Save {
+                    provider_id: "provider-1".to_owned(),
+                    api_key: Zeroizing::new("sk-new".to_owned()),
+                }),
+                Some(secrets.clone()),
+            )
+            .await
+            .expect_err("配置保存失败时必须返回错误");
+        assert!(matches!(error, AiError::StorageFailed { .. }));
+        assert_eq!(
+            secrets
+                .get(&SecretKey::ai_provider_key("provider-1"))
+                .expect("读取密钥失败")
+                .as_ref()
+                .map(|secret| secret.as_str()),
+            Some("sk-old")
         );
     }
 }

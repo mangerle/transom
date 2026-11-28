@@ -87,7 +87,6 @@ pub(super) fn assemble_state(
     let ai_panel = cx.new(|cx| {
         crate::ai::AiAssistantView::new(
             services.ai_store.clone(),
-            services.secret_store.clone(),
             services.command_tx.clone(),
             window,
             cx,

@@ -10478,9 +10478,6 @@ ai:
   command_send_failed:
     en: "Failed to send AI control command: %{error}"
     zh-CN: "发送 AI 控制命令失败: %{error}"
-  save_key_failed:
-    en: "Failed to save API Key to keyring: %{error}"
-    zh-CN: "保存 API Key 到钥匙串失败: %{error}"
   save_config_failed:
     en: "Failed to save AI config: %{error}"
     zh-CN: "保存 AI 配置失败: %{error}"

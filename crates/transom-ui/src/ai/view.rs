@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui_kit::base::v_flex;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use gpui_kit::*;
-use transom_core::{AiCommand, AppCommand, SecretStore};
+use transom_core::{AiCommand, AppCommand};
 use transom_store::AiStore;
 
 use super::AiPanelEvent;
@@ -28,7 +28,6 @@ use crate::theme::tokens::space;
 pub(crate) struct AiAssistantView {
     pub(super) state: AiPanelState,
     pub(super) ai_store: Arc<AiStore>,
-    pub(super) secret_store: Arc<dyn SecretStore>,
     pub(super) command_tx: flume::Sender<AppCommand>,
     pub(super) composer_input: Entity<TextareaState>,
     pub(super) approval_feedback_input: Entity<InputState>,
@@ -60,7 +59,6 @@ impl AiAssistantView {
     /// 构造 AI 助手面板并异步加载配置、会话列表与全局记忆。
     pub(crate) fn new(
         ai_store: Arc<AiStore>,
-        secret_store: Arc<dyn SecretStore>,
         command_tx: flume::Sender<AppCommand>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -325,7 +323,6 @@ impl AiAssistantView {
         Self {
             state,
             ai_store,
-            secret_store,
             command_tx,
             composer_input,
             approval_feedback_input,

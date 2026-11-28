@@ -124,8 +124,16 @@ pub(super) async fn handle_config_and_probe(
         AiCommand::SaveSettingsJson {
             request_id,
             settings_json,
+            credential,
         } => {
-            let result = ctx.ai_config.replace_json(&settings_json).await;
+            let result = ctx
+                .ai_config
+                .replace_json_with_credential(
+                    &settings_json,
+                    credential,
+                    Some(ctx.secret_store.clone()),
+                )
+                .await;
             let (revision, error) = match result {
                 Ok(revision) => (revision, None),
                 Err(err) => (ctx.ai_config.revision(), Some(err.to_string())),

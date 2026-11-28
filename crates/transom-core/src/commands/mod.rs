@@ -11,7 +11,8 @@ mod git;
 pub use ai::{
     AiAppEvent, AiApprovalDecision, AiApprovalDto, AiCommand, AiContextBreakdownDto,
     AiHostTargetDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto, AiPlanStepDto,
-    AiPlanStepStatus, AiPromptRequest, AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto,
+    AiPlanStepStatus, AiPromptRequest, AiProviderCredentialMutation, AiTerminalContextKind,
+    AiToolCardDto, AiTurnMetricsDto,
 };
 
 pub use domain_commands::{
