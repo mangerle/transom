@@ -102,11 +102,14 @@ pub(crate) fn resolve_targets<'a>(
     Ok(selected)
 }
 
-/// 从 `remote_exec_bulk` 参数中选择实际目标。
+/// 从外部工具参数中解析并选择批量目标。
+///
+/// 内置 Agent、策略门与反向 MCP 必须共同调用本函数，确保 `host_names` 的
+/// 类型校验、主机名/session ID 匹配、去重与最终执行集合完全一致。
 ///
 /// # Errors
-/// `host_names` 类型非法或任一目标无法唯一解析时返回 [`ToolError`]。
-pub(crate) fn resolve_targets_from_args<'a>(
+/// `host_names` 类型非法，或任一目标为空、未命中、存在歧义时返回 [`ToolError`]。
+pub fn resolve_bulk_targets<'a>(
     hosts: &'a [BulkHostTarget],
     parsed: &Value,
 ) -> Result<Vec<&'a BulkHostTarget>, ToolError> {
@@ -146,7 +149,7 @@ mod tests {
     use serde_json::json;
     use tokio_util::sync::CancellationToken;
 
-    use super::{BulkHostTarget, resolve_targets, resolve_targets_from_args, worst_protection};
+    use super::{BulkHostTarget, resolve_bulk_targets, resolve_targets, worst_protection};
     use crate::tools::{ExecCommandResult, RemoteExecutor};
     use transom_ai_contracts::error::ToolError;
     use transom_ai_contracts::policy::{
@@ -189,7 +192,7 @@ mod tests {
             target("s-normal", "normal-01", HostProtection::Normal),
         ];
         let parsed = json!({ "host_names": ["prod-01", "s-readonly"] });
-        let selected = resolve_targets_from_args(&hosts, &parsed).expect("混合标识应解析成功");
+        let selected = resolve_bulk_targets(&hosts, &parsed).expect("混合标识应解析成功");
 
         assert_eq!(
             selected
@@ -234,6 +237,6 @@ mod tests {
         ];
         assert!(resolve_targets(&hosts, &["missing".to_owned()]).is_err());
         assert!(resolve_targets(&hosts, &["host-1".to_owned()]).is_err());
-        assert!(resolve_targets_from_args(&hosts, &json!({ "host_names": [42] })).is_err());
+        assert!(resolve_bulk_targets(&hosts, &json!({ "host_names": [42] })).is_err());
     }
 }

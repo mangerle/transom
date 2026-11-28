@@ -110,7 +110,7 @@ pub use tools::{
     TransferDirection, WorkspaceControlAction, assess_tool_call, estimate_tool_schema_tokens,
     parse_app_action,
     plan::{PlanSnapshot, PlanStep, PlanStepStatus},
-    target_argument_for_tool, with_io_guard,
+    resolve_bulk_targets, target_argument_for_tool, with_io_guard,
 };
 pub use transom_ai_contracts::ids::{ApprovalRequestId, ConversationId, RunId, ToolCallId};
 pub use working_state::{

@@ -1,5 +1,6 @@
 //! 外部 MCP Server 的软件全局领域工具与多主机批量命令执行。
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -7,10 +8,10 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    AiAuditEntry, AppActionBridge, AppBridgeDomain, HostProtection, LockedSession, RemoteExecutor,
+    AiAuditEntry, AppActionBridge, AppBridgeDomain, BulkHostTarget, HostProtection, LockedSession,
     ResolvedToolTarget, SessionPromptContext, SessionScope, ToolRuntimeContext,
     assess_shell_command, assess_tool_call, detect_blocking_command, format_blocking_command_hint,
-    target_argument_for_tool,
+    resolve_bulk_targets, target_argument_for_tool,
 };
 
 use super::app_bridge::{ControllerAppActionBridge, ControllerTargetResolver};
@@ -118,28 +119,39 @@ pub(super) async fn exec_bulk(
 ) -> Result<String, String> {
     let cmd = arguments["command"]
         .as_str()
-        .ok_or_else(|| "缺少 command".to_owned())?;
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "缺少非空 command".to_owned())?;
     if let Some(hit) = detect_blocking_command(cmd) {
         return Ok(format_blocking_command_hint(&hit));
     }
-    let ids: Vec<String> = arguments["session_ids"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut selected = Vec::new();
-    for id in &ids {
-        let found = snap
-            .sessions
-            .iter()
-            .find(|s| s.meta.session_id.to_string() == *id)
-            .ok_or_else(|| format!("会话 {id} 未连接或不存在"))?;
-        selected.push(found.clone());
+
+    let mut available = Vec::with_capacity(snap.sessions.len());
+    let mut seen = HashSet::with_capacity(snap.sessions.len());
+    for session in &snap.sessions {
+        let session_id = session.meta.session_id.to_string();
+        if !seen.insert(session_id.clone()) {
+            continue;
+        }
+        available.push(BulkHostTarget {
+            session_id,
+            host_name: session.meta.host_name.clone(),
+            login: session.meta.login.clone(),
+            protection: session.meta.protection,
+            executor: Arc::new(SshRemoteExecutor {
+                remote: session.remote.clone(),
+                tasks: Some(snap.app_bridge_deps.runtime.tasks.clone()),
+                host_label: session.meta.host_name.clone(),
+            }),
+        });
     }
-    let protections: Vec<HostProtection> = selected.iter().map(|s| s.meta.protection).collect();
+
+    let selected = resolve_bulk_targets(&available, arguments)
+        .map_err(|error| format!("批量目标解析失败: {error}"))?;
+    if selected.is_empty() {
+        return Err("当前没有可批量执行的已连接会话".to_owned());
+    }
+    let protections: Vec<HostProtection> = selected.iter().map(|s| s.protection).collect();
     let assessment = assess_shell_command(cmd);
     let (decision, requires_fresh_approval, risk) = evaluate_bulk_tool_policy(
         snap.execution_mode,
@@ -153,7 +165,7 @@ pub(super) async fn exec_bulk(
 
     let host_desc = selected
         .iter()
-        .map(|s| format!("{} ({})", s.meta.host_name, s.meta.login))
+        .map(|s| format!("{} ({})", s.host_name, s.login))
         .collect::<Vec<_>>()
         .join("、");
     let summary = transom_ai::ApprovalSummary {
@@ -175,23 +187,28 @@ pub(super) async fn exec_bulk(
     let approved = enforce_decision(snap, decision, summary, cancel).await?;
 
     let started = Instant::now();
-    let mut outputs = Vec::with_capacity(selected.len());
+    let results = futures::future::join_all(selected.iter().map(|item| {
+        let command = cmd.to_owned();
+        let timeout = snap.command_timeout;
+        let token = cancel.clone();
+        async move {
+            let result = item.executor.exec(&command, timeout, token).await;
+            (item, result)
+        }
+    }))
+    .await;
+    let mut outputs = Vec::with_capacity(results.len());
     let mut all_ok = true;
-    for item in &selected {
-        let exec = SshRemoteExecutor {
-            remote: item.remote.clone(),
-            tasks: Some(snap.app_bridge_deps.runtime.tasks.clone()),
-            host_label: item.meta.host_name.clone(),
-        };
-        match exec.exec(cmd, snap.command_timeout, cancel.clone()).await {
+    for (item, result) in results {
+        match result {
             Ok(res) => {
                 if res.exit_code != 0 {
                     all_ok = false;
                 }
                 outputs.push(format!(
                     "=== [{} ({})] ===\n退出码: {}\n{}{}",
-                    item.meta.host_name,
-                    item.meta.login,
+                    item.host_name,
+                    item.login,
                     res.exit_code,
                     res.stdout,
                     if res.stderr.is_empty() {
@@ -205,7 +222,7 @@ pub(super) async fn exec_bulk(
                 all_ok = false;
                 outputs.push(format!(
                     "=== [{} ({})] ===\n执行失败: {err}",
-                    item.meta.host_name, item.meta.login
+                    item.host_name, item.login
                 ));
             }
         }

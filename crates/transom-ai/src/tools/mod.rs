@@ -55,7 +55,7 @@ pub use app_bridge_types::{
     GitWorkspaceAction, HostMonitorAction, PortForwardKind, PortForwardOpsAction,
     SessionCatalogAction, SftpTransferAction, WorkspaceControlAction, parse_app_action,
 };
-pub use bulk::BulkHostTarget;
+pub use bulk::{BulkHostTarget, resolve_bulk_targets};
 pub use delegate::{DelegateMode, DelegateTaskRequest, SubagentModelTier, SubagentRunner};
 pub use policy::{ToolPolicy, assess_tool_call, assess_tool_call_value};
 pub use skill_tool::SkillLoader;

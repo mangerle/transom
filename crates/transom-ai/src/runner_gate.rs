@@ -19,7 +19,7 @@ use transom_core::AiApprovalDecision;
 use crate::approval_flow::{PolicyApprovalOutcome, PolicyApprovalParams, request_policy_approval};
 use crate::hooks::{HookContext, HookEvent, HookExecutor};
 use crate::runner::{AgentEvent, HandoffRequest, TurnOutput};
-use crate::tools::bulk::{resolve_target, resolve_targets_from_args};
+use crate::tools::bulk::{resolve_bulk_targets, resolve_target};
 use crate::tools::{
     ResolvedToolTarget, ToolRiskAssessment, ToolRuntimeContext, assess_tool_call_value,
     target_argument_for_tool,
@@ -336,7 +336,7 @@ impl Gate {
                 }
             }
             let selected = if tool_name == "remote_exec_bulk" {
-                resolve_targets_from_args(&self.tool_ctx.bulk_hosts, parsed)
+                resolve_bulk_targets(&self.tool_ctx.bulk_hosts, parsed)
             } else {
                 let target_a = parsed["host_a"].as_str().unwrap_or("");
                 let target_b = parsed["host_b"].as_str().unwrap_or("");
