@@ -137,10 +137,9 @@ async fn run_case(
 ) {
     let observed = Observed::new();
     let dir = tempfile::tempdir().unwrap();
-    let known_hosts =
-        Arc::new(SqliteKnownHostsStore::new(
-            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
-        ));
+    let known_hosts = Arc::new(SqliteKnownHostsStore::new(
+        DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+    ));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

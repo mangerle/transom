@@ -155,7 +155,9 @@ impl CloudSyncService {
             if let Err(err) = sync_state.advance_pushed_seq(max_seq, &cursor) {
                 log::warn!("推进同步游标失败: {err}");
             }
-            if let Err(err) = sync_state.run_gc(DEFAULT_TOMBSTONE_RETENTION_MS, CATALOG_SYNC_ENTITY_TYPES) {
+            if let Err(err) =
+                sync_state.run_gc(DEFAULT_TOMBSTONE_RETENTION_MS, CATALOG_SYNC_ENTITY_TYPES)
+            {
                 log::warn!("推送后执行同步变更日志 GC 失败: {err}");
             }
         })

@@ -177,10 +177,9 @@ async fn jump_host_tunnels_terminal_session_to_target() {
     let (jump_port, jump_task) = spawn_server(JumpServer).await;
 
     let dir = tempfile::tempdir().unwrap();
-    let known_hosts =
-        Arc::new(SqliteKnownHostsStore::new(
-            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
-        ));
+    let known_hosts = Arc::new(SqliteKnownHostsStore::new(
+        DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+    ));
 
     let target = ssh_connection("127.0.0.1", target_port, "tester");
     let jumps = vec![SshHop {

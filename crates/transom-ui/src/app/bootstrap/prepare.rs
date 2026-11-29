@@ -77,8 +77,7 @@ pub(super) fn assemble_state(
     let audit_viewer =
         cx.new(|_| crate::audit_viewer::AuditViewerView::new(services.audit_assets.clone()));
     let key_wizard = cx.new(|_| KeyWizardView::new(default_ssh_dir(), services.command_tx.clone()));
-    let replay =
-        cx.new(|_| crate::record::ReplayModalView::new(services.recording_assets.clone()));
+    let replay = cx.new(|_| crate::record::ReplayModalView::new(services.recording_assets.clone()));
     let connection_prompts = cx.new(|_| crate::connection::ConnectionPromptsView::new());
     let container_form =
         cx.new(|_| crate::container::ContainerFormView::new(services.command_tx.clone()));

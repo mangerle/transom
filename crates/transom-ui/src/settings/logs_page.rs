@@ -65,7 +65,9 @@ impl SettingsView {
         let cleanup = cx.listener(move |_this, _, _, cx| {
             let log_path = log_file.clone();
             cx.spawn(async move |this, cx| {
-                let Some(removed) = spawn_blocking_local(move || prune_rotated_logs(&log_path)).await else {
+                let Some(removed) =
+                    spawn_blocking_local(move || prune_rotated_logs(&log_path)).await
+                else {
                     log::error!("清理历史日志的线程创建失败");
                     return;
                 };

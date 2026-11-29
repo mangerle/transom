@@ -7,13 +7,13 @@
 //!   仅通过 [`CloudSyncEvent`] 向外壳上报打开设置或执行同步动作等跨领域意图。
 
 use super::history::{SyncHistoryEntry, SyncHistoryStatus};
-use std::sync::Arc;
-use transom_store::SyncHistoryRepository;
 use super::state::{CloudSyncViewState, SyncHistoryFilter};
 use crate::palette::Palette;
 use gpui_kit::*;
+use std::sync::Arc;
 use std::time::Instant;
 use transom_core::{SyncCheckReport, SyncOperation, SyncTrigger};
+use transom_store::SyncHistoryRepository;
 
 /// 云同步侧栏操作意图。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

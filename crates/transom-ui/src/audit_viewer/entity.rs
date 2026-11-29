@@ -294,7 +294,9 @@ impl AuditViewerView {
                 );
                 let (content, is_truncated) = entries.first().map_or_else(
                     || (String::new(), false),
-                    |first| read_log_content(audit_assets.as_ref(), &first.path, MAX_AUDIT_LOG_BYTES),
+                    |first| {
+                        read_log_content(audit_assets.as_ref(), &first.path, MAX_AUDIT_LOG_BYTES)
+                    },
                 );
                 (entries, content, is_truncated)
             })

@@ -16,10 +16,9 @@ use transom_store::{DbHandle, SqliteKnownHostsStore};
 async fn sftp_list_upload_download_and_mutations() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("seed.txt"), b"seed").unwrap();
-    let known_hosts =
-        Arc::new(SqliteKnownHostsStore::new(
-            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
-        ));
+    let known_hosts = Arc::new(SqliteKnownHostsStore::new(
+        DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+    ));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -727,10 +726,9 @@ async fn upload_interrupted_does_not_corrupt_existing_remote_file() {
     let original_content = b"ORIGINAL_VALID_PRODUCTION_CONFIG_DATA";
     std::fs::write(&remote_file, original_content).unwrap();
 
-    let known_hosts =
-        Arc::new(SqliteKnownHostsStore::new(
-            DbHandle::open(dir.path().join("known_hosts_2.db")).unwrap(),
-        ));
+    let known_hosts = Arc::new(SqliteKnownHostsStore::new(
+        DbHandle::open(dir.path().join("known_hosts_2.db")).unwrap(),
+    ));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

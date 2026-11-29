@@ -7,8 +7,7 @@ use parking_lot::Mutex;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use transom_core::{
-    AppError, Connection, FolderId, Session, SessionCatalog, SessionFolder, SessionId,
-    SessionStore,
+    AppError, Connection, FolderId, Session, SessionCatalog, SessionFolder, SessionId, SessionStore,
 };
 
 use super::sync_helpers::{
@@ -75,8 +74,8 @@ impl SessionStore for SqliteSessionStore {
                     .map_err(|e| map_sql_err("查询会话文件夹", e))?;
                 for item in rows {
                     let json = item.map_err(|e| map_sql_err("读取会话文件夹行", e))?;
-                    let folder: SessionFolder =
-                        serde_json::from_str(&json).map_err(|e| ser_err("反序列化会话文件夹", e))?;
+                    let folder: SessionFolder = serde_json::from_str(&json)
+                        .map_err(|e| ser_err("反序列化会话文件夹", e))?;
                     folders.push(folder);
                 }
             }
@@ -110,7 +109,9 @@ impl SessionStore for SqliteSessionStore {
                 .optional()
                 .map_err(|e| map_sql_err("读取目录扩展配置", e))?;
             let extras: CatalogExtras = match extras_json {
-                Some(raw) => serde_json::from_str(&raw).map_err(|e| ser_err("反序列化目录扩展配置", e))?,
+                Some(raw) => {
+                    serde_json::from_str(&raw).map_err(|e| ser_err("反序列化目录扩展配置", e))?
+                }
                 None => CatalogExtras::default(),
             };
 
@@ -281,15 +282,24 @@ fn save_folders(
         for (idx, (folder, json)) in folders.iter().zip(jsons.iter()).enumerate() {
             let id = folder.id.to_string();
             active_ids.insert(id.clone());
-            if existing.get(&id).is_some_and(|(old_json, old_order)| {
-                old_json == json && *old_order == idx as i64
-            }) {
+            if existing
+                .get(&id)
+                .is_some_and(|(old_json, old_order)| old_json == json && *old_order == idx as i64)
+            {
                 continue;
             }
             let rev = uow.next_revision()?;
             let parent_id = folder.parent.map(|p| p.to_string());
             upsert_stmt
-                .execute(params![id, parent_id, folder.name, idx as i64, json, rev, now_ms])
+                .execute(params![
+                    id,
+                    parent_id,
+                    folder.name,
+                    idx as i64,
+                    json,
+                    rev,
+                    now_ms
+                ])
                 .map_err(|e| map_sql_err("写入会话文件夹", e))?;
             uow.record_change("session_folder", &id, ChangeOp::Upsert, rev, json)?;
         }
@@ -334,9 +344,10 @@ fn save_sessions(
         for (idx, (session, json)) in sessions.iter().zip(jsons.iter()).enumerate() {
             let id = session.id.to_string();
             active_ids.insert(id.clone());
-            if existing.get(&id).is_some_and(|(old_json, old_order)| {
-                old_json == json && *old_order == idx as i64
-            }) {
+            if existing
+                .get(&id)
+                .is_some_and(|(old_json, old_order)| old_json == json && *old_order == idx as i64)
+            {
                 continue;
             }
             let rev = uow.next_revision()?;
@@ -391,7 +402,13 @@ fn save_catalog_extras(uow: &UnitOfWork<'_>, json: &str) -> Result<(), AppError>
         params![CATALOG_EXTRAS_KEY, json, rev, uow.now_ms()],
     )
     .map_err(|e| map_sql_err("写入目录扩展配置", e))?;
-    uow.record_change("catalog_extras", CATALOG_EXTRAS_KEY, ChangeOp::Upsert, rev, json)
+    uow.record_change(
+        "catalog_extras",
+        CATALOG_EXTRAS_KEY,
+        ChangeOp::Upsert,
+        rev,
+        json,
+    )
 }
 
 fn connection_summary(conn: &Connection) -> (&'static str, String, u16) {
@@ -441,8 +458,14 @@ mod tests {
 
         let rev_before_noop: i64 = db
             .read(|c| {
-                c.query_row("SELECT local_revision FROM sync_meta WHERE id = 1", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+                c.query_row(
+                    "SELECT local_revision FROM sync_meta WHERE id = 1",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|e| {
+                    transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string())
+                })
             })
             .expect("读取 revision 失败");
         assert_eq!(rev_before_noop, 3);
@@ -483,7 +506,12 @@ mod tests {
         let log_count: i64 = db
             .read(|c| {
                 c.query_row("SELECT COUNT(*) FROM change_log", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+                    .map_err(|e| {
+                        transom_core::AppError::with_detail(
+                            transom_core::ErrorCode::Io,
+                            e.to_string(),
+                        )
+                    })
             })
             .expect("查询 change_log 失败");
         assert_eq!(log_count, 4);

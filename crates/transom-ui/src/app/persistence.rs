@@ -28,7 +28,7 @@ const MAX_CATALOG_OP_QUEUE: usize = 64;
 /// 会话目录写盘操作（支持全量快照覆盖与 O(1) 增量单条更新/软删除）。
 enum CatalogWriteOp {
     Full(SessionCatalog),
-    UpsertSession(Session, usize),
+    UpsertSession(Box<Session>, usize),
     DeleteSession(SessionId),
     UpsertFolder(SessionFolder, usize),
 }
@@ -360,15 +360,17 @@ impl Persistence {
         session: Session,
         sort_order: usize,
     ) -> Result<(), AppError> {
-        if self
-            .inner
-            .catalog
-            .as_ref()
-            .is_some_and(|w| w.enqueue(CatalogWriteOp::UpsertSession(session.clone(), sort_order)))
-        {
+        if self.inner.catalog.as_ref().is_some_and(|w| {
+            w.enqueue(CatalogWriteOp::UpsertSession(
+                Box::new(session.clone()),
+                sort_order,
+            ))
+        }) {
             return Ok(());
         }
-        self.inner.session_store.upsert_session(&session, sort_order)
+        self.inner
+            .session_store
+            .upsert_session(&session, sort_order)
     }
 
     /// O(1) 增量软删除单个会话。

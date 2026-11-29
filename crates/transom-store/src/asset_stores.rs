@@ -180,7 +180,10 @@ impl ComposeRepository for ComposeAssetStore {
         fs::create_dir_all(&self.dir).map_err(|error| {
             AppError::with_detail(
                 ErrorCode::Io,
-                format!("创建 Compose 托管目录失败（{}）: {error}", self.dir.display()),
+                format!(
+                    "创建 Compose 托管目录失败（{}）: {error}",
+                    self.dir.display()
+                ),
             )
         })?;
         let destination = self.dir.join(safe_name);

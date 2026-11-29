@@ -123,10 +123,9 @@ impl server::Handler for TestServerHandler {
 }
 
 async fn connect(port: u16, dir: &tempfile::TempDir) -> SshSession {
-    let known_hosts =
-        Arc::new(SqliteKnownHostsStore::new(
-            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
-        ));
+    let known_hosts = Arc::new(SqliteKnownHostsStore::new(
+        DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+    ));
     let connection = SshConnection {
         host: "127.0.0.1".into(),
         port,

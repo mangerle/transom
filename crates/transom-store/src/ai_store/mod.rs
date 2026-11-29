@@ -103,10 +103,11 @@ impl AiStore {
             None => {
                 let legacy_path = self.root.join("config.json");
                 if legacy_path.is_file() {
-                    let text = fs::read_to_string(&legacy_path).map_err(|err| AiError::StorageFailed {
-                        target: legacy_path.display().to_string(),
-                        reason: err.to_string(),
-                    })?;
+                    let text =
+                        fs::read_to_string(&legacy_path).map_err(|err| AiError::StorageFailed {
+                            target: legacy_path.display().to_string(),
+                            reason: err.to_string(),
+                        })?;
                     return serde_json::from_str(&text).map_err(|err| AiError::StorageFailed {
                         target: legacy_path.display().to_string(),
                         reason: err.to_string(),
@@ -119,11 +120,10 @@ impl AiStore {
 
     /// 原子写入 AI 配置（不含明文 API Key），并登记同步 `change_log`。
     pub fn save_settings(&self, settings: &AiSettings) -> Result<(), AiError> {
-        let payload =
-            serde_json::to_string(settings).map_err(|err| AiError::StorageFailed {
-                target: "ai_settings".to_owned(),
-                reason: err.to_string(),
-            })?;
+        let payload = serde_json::to_string(settings).map_err(|err| AiError::StorageFailed {
+            target: "ai_settings".to_owned(),
+            reason: err.to_string(),
+        })?;
         if payload.len() as u64 > MAX_AI_CONFIG_BYTES {
             return Err(AiError::StorageFailed {
                 target: "ai_settings".to_owned(),
@@ -314,9 +314,13 @@ mod settings_tests {
         let dir = tempfile::tempdir().expect("创建临时目录失败");
         let store = AiStore::with_root(dir.path().to_path_buf());
         let mut settings = transom_ai_contracts::AiSettings::default();
-        settings.disabled_skills.push("x".repeat(usize::try_from(MAX_AI_CONFIG_BYTES + 1).expect("上限可转换")));
+        settings
+            .disabled_skills
+            .push("x".repeat(usize::try_from(MAX_AI_CONFIG_BYTES + 1).expect("上限可转换")));
 
-        let error = store.save_settings(&settings).expect_err("超限配置必须失败");
+        let error = store
+            .save_settings(&settings)
+            .expect_err("超限配置必须失败");
         assert!(error.to_string().contains("体积上限"));
     }
 }

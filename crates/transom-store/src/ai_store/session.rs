@@ -215,7 +215,8 @@ impl AiStore {
                     .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                 let mut buf = String::new();
                 for item in rows {
-                    let line = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    let line =
+                        item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
                     buf.push_str(&line);
                     buf.push('\n');
                 }
@@ -271,33 +272,35 @@ impl AiStore {
         }
         self.db
             .write(|uow| {
-                let mut next_seq: i64 = uow
+                let base_seq: i64 = uow
                     .query_row(
                         "SELECT COALESCE(MAX(seq), 0) + 1 FROM ai_conversation_entries WHERE conversation_id = ?1",
                         [conversation_id],
                         |r| r.get(0),
                     )
-                    .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
+                    .map_err(|e| map_sql_err("查询 AI 对话最大序号", e))?;
                 let now_ms = uow.now_ms();
-                for (entry, line) in &encoded {
-                    let rev = uow.next_revision()?;
-                    uow.execute(
+                let mut stmt = uow
+                    .prepare_cached(
                         "INSERT OR REPLACE INTO ai_conversation_entries
                          (id, conversation_id, parent_id, seq, kind, payload_json, created_at_ms)
                          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                        params![
-                            entry.id,
-                            conversation_id,
-                            entry.parent_id,
-                            next_seq,
-                            "entry",
-                            line,
-                            now_ms
-                        ],
                     )
-                    .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
+                    .map_err(|e| map_sql_err("准备写入 AI 对话条目语句", e))?;
+                for (offset, (entry, line)) in encoded.iter().enumerate() {
+                    let rev = uow.next_revision()?;
+                    let seq = base_seq.saturating_add(offset as i64);
+                    stmt.execute(params![
+                        entry.id,
+                        conversation_id,
+                        entry.parent_id,
+                        seq,
+                        "entry",
+                        line,
+                        now_ms
+                    ])
+                    .map_err(|e| map_sql_err("写入 AI 对话条目", e))?;
                     uow.record_change("ai_entry", &entry.id, ChangeOp::Upsert, rev, line)?;
-                    next_seq += 1;
                 }
                 Ok(())
             })

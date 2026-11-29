@@ -86,7 +86,12 @@ mod tests {
             .db
             .read(|c| {
                 c.query_row("SELECT COUNT(*) FROM ai_audit_logs", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+                    .map_err(|e| {
+                        transom_core::AppError::with_detail(
+                            transom_core::ErrorCode::Io,
+                            e.to_string(),
+                        )
+                    })
             })
             .expect("查询审计计数失败");
         assert_eq!(count, 5);

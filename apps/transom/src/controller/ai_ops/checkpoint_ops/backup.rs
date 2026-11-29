@@ -7,9 +7,7 @@ use uuid::Uuid;
 
 use super::super::app_bridge::AppBridgeDeps;
 use super::super::bridge::SshRemoteFsBridge;
-use super::{
-    MAX_CHECKPOINT_BACKUP_BYTES, checkpoint_context, checkpoint_error,
-};
+use super::{MAX_CHECKPOINT_BACKUP_BYTES, checkpoint_context, checkpoint_error};
 
 /// 在写入本机文件前保存覆盖前快照。
 ///

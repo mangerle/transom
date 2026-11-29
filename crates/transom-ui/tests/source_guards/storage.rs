@@ -4,10 +4,7 @@ use crate::common::{normalized_path, walkdir_like};
 use std::path::Path;
 
 fn production_code_before_tests(content: &str) -> &str {
-    content
-        .split("\n#[cfg(test)]")
-        .next()
-        .unwrap_or(content)
+    content.split("\n#[cfg(test)]").next().unwrap_or(content)
 }
 
 #[test]

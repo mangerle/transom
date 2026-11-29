@@ -164,23 +164,21 @@ impl SettingsView {
                     .map_err(|error| error.to_string())
             })
             .await;
-            let _ = this.update(cx, |this, cx| {
-                match result {
-                    Some(Ok(path)) => {
-                        this.finish_theme_editor_save(Some(Ok(())), unique, path, content, cx);
-                    }
-                    Some(Err(err)) => {
-                        this.finish_theme_editor_save(
-                            Some(Err(err)),
-                            unique,
-                            PathBuf::new(),
-                            content,
-                            cx,
-                        );
-                    }
-                    None => {
-                        this.finish_theme_editor_save(None, unique, PathBuf::new(), content, cx);
-                    }
+            let _ = this.update(cx, |this, cx| match result {
+                Some(Ok(path)) => {
+                    this.finish_theme_editor_save(Some(Ok(())), unique, path, content, cx);
+                }
+                Some(Err(err)) => {
+                    this.finish_theme_editor_save(
+                        Some(Err(err)),
+                        unique,
+                        PathBuf::new(),
+                        content,
+                        cx,
+                    );
+                }
+                None => {
+                    this.finish_theme_editor_save(None, unique, PathBuf::new(), content, cx);
                 }
             });
         });

@@ -66,10 +66,9 @@ impl server::Handler for TestServer {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn password_auth_pty_and_tofu_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
-    let known_hosts =
-        Arc::new(SqliteKnownHostsStore::new(
-            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
-        ));
+    let known_hosts = Arc::new(SqliteKnownHostsStore::new(
+        DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+    ));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

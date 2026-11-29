@@ -177,13 +177,15 @@ impl StorageService {
         runtime_paths: RuntimePaths,
     ) -> Result<Self, AppError> {
         let db = DbHandle::open(config_root.join("transom.db"))?;
-        let ai_store = Arc::new(AiStore::with_root_and_db(config_root.join("ai"), db.clone()));
+        let ai_store = Arc::new(AiStore::with_root_and_db(
+            config_root.join("ai"),
+            db.clone(),
+        ));
 
         let known_hosts: Arc<dyn KnownHostsStore> =
             Arc::new(SqliteKnownHostsStore::new(db.clone()));
         let session_store: Arc<dyn SessionStore> = Arc::new(SqliteSessionStore::new(db.clone()));
-        let settings_store: Arc<dyn SettingsStore> =
-            Arc::new(SqliteSettingsStore::new(db.clone()));
+        let settings_store: Arc<dyn SettingsStore> = Arc::new(SqliteSettingsStore::new(db.clone()));
         let backup: Arc<dyn BackupService> =
             Arc::new(CatalogBackupService::new(secret_store.clone()));
         let history: Arc<dyn HistoryStore> = Arc::new(SqliteHistoryStore::new(db.clone()));

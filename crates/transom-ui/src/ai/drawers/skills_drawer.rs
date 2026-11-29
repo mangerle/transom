@@ -96,8 +96,7 @@ impl SkillsDrawerView {
         let ai_store = self.ai_store.clone();
         let disabled = self.disabled_skills.clone();
         self._load_task = Some(cx.spawn(async move |this, cx| {
-            let loaded =
-                spawn_blocking_local(move || ai_store.load_skills_cached(&disabled)).await;
+            let loaded = spawn_blocking_local(move || ai_store.load_skills_cached(&disabled)).await;
             if this
                 .update(cx, |this, cx| {
                     if this.load_seq != load_seq {
@@ -235,7 +234,8 @@ impl SkillsDrawerView {
         let ai_store = self.ai_store.clone();
         let skill_id = skill_id.to_owned();
         self._mutation_task = Some(cx.spawn(async move |this, cx| {
-            let result = spawn_blocking_local(move || ai_store.delete_custom_skill(&skill_id)).await;
+            let result =
+                spawn_blocking_local(move || ai_store.delete_custom_skill(&skill_id)).await;
             if this
                 .update(cx, |this, cx| {
                     match result {

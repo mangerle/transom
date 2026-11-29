@@ -67,7 +67,10 @@ impl GitProjectStore for SqliteGitProjectStore {
     }
 }
 
-fn save_git_folders(uow: &crate::db::UnitOfWork<'_>, folders: &[GitFolder]) -> Result<(), AppError> {
+fn save_git_folders(
+    uow: &crate::db::UnitOfWork<'_>,
+    folders: &[GitFolder],
+) -> Result<(), AppError> {
     use std::collections::HashMap;
     let now_ms = uow.now_ms();
     let mut existing: HashMap<String, (i64, String)> = HashMap::new();

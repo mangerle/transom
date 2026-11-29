@@ -26,7 +26,11 @@ impl AiStore {
     }
 
     /// 将快照字节内容安全写入检查点快照目录，并返回保存路径。
-    pub fn save_checkpoint_blob_bytes(&self, blob_id: &str, bytes: &[u8]) -> Result<String, AiError> {
+    pub fn save_checkpoint_blob_bytes(
+        &self,
+        blob_id: &str,
+        bytes: &[u8],
+    ) -> Result<String, AiError> {
         let blob_dir = self.checkpoint_blobs_dir();
         let path = resolve_id_file_path(&blob_dir, blob_id, "bak")?;
         write_atomic(&path, bytes).map_err(|err| map_storage_error(&path, err))?;
@@ -157,11 +161,10 @@ impl AiStore {
         &self,
         manifest: &CheckpointManifest,
     ) -> Result<(), AiError> {
-        let payload =
-            serde_json::to_string(manifest).map_err(|err| AiError::StorageFailed {
-                target: "ai_checkpoints".to_owned(),
-                reason: err.to_string(),
-            })?;
+        let payload = serde_json::to_string(manifest).map_err(|err| AiError::StorageFailed {
+            target: "ai_checkpoints".to_owned(),
+            reason: err.to_string(),
+        })?;
         self.db
             .write(|uow| {
                 uow.execute(

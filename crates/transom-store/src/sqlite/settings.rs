@@ -31,7 +31,12 @@ enum SettingsDomain {
 }
 
 impl SettingsDomain {
-    const ALL: [Self; 4] = [Self::Appearance, Self::Terminal, Self::Sync, Self::LocalDevice];
+    const ALL: [Self; 4] = [
+        Self::Appearance,
+        Self::Terminal,
+        Self::Sync,
+        Self::LocalDevice,
+    ];
 
     const fn key(self) -> &'static str {
         match self {
@@ -229,9 +234,11 @@ mod tests {
 
         let read_domain_rev = |key: &str| -> i64 {
             db.read(|c| {
-                c.query_row("SELECT revision FROM app_settings WHERE key = ?1", [key], |r| {
-                    r.get(0)
-                })
+                c.query_row(
+                    "SELECT revision FROM app_settings WHERE key = ?1",
+                    [key],
+                    |r| r.get(0),
+                )
                 .map_err(|e| crate::db::map_sql_err("读取设置域 revision", e))
             })
             .expect("读取设置域 revision 失败")
@@ -251,7 +258,10 @@ mod tests {
         settings.language = "en-US".to_owned();
         store.save(&settings).expect("保存同步设置失败");
         assert!(read_domain_rev("domain:appearance") > init_appearance_rev);
-        assert_eq!(store.load().expect("重读设置失败").window.window_width, 1440.0);
+        assert_eq!(
+            store.load().expect("重读设置失败").window.window_width,
+            1440.0
+        );
     }
 
     #[test]

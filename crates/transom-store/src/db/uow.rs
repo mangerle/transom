@@ -131,7 +131,10 @@ impl<'conn> UnitOfWork<'conn> {
             && let Some(rev) = self.cached_revision.get()
         {
             self.tx
-                .execute("UPDATE sync_meta SET local_revision = ?1 WHERE id = 1", [rev])
+                .execute(
+                    "UPDATE sync_meta SET local_revision = ?1 WHERE id = 1",
+                    [rev],
+                )
                 .map_err(|err| map_sql_err("更新本机同步修订号", err))?;
         }
         self.tx

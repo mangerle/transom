@@ -64,11 +64,9 @@ impl ContainerWorkspace {
         let filename = format!("compose-{stamp}.yaml");
         let compose_assets = self.compose_assets.clone();
         cx.spawn(async move |this, cx| {
-            let create_message = rust_i18n::t!(
-                "container.compose.create_failed",
-                path = filename.as_str()
-            )
-            .to_string();
+            let create_message =
+                rust_i18n::t!("container.compose.create_failed", path = filename.as_str())
+                    .to_string();
             let outcome = spawn_blocking_local(move || -> Result<PathBuf, String> {
                 compose_assets
                     .create_compose_file(&filename, &content)

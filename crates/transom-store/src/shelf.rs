@@ -32,7 +32,11 @@ pub trait ShelfRepository: Send + Sync {
     /// 读取指定项目的全部离线搁置项。
     fn load_project_shelves(&self, project_id: &str) -> Result<Vec<ShelfEntry>, AppError>;
     /// 保存指定项目的全部离线搁置项。
-    fn save_project_shelves(&self, project_id: &str, shelves: &[ShelfEntry]) -> Result<(), AppError>;
+    fn save_project_shelves(
+        &self,
+        project_id: &str,
+        shelves: &[ShelfEntry],
+    ) -> Result<(), AppError>;
 }
 
 /// 基于受管目录的 Git 离线搁置项文件资产仓储。
@@ -73,7 +77,11 @@ impl ShelfRepository for ShelfAssetStore {
         Ok(file.shelves)
     }
 
-    fn save_project_shelves(&self, project_id: &str, shelves: &[ShelfEntry]) -> Result<(), AppError> {
+    fn save_project_shelves(
+        &self,
+        project_id: &str,
+        shelves: &[ShelfEntry],
+    ) -> Result<(), AppError> {
         let path = self.project_file_path(project_id)?;
         if !self.dir.exists() {
             fs::create_dir_all(&self.dir).map_err(|err| {
@@ -102,7 +110,12 @@ mod tests {
         let dir = tempdir().expect("创建临时目录失败");
         let store = ShelfAssetStore::new(dir.path().join("shelf"));
         assert!(store.load_project_shelves("../evil").is_err());
-        assert!(store.load_project_shelves("p1").expect("读取空表失败").is_empty());
+        assert!(
+            store
+                .load_project_shelves("p1")
+                .expect("读取空表失败")
+                .is_empty()
+        );
 
         let entry = ShelfEntry {
             id: "s1".to_owned(),
@@ -112,7 +125,9 @@ mod tests {
             files: vec!["src/lib.rs".to_owned()],
             patch: "diff --git a/src/lib.rs b/src/lib.rs".to_owned(),
         };
-        store.save_project_shelves("p1", &[entry]).expect("保存失败");
+        store
+            .save_project_shelves("p1", &[entry])
+            .expect("保存失败");
         assert!(dir.path().join("shelf").join("p1.json").is_file());
         assert_eq!(store.load_project_shelves("p1").expect("读取失败").len(), 1);
     }

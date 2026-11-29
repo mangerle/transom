@@ -17,9 +17,7 @@ pub(crate) fn load_active_ordered_map(
     uow: &UnitOfWork<'_>,
     table: &str,
 ) -> Result<HashMap<String, (String, i64)>, AppError> {
-    let sql = format!(
-        "SELECT id, data_json, sort_order FROM {table} WHERE deleted_at_ms IS NULL"
-    );
+    let sql = format!("SELECT id, data_json, sort_order FROM {table} WHERE deleted_at_ms IS NULL");
     let mut stmt = uow
         .prepare(&sql)
         .map_err(|e| map_sql_err("查询活跃实体快照", e))?;

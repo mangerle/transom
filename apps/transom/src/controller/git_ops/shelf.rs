@@ -214,7 +214,8 @@ fn spawn_drop(
     let event_tx = ctx.event_tx.clone();
     let shelf_store = Arc::clone(&ctx.shelf_store);
     state.git_set.spawn(async move {
-        let event = match remove_shelf(shelf_store, project_id.to_string(), shelf_id.clone()).await {
+        let event = match remove_shelf(shelf_store, project_id.to_string(), shelf_id.clone()).await
+        {
             Ok(()) => GitAppEvent::ShelfDropped {
                 project_id,
                 request_id,

@@ -133,7 +133,9 @@ impl SyncHistoryRepository for SqliteSyncHistoryStore {
 mod tests {
     use super::SqliteSyncHistoryStore;
     use crate::db::DbHandle;
-    use crate::{MAX_SYNC_HISTORY_ENTRIES, SyncHistoryEntry, SyncHistoryRepository, SyncHistoryStatus};
+    use crate::{
+        MAX_SYNC_HISTORY_ENTRIES, SyncHistoryEntry, SyncHistoryRepository, SyncHistoryStatus,
+    };
     use transom_core::{SyncOperation, SyncTrigger};
 
     #[test]

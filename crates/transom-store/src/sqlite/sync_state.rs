@@ -70,7 +70,11 @@ pub trait SyncStateRepository: Send + Sync {
     /// 读取本机同步元数据（设备 ID、当前修订号、已推送游标）。
     fn meta(&self) -> Result<SyncMetaRecord, AppError>;
     /// 查询序号严格大于 `after_seq` 的增量变更记录（按 `seq` 升序）。
-    fn list_changes_since(&self, after_seq: i64, limit: usize) -> Result<Vec<ChangeLogRecord>, AppError>;
+    fn list_changes_since(
+        &self,
+        after_seq: i64,
+        limit: usize,
+    ) -> Result<Vec<ChangeLogRecord>, AppError>;
     /// 查询序号严格大于 `after_seq` 且属于指定实体类型集合的增量变更记录（按 `seq` 升序）。
     fn list_changes_since_scoped(
         &self,
@@ -384,7 +388,10 @@ mod tests {
                 .expect("查询空变更失败")
                 .is_empty()
         );
-        assert_eq!(repo.meta().expect("重读 meta 失败").remote_cursor, "cursor-2");
+        assert_eq!(
+            repo.meta().expect("重读 meta 失败").remote_cursor,
+            "cursor-2"
+        );
 
         repo.record_conflict(SyncConflictInput {
             id: "c1".into(),
@@ -399,7 +406,11 @@ mod tests {
         assert_eq!(repo.list_pending_conflicts().expect("查冲突失败").len(), 1);
         repo.resolve_conflict("c1", "resolved_local")
             .expect("解决冲突失败");
-        assert!(repo.list_pending_conflicts().expect("应无待处理冲突").is_empty());
+        assert!(
+            repo.list_pending_conflicts()
+                .expect("应无待处理冲突")
+                .is_empty()
+        );
     }
 
     #[test]
@@ -469,10 +480,20 @@ mod tests {
             .read(|c| {
                 let s = c
                     .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| {
+                        transom_core::AppError::with_detail(
+                            transom_core::ErrorCode::Io,
+                            e.to_string(),
+                        )
+                    })?;
                 let k = c
                     .query_row("SELECT COUNT(*) FROM known_hosts", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| {
+                        transom_core::AppError::with_detail(
+                            transom_core::ErrorCode::Io,
+                            e.to_string(),
+                        )
+                    })?;
                 Ok((s, k))
             })
             .expect("查剩余记录失败");

@@ -282,13 +282,8 @@ pub(super) async fn handle_memory_skills(
             } else {
                 &title
             };
-            let path = store.save_custom_skill(
-                &skill_name,
-                title_val,
-                &description,
-                &[],
-                &content,
-            )?;
+            let path =
+                store.save_custom_skill(&skill_name, title_val, &description, &[], &content)?;
             Ok(format!("已保存技能到 {}", path.display()))
         }
         "delete_skill" => {
