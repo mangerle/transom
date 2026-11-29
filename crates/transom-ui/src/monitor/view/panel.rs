@@ -248,7 +248,9 @@ impl MonitorView {
                     } else {
                         600.0
                     };
-                    this.set_drawer_width(new_width);
+                    // 目标宽度要等分栏下一帧才落地，这里只登记请求；
+                    // 直接写"已生效宽度"会被同帧的实测值回写覆盖。
+                    this.request_drawer_width(new_width);
                     cx.notify();
                     cx.emit(crate::monitor::MonitorPanelEvent::DrawerWidthChanged(
                         new_width,

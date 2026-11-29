@@ -59,8 +59,52 @@ impl MonitorView {
     }
 
     /// 写回抽屉宽度：拖拽调整与设置页共用这一入口。
+    ///
+    /// 这里对应"宽度已经生效"的场景（拖动分隔条、外部同步），因此同时清掉
+    /// 待生效目标，避免下一次渲染继续按旧请求排版。
     pub(crate) fn set_drawer_width(&mut self, width: f32) {
         self.state.drawer_width = width;
+        self.state.pending_drawer_width = None;
+    }
+
+    /// 面板内按钮发起的宽度切换：记下目标，等分栏在下一帧落地。
+    ///
+    /// 与 [`Self::set_drawer_width`] 分开是因为目标宽度在当帧还改不动
+    /// `ResizableState`：若把它当成"已生效宽度"，同一帧的实测值回写会立刻
+    /// 覆盖它，按钮点了没有效果。
+    pub(crate) fn request_drawer_width(&mut self, width: f32) {
+        self.state.drawer_width = width;
+        self.state.pending_drawer_width = Some(width);
+    }
+
+    /// 尚未在分栏里生效的目标宽度。
+    pub(crate) fn pending_drawer_width(&self) -> Option<f32> {
+        self.state.pending_drawer_width
+    }
+
+    /// 外壳完成一次分栏调整后回写实际宽度。
+    ///
+    /// 无论目标是否被尺寸区间收敛，都视为本轮请求已经处理完毕：继续挂着
+    /// 待生效目标会让下一帧反复按一个达不到的宽度排版。
+    pub(crate) fn adopt_drawer_width(&mut self, width: f32) {
+        self.state.drawer_width = width;
+        self.state.pending_drawer_width = None;
+    }
+
+    /// 记录一次"由拖动产生、尚未落盘"的宽度变化。
+    pub(crate) fn mark_drawer_width_dirty(&mut self, width: f32) {
+        self.state.drawer_width = width;
+        self.state.drawer_width_dirty = true;
+    }
+
+    /// 是否存在尚未落盘的拖动宽度。
+    pub(crate) fn drawer_width_dirty(&self) -> bool {
+        self.state.drawer_width_dirty
+    }
+
+    /// 落盘完成后清除脏标记。
+    pub(crate) fn clear_drawer_width_dirty(&mut self) {
+        self.state.drawer_width_dirty = false;
     }
 
     /// 采样档位；设置页读取当前值。
@@ -93,6 +137,8 @@ impl MonitorView {
             self.state.process_revision = self.state.process_revision.wrapping_add(1);
             self.state.process_order_cache = None;
             self.state.process_total = 0;
+            // 抽屉关闭会移除分栏槽位，未落地的宽度请求随之作废。
+            self.state.pending_drawer_width = None;
         }
     }
 

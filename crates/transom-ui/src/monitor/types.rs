@@ -90,6 +90,17 @@ pub(crate) struct MonitorState {
     pub(crate) open: bool,
     /// 抽屉当前宽度（像素）。
     pub(crate) drawer_width: f32,
+    /// 已请求但尚未在分栏里生效的抽屉宽度。
+    ///
+    /// 设计原理（Why）：面板内的宽度按钮只改状态并发事件，真正的
+    /// `ResizableState` 调整发生在一帧之后；这期间渲染若按"实测宽度"回写，
+    /// 会立刻把用户刚点下的目标覆盖掉，按钮看起来没有反应。
+    pub(crate) pending_drawer_width: Option<f32>,
+    /// 拖动分隔条产生的宽度尚未落盘。
+    ///
+    /// 拖动过程中每帧都会同步一次实测宽度，逐帧写盘会拖慢拖动；这里只标脏，
+    /// 等宽度不再变化后由外壳统一落盘一次。
+    pub(crate) drawer_width_dirty: bool,
     /// 板块折叠状态。
     pub(crate) collapse: MonitorSectionCollapse,
     /// 采样频率档位。
@@ -148,6 +159,8 @@ impl MonitorState {
         Self {
             open: false,
             drawer_width: settings.drawer_width.clamp(360.0, 750.0),
+            pending_drawer_width: None,
+            drawer_width_dirty: false,
             collapse: MonitorSectionCollapse::from(settings),
             interval_mode: SampleIntervalMode::Normal,
             chart_type: SparklineChartType::default(),

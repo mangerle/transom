@@ -8,8 +8,9 @@ use transom_core::TabId;
 
 /// 面板已改好宽度后，外壳侧同步持久化并让分栏重新分配尺寸。
 ///
-/// 宽度状态由面板写入（见 `MonitorView::set_drawer_width`）；面板点击回调
-/// 执行期间实体被租借，这里只做设置落盘与 `ResizableState` 调整。
+/// 宽度请求由面板发出（见 `MonitorView::set_drawer_width`）；面板每帧还会用
+/// `ResizableState` 的实测宽度校验自身状态。两侧必须在这里对齐：只落盘不改
+/// 状态会让面板一直以为宽度没生效，从而每帧重复请求。
 pub(crate) fn apply_monitor_drawer_width(
     app_state: &mut AppState,
     new_width: f32,
@@ -19,9 +20,9 @@ pub(crate) fn apply_monitor_drawer_width(
     update_app_settings(cx, |s| s.monitor.drawer_width = new_width);
     app_state.persist_layout_settings(cx);
     let panels_state = if app_settings(cx).window.sftp_panel_side.is_left() {
-        &app_state.ui.workspace_panels_left
+        app_state.ui.workspace_panels_left.clone()
     } else {
-        &app_state.ui.workspace_panels
+        app_state.ui.workspace_panels.clone()
     };
     let panel_count = panels_state.read(cx).sizes().len();
     if panel_count > 0 {
@@ -30,6 +31,26 @@ pub(crate) fn apply_monitor_drawer_width(
             state.resize_panel(monitor_ix, gpui_kit::px(new_width), window, cx);
         });
     }
+    // 以尺寸表实际生效的宽度回写面板状态与设置。
+    //
+    // 设计原理（Why）：面板每帧用实测宽度校验自身状态，发现差异就再发一次
+    // `DrawerWidthChanged`。若这里只改设置、不回写面板状态，状态会一直停在
+    // 旧值：宽度按钮点下去当帧就被实测值覆盖，拖动分隔条时每帧都会重新请求
+    // 一次同值宽度并落盘，表现为鼠标拖不动、按钮像没反应。
+    let applied = panels_state
+        .read(cx)
+        .sizes()
+        .last()
+        .copied()
+        .map(|width| width.as_f32())
+        .unwrap_or(new_width);
+    if (applied - new_width).abs() > 0.5 {
+        update_app_settings(cx, |s| s.monitor.drawer_width = applied);
+    }
+    app_state
+        .features
+        .monitor
+        .update(cx, |view, _| view.adopt_drawer_width(applied));
     cx.notify();
 }
 

@@ -427,6 +427,35 @@ impl AppShell {
         self.refresh_monitor_stats(cx);
         crate::status_bar::refresh_status_metrics(&mut self.state, cx);
         self.flush_window_requests(window, cx);
+        self.flush_monitor_drawer_width(cx);
+    }
+
+    /// 拖动结束后落盘监控抽屉宽度。
+    ///
+    /// 设计原理（Why）：拖动期间每帧都会同步一次实测宽度，逐帧写配置会拖慢
+    /// 拖拽；渲染路径只标脏，这里在"尺寸表末项与面板状态一致"（即用户已松手、
+    /// 布局稳定）时统一落盘一次。
+    fn flush_monitor_drawer_width(&mut self, cx: &mut Context<Self>) {
+        let monitor = self.state.features.monitor.clone();
+        if !monitor.read(cx).drawer_width_dirty() {
+            return;
+        }
+        let panels = if app_settings(cx).window.sftp_panel_side.is_left() {
+            self.state.ui.workspace_panels_left.clone()
+        } else {
+            self.state.ui.workspace_panels.clone()
+        };
+        let Some(actual) = panels.read(cx).sizes().last().copied() else {
+            return;
+        };
+        if (monitor.read(cx).drawer_width() - actual.as_f32()).abs() > 1.0 {
+            return;
+        }
+        monitor.update(cx, |view, _| view.clear_drawer_width_dirty());
+        let snapshot = app_settings(cx).clone();
+        if let Err(error) = self.state.runtime.persistence.save_settings(&snapshot) {
+            log::error!("保存监控抽屉宽度失败，界面仍是新值但下次启动会回退，原因: {error}");
+        }
     }
 }
 
