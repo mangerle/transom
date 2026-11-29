@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use transom_core::{AuthMethod, ConnectionSecrets, SessionOptions, SshConnection, TerminalSize};
 use transom_net::{PasswordPrompter, connect_ssh};
-use transom_store::JsonKnownHostsStore;
+use transom_store::{DbHandle, SqliteKnownHostsStore};
 
 /// 记录服务端看到的认证尝试，顺序即客户端的尝试次序。
 #[derive(Clone)]
@@ -138,7 +138,9 @@ async fn run_case(
     let observed = Observed::new();
     let dir = tempfile::tempdir().unwrap();
     let known_hosts =
-        Arc::new(JsonKnownHostsStore::new(dir.path().join("known_hosts.json")).unwrap());
+        Arc::new(SqliteKnownHostsStore::new(
+            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+        ));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

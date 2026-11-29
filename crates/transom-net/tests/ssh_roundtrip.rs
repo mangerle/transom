@@ -9,7 +9,7 @@ use transom_core::{
     TerminalSize,
 };
 use transom_net::{PasswordPrompter, connect_ssh};
-use transom_store::JsonKnownHostsStore;
+use transom_store::{DbHandle, SqliteKnownHostsStore};
 
 struct TestServer;
 
@@ -67,7 +67,9 @@ impl server::Handler for TestServer {
 async fn password_auth_pty_and_tofu_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let known_hosts =
-        Arc::new(JsonKnownHostsStore::new(dir.path().join("known_hosts.json")).unwrap());
+        Arc::new(SqliteKnownHostsStore::new(
+            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+        ));
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

@@ -16,7 +16,7 @@ use transom_core::{
     TerminalSize,
 };
 use transom_net::{PasswordPrompter, SshConnectParams, connect_ssh};
-use transom_store::JsonKnownHostsStore;
+use transom_store::{DbHandle, SqliteKnownHostsStore};
 
 struct EchoServer;
 
@@ -178,7 +178,9 @@ async fn jump_host_tunnels_terminal_session_to_target() {
 
     let dir = tempfile::tempdir().unwrap();
     let known_hosts =
-        Arc::new(JsonKnownHostsStore::new(dir.path().join("known_hosts.json")).unwrap());
+        Arc::new(SqliteKnownHostsStore::new(
+            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+        ));
 
     let target = ssh_connection("127.0.0.1", target_port, "tester");
     let jumps = vec![SshHop {

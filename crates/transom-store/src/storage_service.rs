@@ -22,7 +22,6 @@ use crate::sqlite::{
     DEFAULT_TOMBSTONE_RETENTION_MS, SqliteApiProjectStore, SqliteGitProjectStore,
     SqliteHistoryStore, SqliteKnownHostsStore, SqliteSessionStore, SqliteSettingsStore,
     SqliteSyncHistoryStore, SqliteSyncStateStore, SyncStateRepository,
-    migrate_legacy_files_if_needed,
 };
 use crate::{
     AiStore, AuditAssetStore, AuditRepository, CatalogBackupService, ComposeAssetStore,
@@ -179,7 +178,6 @@ impl StorageService {
     ) -> Result<Self, AppError> {
         let db = DbHandle::open(config_root.join("transom.db"))?;
         let ai_store = Arc::new(AiStore::with_root_and_db(config_root.join("ai"), db.clone()));
-        migrate_legacy_files_if_needed(&config_root, &db, &ai_store);
 
         let known_hosts: Arc<dyn KnownHostsStore> =
             Arc::new(SqliteKnownHostsStore::new(db.clone()));

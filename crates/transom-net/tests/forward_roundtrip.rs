@@ -11,7 +11,7 @@ use transom_core::{
     SocksOptions, SshConnection, TargetAddress, TerminalSize,
 };
 use transom_net::{PasswordPrompter, SshSession, connect_ssh, start_forward};
-use transom_store::JsonKnownHostsStore;
+use transom_store::{DbHandle, SqliteKnownHostsStore};
 
 struct TestServer;
 
@@ -124,7 +124,9 @@ impl server::Handler for TestServerHandler {
 
 async fn connect(port: u16, dir: &tempfile::TempDir) -> SshSession {
     let known_hosts =
-        Arc::new(JsonKnownHostsStore::new(dir.path().join("known_hosts.json")).unwrap());
+        Arc::new(SqliteKnownHostsStore::new(
+            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+        ));
     let connection = SshConnection {
         host: "127.0.0.1".into(),
         port,

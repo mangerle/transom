@@ -19,7 +19,7 @@ use transom_core::{
     TerminalSize,
 };
 use transom_net::{PasswordPrompter, SshConnectParams, connect_ssh};
-use transom_store::JsonKnownHostsStore;
+use transom_store::{DbHandle, SqliteKnownHostsStore};
 
 struct EchoServer;
 
@@ -256,7 +256,9 @@ fn ssh_connection(port: u16) -> SshConnection {
 async fn connect_through(proxy: OutboundProxy, target_port: u16) -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let known_hosts =
-        Arc::new(JsonKnownHostsStore::new(dir.path().join("known_hosts.json")).unwrap());
+        Arc::new(SqliteKnownHostsStore::new(
+            DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+        ));
     let connection = ssh_connection(target_port);
     let session = tokio::time::timeout(
         Duration::from_secs(10),
