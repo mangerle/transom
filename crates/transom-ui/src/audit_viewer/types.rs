@@ -2,21 +2,13 @@
 
 use gpui_kit::Entity;
 use gpui_kit::component::input::InputState;
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use transom_platform::paths;
+use std::path::Path;
+use transom_store::AuditRepository;
+
+pub(crate) use transom_store::AuditLogRecord as AuditLogEntry;
 
 /// 单次读取最大字节数（2 MiB），防止大文件撑爆 UI 线程。
 pub(crate) const MAX_AUDIT_LOG_BYTES: usize = 2 * 1024 * 1024;
-
-/// 审计日志条目元数据。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct AuditLogEntry {
-    pub path: PathBuf,
-    pub file_name: String,
-    pub size_bytes: u64,
-    pub modified_display: String,
-}
 
 /// 审计日志查看器状态。
 pub(crate) struct AuditViewer {
@@ -33,80 +25,23 @@ pub(crate) struct AuditViewer {
 
 /// 扫描审计目录并按会话与过滤条件返回条目。
 pub(crate) fn find_session_audit_logs(
-    audit_dir: &Path,
+    audit_assets: &dyn AuditRepository,
     session_name: Option<&str>,
     host: Option<&str>,
     show_all: bool,
 ) -> Vec<AuditLogEntry> {
-    let mut entries = Vec::new();
-    let Ok(read_dir) = std::fs::read_dir(audit_dir) else {
-        return entries;
-    };
-
-    let prefix = if !show_all && let (Some(name), Some(host)) = (session_name, host) {
-        let label = paths::sanitize_audit_label(name);
-        let host = paths::sanitize_audit_label(host);
-        Some(format!("{label}-{host}"))
-    } else {
-        None
-    };
-
-    for entry in read_dir.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("log") {
-            continue;
-        }
-        let file_name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default()
-            .to_string();
-
-        if let Some(prefix) = &prefix
-            && !file_name.starts_with(prefix)
-        {
-            continue;
-        }
-
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        let size_bytes = meta.len();
-        let modified_display = meta
-            .modified()
-            .ok()
-            .map(|time| {
-                let dt: chrono::DateTime<chrono::Local> = time.into();
-                dt.format("%Y-%m-%d %H:%M:%S").to_string()
-            })
-            .unwrap_or_else(|| "-".to_string());
-
-        entries.push(AuditLogEntry {
-            path,
-            file_name,
-            size_bytes,
-            modified_display,
-        });
-    }
-
-    entries.sort_by(|a, b| b.file_name.cmp(&a.file_name));
-    entries
+    audit_assets.list_entries(session_name, host, show_all)
 }
 
-/// 从文件流式读取纯文本并剥离 ANSI 转义字符。
-pub(crate) fn read_log_content(path: &Path, max_bytes: usize) -> (String, bool) {
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return (rust_i18n::t!("audit_viewer.open_failed").to_string(), false);
-    };
-    let mut buffer = Vec::new();
-    let mut take = (&mut file).take((max_bytes + 1) as u64);
-    if take.read_to_end(&mut buffer).is_err() {
+/// 从审计仓储流式读取纯文本并剥离 ANSI 转义字符。
+pub(crate) fn read_log_content(
+    audit_assets: &dyn AuditRepository,
+    path: &Path,
+    max_bytes: usize,
+) -> (String, bool) {
+    let Ok((buffer, is_truncated)) = audit_assets.read_raw_limited(path, max_bytes) else {
         return (rust_i18n::t!("audit_viewer.read_failed").to_string(), false);
-    }
-    let is_truncated = buffer.len() > max_bytes;
-    if is_truncated {
-        buffer.truncate(max_bytes);
-    }
+    };
     let raw = String::from_utf8_lossy(&buffer);
     (strip_ansi_escapes(&raw), is_truncated)
 }

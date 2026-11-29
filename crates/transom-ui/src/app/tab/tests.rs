@@ -70,7 +70,9 @@ fn new_container_tab(
     let (command_tx, _) = flume::bounded(16);
     let workspace = cx.new(|cx| {
         let state = ContainerWorkspaceState::new(profile.clone(), window, cx);
-        ContainerWorkspace::new(state, TabId::new(), command_tx)
+        let compose_assets: std::sync::Arc<dyn transom_store::ComposeRepository> =
+            std::sync::Arc::new(transom_store::ComposeAssetStore::new(std::env::temp_dir()));
+        ContainerWorkspace::new(state, TabId::new(), command_tx, compose_assets)
     });
     WorkspaceTab::new_container(TabId::new(), title, profile, workspace)
 }

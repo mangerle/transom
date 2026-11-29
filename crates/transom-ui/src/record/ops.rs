@@ -50,15 +50,21 @@ pub(crate) fn toggle_recording(
         }
     } else {
         // 开始录制
-        let dir = paths::recordings_dir();
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            log::error!("创建脚本录制目录失败: {e}");
-            return;
-        }
         let label = paths::sanitize_audit_label(&tab.display_name());
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         let file_name = format!("{label}-{stamp}.cast");
-        let path = dir.join(file_name);
+        let path = match app_state
+            .runtime
+            .services
+            .recording_assets
+            .prepare_recording_path(&file_name)
+        {
+            Ok(path) => path,
+            Err(e) => {
+                log::error!("准备脚本录制文件路径失败: {e}");
+                return;
+            }
+        };
         let title = Some(tab.display_name());
 
         let res = terminal.update(cx, |term, _| term.start_recording(path, title));

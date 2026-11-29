@@ -68,6 +68,18 @@ pub struct UiServices {
     pub api_projects: Arc<dyn ApiProjectStore>,
     /// AI 助手本地配置、会话与记忆存储。
     pub ai_store: Arc<transom_store::AiStore>,
+    /// 云同步历史持久化存储。
+    pub sync_history: Arc<dyn transom_store::SyncHistoryRepository>,
+    /// 用户主题资产仓储。
+    pub theme_assets: Arc<dyn transom_store::ThemeRepository>,
+    /// 受管 Compose YAML 资产仓储。
+    pub compose_assets: Arc<dyn transom_store::ComposeRepository>,
+    /// 会话录制（`.cast`）资产仓储。
+    pub recording_assets: Arc<dyn transom_store::RecordingRepository>,
+    /// 会话审计目录资产仓储。
+    pub audit_assets: Arc<dyn transom_store::AuditRepository>,
+    /// 受管运行期与资产目录路径集合。
+    pub runtime_paths: transom_store::RuntimePaths,
     /// 全局 API HTTP 客户端；连接池随应用进程复用。
     pub api_http: ApiHttpService,
     /// 全局 API WebSocket 连接服务。
@@ -84,6 +96,11 @@ pub enum UiRunError {
     #[error("创建主应用窗口失败，原因: {reason}")]
     OpenWindow { reason: String },
 }
+
+/// 全局运行期路径配置（由启动装配注入，供设置页与子实体读取）。
+pub(crate) struct UiRuntimePaths(pub(crate) transom_store::RuntimePaths);
+
+impl gpui::Global for UiRuntimePaths {}
 
 /// 启动 GPUI 主循环，并返回是否需要在退出后重启进程。
 ///
@@ -164,8 +181,9 @@ pub fn run(services: UiServices) -> Result<bool, UiRunError> {
         gpui_component::set_locale(&language);
         // 主题注入必须晚于 init（注册表/全局 Theme 由它建立）、早于 open_window
         // （首帧即用目标主题渲染，避免启动闪一次默认浅色）。
+        cx.set_global(UiRuntimePaths(services.runtime_paths.clone()));
         theme::register_builtin(cx);
-        theme::watch_user_dir(cx);
+        theme::watch_user_dir(cx, services.theme_assets.clone());
         // 窗口外观（整体透明与毛玻璃）同样是全局值，且必须先于主题注入：
         // 主题注入时会按它折算表面色 alpha，顺序反了首帧就是实色。
         window_appearance::apply_window_appearance(&settings.window, cx);

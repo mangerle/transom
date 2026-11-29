@@ -298,7 +298,10 @@ fn managed_theme_files_respect_user_ownership() {
     let dir = tempfile::tempdir().expect("创建临时目录失败");
     let dir = dir.path();
 
-    ensure_builtin_theme_files(dir);
+    use transom_store::ThemeRepository as _;
+    let store = transom_store::ThemeAssetStore::new(dir.to_path_buf());
+    store.ensure_dir().expect("创建主题目录失败");
+    store.sync_managed_themes(builtin::MANAGED_FILES);
     let dark = dir.join("transom-dark.json");
     assert!(dark.exists(), "首次应写入受管文件");
 
@@ -308,14 +311,14 @@ fn managed_theme_files_respect_user_ownership() {
         r#"{"name":"我的主题","author":"someone","themes":[]}"#,
     )
     .unwrap();
-    ensure_builtin_theme_files(dir);
+    store.sync_managed_themes(builtin::MANAGED_FILES);
     let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&dark).unwrap())
         .expect("用户文件应保持 JSON 合法");
     assert_eq!(doc["name"], "我的主题", "author 被改过的文件不应被覆盖");
 
     // author 保持 transom：随版本覆盖更新。
     std::fs::write(&dark, r#"{"name":"旧","author":"transom","themes":[]}"#).unwrap();
-    ensure_builtin_theme_files(dir);
+    store.sync_managed_themes(builtin::MANAGED_FILES);
     let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&dark).unwrap())
         .expect("覆盖后的文件应保持 JSON 合法");
     assert_eq!(

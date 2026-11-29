@@ -1,7 +1,7 @@
 //! 启动期准备阶段：历史、快捷键过滤与目录预加载。
 
 use super::*;
-use crate::cloud_sync::{CloudSyncView, SyncHistoryWriter, sync_history_path};
+use crate::cloud_sync::CloudSyncView;
 use std::sync::atomic::AtomicBool;
 
 /// 构造期一次性准备的服务与设置快照。
@@ -74,15 +74,17 @@ pub(super) fn assemble_state(
         )
     });
     let backup_prompt = cx.new(|_| BackupPromptView::new(services.backup.clone()));
-    let audit_viewer = cx.new(|_| crate::audit_viewer::AuditViewerView::new());
+    let audit_viewer =
+        cx.new(|_| crate::audit_viewer::AuditViewerView::new(services.audit_assets.clone()));
     let key_wizard = cx.new(|_| KeyWizardView::new(default_ssh_dir(), services.command_tx.clone()));
-    let replay = cx.new(|_| crate::record::ReplayModalView::new());
+    let replay =
+        cx.new(|_| crate::record::ReplayModalView::new(services.recording_assets.clone()));
     let connection_prompts = cx.new(|_| crate::connection::ConnectionPromptsView::new());
     let container_form =
         cx.new(|_| crate::container::ContainerFormView::new(services.command_tx.clone()));
     let container_run_form = cx.new(|_| crate::container::ContainerRunFormView::new());
     let container_create_dialog = cx.new(|_| crate::container::ContainerCreateDialogView::new());
-    let cloud_sync = cx.new(|_| CloudSyncView::new(SyncHistoryWriter::spawn(sync_history_path())));
+    let cloud_sync = cx.new(|_| CloudSyncView::new(services.sync_history.clone()));
     let update = cx.new(|_| crate::app::update::UpdateView::new());
     let ai_panel = cx.new(|cx| {
         crate::ai::AiAssistantView::new(

@@ -17,8 +17,9 @@ use super::types::{ReplayModalState, scan_recordings};
 use crate::app::spawn_blocking_local;
 use gpui_kit::*;
 use std::path::PathBuf;
+use std::sync::Arc;
 use transom_core::TabId;
-use transom_platform::paths;
+use transom_store::RecordingRepository;
 
 /// 回放弹窗交给外壳处理的意图。
 ///
@@ -45,18 +46,18 @@ impl EventEmitter<ReplayEvent> for ReplayModalView {}
 pub(crate) struct ReplayModalView {
     /// 未打开时为 `None`。
     state: Option<ReplayModalState>,
-    /// 录制目录在构造时固定，避免渲染与异步扫描重复读全局路径。
-    dir: PathBuf,
+    /// 录制目录资产仓储（由存储装配层注入）。
+    recording_assets: Arc<dyn RecordingRepository>,
     /// 扫描世代号：关闭或重新打开时递增，过期结果直接丢弃。
     seq: u64,
 }
 
 impl ReplayModalView {
     /// 组装常驻实体；打开状态由 [`Self::open`] 控制。
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(recording_assets: Arc<dyn RecordingRepository>) -> Self {
         Self {
             state: None,
-            dir: paths::recordings_dir(),
+            recording_assets,
             seq: 0,
         }
     }
@@ -152,11 +153,13 @@ impl ReplayModalView {
 
     /// 重新扫描录制目录；旧世代的结果在返回时被丢弃。
     fn start_scan(&mut self, cx: &mut Context<Self>) {
-        let dir = self.dir.clone();
+        let recording_assets = self.recording_assets.clone();
         self.seq = self.seq.wrapping_add(1);
         let seq = self.seq;
         cx.spawn(async move |this, cx| {
-            let Some(entries) = spawn_blocking_local(move || scan_recordings(&dir)).await else {
+            let Some(entries) =
+                spawn_blocking_local(move || scan_recordings(recording_assets.as_ref())).await
+            else {
                 log::error!("扫描录制目录的线程创建失败，回放列表为空");
                 return;
             };

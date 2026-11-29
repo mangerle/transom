@@ -1,10 +1,10 @@
 //! Compose 项目的运行、创建、导入与打开动作。
 
 use super::super::*;
-use super::yaml::{compose_project_yaml, compose_yaml_is_allowed, unique_compose_destination};
+use super::yaml::{compose_project_yaml, compose_yaml_is_allowed};
 use crate::app::spawn_blocking_local;
 use chrono::Local;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use transom_core::{ComposeAction, ComposeProject};
 use transom_platform::paths;
 
@@ -61,33 +61,25 @@ impl ContainerWorkspace {
         cx: &mut Context<Self>,
     ) {
         let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-        let path = paths::compose_dir().join(format!("compose-{stamp}.yaml"));
+        let filename = format!("compose-{stamp}.yaml");
+        let compose_assets = self.compose_assets.clone();
         cx.spawn(async move |this, cx| {
             let create_message = rust_i18n::t!(
                 "container.compose.create_failed",
-                path = format!("{path:?}")
+                path = filename.as_str()
             )
             .to_string();
             let outcome = spawn_blocking_local(move || -> Result<PathBuf, String> {
-                std::fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new("."))).map_err(
-                    |error| {
+                compose_assets
+                    .create_compose_file(&filename, &content)
+                    .map_err(|error| {
                         rust_i18n::t!(
                             "container.compose.file_io_failed",
                             message = create_message.as_str(),
                             error = error
                         )
                         .to_string()
-                    },
-                )?;
-                std::fs::write(&path, content).map_err(|error| {
-                    rust_i18n::t!(
-                        "container.compose.file_io_failed",
-                        message = create_message.as_str(),
-                        error = error
-                    )
-                    .to_string()
-                })?;
-                Ok(path)
+                    })
             })
             .await;
             let _ = this.update(cx, |ws, cx| match outcome {
@@ -120,8 +112,9 @@ impl ContainerWorkspace {
             .map(paths::sanitize_audit_label)
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "compose.yaml".to_string());
-        let directory = paths::compose_dir();
-        let destination = directory.join(name);
+        let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let filename = format!("{stamp}-{name}");
+        let compose_assets = self.compose_assets.clone();
         cx.spawn(async move |this, cx| {
             let import_message = rust_i18n::t!(
                 "container.compose.import_failed",
@@ -129,24 +122,16 @@ impl ContainerWorkspace {
             )
             .to_string();
             let outcome = spawn_blocking_local(move || -> Result<PathBuf, String> {
-                std::fs::create_dir_all(&directory).map_err(|error| {
-                    rust_i18n::t!(
-                        "container.compose.file_io_failed",
-                        message = import_message.as_str(),
-                        error = error
-                    )
-                    .to_string()
-                })?;
-                let destination = unique_compose_destination(&destination);
-                std::fs::copy(&source, &destination).map_err(|error| {
-                    rust_i18n::t!(
-                        "container.compose.file_io_failed",
-                        message = import_message.as_str(),
-                        error = error
-                    )
-                    .to_string()
-                })?;
-                Ok(destination)
+                compose_assets
+                    .import_compose_file(&source, &filename)
+                    .map_err(|error| {
+                        rust_i18n::t!(
+                            "container.compose.file_io_failed",
+                            message = import_message.as_str(),
+                            error = error
+                        )
+                        .to_string()
+                    })
             })
             .await;
             let _ = this.update(cx, |ws, cx| match outcome {
@@ -210,7 +195,7 @@ impl ContainerWorkspace {
             cx.notify();
             return;
         };
-        if !compose_yaml_is_allowed(&path, project.as_ref()) {
+        if !compose_yaml_is_allowed(&path, project.as_ref(), self.compose_assets.as_ref()) {
             self.state.notice =
                 Some(rust_i18n::t!("container.compose.yaml_outside_root").to_string());
             cx.notify();

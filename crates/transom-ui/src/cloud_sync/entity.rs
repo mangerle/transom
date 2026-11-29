@@ -6,7 +6,9 @@
 //! - 收拢进独立 `Entity<CloudSyncView>` 后，状态变更与侧栏局部重绘由实体自治，
 //!   仅通过 [`CloudSyncEvent`] 向外壳上报打开设置或执行同步动作等跨领域意图。
 
-use super::history::{SyncHistoryEntry, SyncHistoryStatus, SyncHistoryWriter};
+use super::history::{SyncHistoryEntry, SyncHistoryStatus};
+use std::sync::Arc;
+use transom_store::SyncHistoryRepository;
 use super::state::{CloudSyncViewState, SyncHistoryFilter};
 use crate::palette::Palette;
 use gpui_kit::*;
@@ -48,7 +50,7 @@ pub(crate) struct SyncHistoryRecord<'a> {
 /// 云同步独立实体。
 pub(crate) struct CloudSyncView {
     pub(crate) state: CloudSyncViewState,
-    pub(crate) history_writer: Option<SyncHistoryWriter>,
+    pub(crate) sync_history: Arc<dyn SyncHistoryRepository>,
     pub(crate) pull_task: Option<Task<()>>,
 }
 
@@ -62,11 +64,11 @@ impl Render for CloudSyncView {
 }
 
 impl CloudSyncView {
-    /// 创建云同步实体并挂载后台历史写盘线程。
-    pub(crate) fn new(history_writer: Option<SyncHistoryWriter>) -> Self {
+    /// 创建云同步实体并挂载后台历史仓储。
+    pub(crate) fn new(sync_history: Arc<dyn SyncHistoryRepository>) -> Self {
         Self {
             state: CloudSyncViewState::new(),
-            history_writer,
+            sync_history,
             pull_task: None,
         }
     }
@@ -130,9 +132,7 @@ impl CloudSyncView {
             bytes: record.bytes,
             message: record.message,
         };
-        if let Some(writer) = &self.history_writer {
-            writer.append(entry.clone());
-        }
+        self.sync_history.append(entry.clone());
         entry
     }
 

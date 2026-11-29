@@ -17,8 +17,8 @@ use super::types::{AuditViewer, MAX_AUDIT_LOG_BYTES, find_session_audit_logs, re
 use crate::app::spawn_blocking_local;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
-use std::path::PathBuf;
-use transom_platform::paths;
+use std::sync::Arc;
+use transom_store::AuditRepository;
 
 /// 审计查看器交给外壳处理的意图。
 ///
@@ -40,18 +40,18 @@ impl EventEmitter<AuditViewerEvent> for AuditViewerView {}
 pub(crate) struct AuditViewerView {
     /// 未打开时为 `None`；每次打开都重新创建搜索输入，避免残留上一次的关键字。
     state: Option<AuditViewer>,
-    /// 审计目录在构造时固定，避免渲染或异步任务里重复读全局路径。
-    audit_dir: PathBuf,
+    /// 审计目录资产仓储（由存储装配层注入）。
+    audit_assets: Arc<dyn AuditRepository>,
     /// 扫描世代号：关闭或重新扫描时递增，过期结果直接丢弃。
     seq: u64,
 }
 
 impl AuditViewerView {
     /// 组装常驻实体；打开状态由 [`Self::open`] 控制。
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(audit_assets: Arc<dyn AuditRepository>) -> Self {
         Self {
             state: None,
-            audit_dir: paths::audit_dir(),
+            audit_assets,
             seq: 0,
         }
     }
@@ -115,9 +115,12 @@ impl AuditViewerView {
         }
         viewer.selected_index = index;
         let path = viewer.entries[index].path.clone();
+        let audit_assets = self.audit_assets.clone();
         cx.spawn(async move |this, cx| {
-            let Some((content, is_truncated)) =
-                spawn_blocking_local(move || read_log_content(&path, MAX_AUDIT_LOG_BYTES)).await
+            let Some((content, is_truncated)) = spawn_blocking_local(move || {
+                read_log_content(audit_assets.as_ref(), &path, MAX_AUDIT_LOG_BYTES)
+            })
+            .await
             else {
                 log::error!("读取审计日志的线程创建失败");
                 return;
@@ -214,17 +217,25 @@ impl AuditViewerView {
             .entries
             .get(viewer.selected_index)
             .map(|entry| entry.path.clone());
+        let audit_assets = self.audit_assets.clone();
         cx.spawn(async move |this, cx| {
-            let Some(removed) = spawn_blocking_local(move || std::fs::remove_file(&log_path)).await
+            let delete_assets = audit_assets.clone();
+            let Some(removed) = spawn_blocking_local(move || {
+                delete_assets
+                    .delete_log(&log_path)
+                    .map_err(|err| std::io::Error::other(err.to_string()))
+            })
+            .await
             else {
                 log::error!("删除审计日志的线程创建失败");
                 return;
             };
             let read = if let Some(path) = next_path {
                 let read_path = path.clone();
-                let Some((content, is_truncated)) =
-                    spawn_blocking_local(move || read_log_content(&read_path, MAX_AUDIT_LOG_BYTES))
-                        .await
+                let Some((content, is_truncated)) = spawn_blocking_local(move || {
+                    read_log_content(audit_assets.as_ref(), &read_path, MAX_AUDIT_LOG_BYTES)
+                })
+                .await
                 else {
                     log::error!("删除审计日志后读取下一个文件的线程创建失败");
                     return;
@@ -270,20 +281,20 @@ impl AuditViewerView {
         let session_name = viewer.session_name.clone();
         let host = viewer.host.clone();
         let show_all = viewer.show_all;
-        let audit_dir = self.audit_dir.clone();
+        let audit_assets = self.audit_assets.clone();
         self.seq = self.seq.wrapping_add(1);
         let seq = self.seq;
         cx.spawn(async move |this, cx| {
             let Some((entries, content, is_truncated)) = spawn_blocking_local(move || {
                 let entries = find_session_audit_logs(
-                    &audit_dir,
+                    audit_assets.as_ref(),
                     session_name.as_deref(),
                     host.as_deref(),
                     show_all,
                 );
                 let (content, is_truncated) = entries.first().map_or_else(
                     || (String::new(), false),
-                    |first| read_log_content(&first.path, MAX_AUDIT_LOG_BYTES),
+                    |first| read_log_content(audit_assets.as_ref(), &first.path, MAX_AUDIT_LOG_BYTES),
                 );
                 (entries, content, is_truncated)
             })

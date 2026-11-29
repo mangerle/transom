@@ -59,6 +59,7 @@ impl AppShell {
         let audit_path = crate::audit::audit_path_for(
             &self.state.workspace.tabs[index],
             app_settings(cx).audit.enabled,
+            self.state.runtime.services.audit_assets.dir(),
         );
         // 开关在闭包外取值：`cx.new` 的闭包里再读 `self` 会与外层借用冲突。
         // 命令执行标签（X-TerminalArgExec）不是交互式 Shell：集成探针会直接写进

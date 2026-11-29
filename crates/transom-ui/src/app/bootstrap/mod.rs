@@ -401,13 +401,10 @@ impl AppShell {
         let update = self.state.features.update.clone();
         update.update(cx, |view, cx| view.start_startup_check(cx));
 
-        let history_path = crate::cloud_sync::sync_history_path();
+        let sync_history = self.state.runtime.services.sync_history.clone();
         self.state.runtime.tasks.background.sync_history_load =
             Some(cx.spawn(async move |this, cx| {
-                let Some(history) =
-                    spawn_blocking_local(move || crate::cloud_sync::load_history(&history_path))
-                        .await
-                else {
+                let Some(history) = spawn_blocking_local(move || sync_history.load()).await else {
                     return;
                 };
                 let _ = this.update(cx, |this, cx| {

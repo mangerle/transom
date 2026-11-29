@@ -15,6 +15,7 @@
 use super::toast::command_toast_label;
 use super::types::ContainerWorkspaceState;
 use std::collections::HashMap;
+use std::sync::Arc;
 use transom_core::{AppCommand, ContainerCommand, ContainerRequestId, TabId};
 
 /// 一个容器引擎工作区标签的实体。
@@ -25,6 +26,8 @@ pub(crate) struct ContainerWorkspace {
     pub(crate) tab_id: TabId,
     /// 控制器命令投递端：实体自己就能取数据，不需要外壳转手。
     pub(crate) command_tx: flume::Sender<AppCommand>,
+    /// 受管 Compose YAML 资产仓储（由存储装配层注入）。
+    pub(crate) compose_assets: Arc<dyn transom_store::ComposeRepository>,
     /// 在途请求登记：请求 id → 动作描述（只读请求为 `None`）。
     ///
     /// 请求归属标签页，标签身份已经由实体自身的 `tab_id` 表达，因此这里只留
@@ -39,11 +42,13 @@ impl ContainerWorkspace {
         state: ContainerWorkspaceState,
         tab_id: TabId,
         command_tx: flume::Sender<AppCommand>,
+        compose_assets: Arc<dyn transom_store::ComposeRepository>,
     ) -> Self {
         Self {
             state,
             tab_id,
             command_tx,
+            compose_assets,
             requests: HashMap::new(),
         }
     }

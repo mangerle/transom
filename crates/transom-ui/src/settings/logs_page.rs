@@ -51,16 +51,21 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let current = app_settings(cx).logs.level;
-        let log_dir = paths::log_dir();
+        let runtime_paths = cx
+            .try_global::<crate::UiRuntimePaths>()
+            .map_or_else(transom_store::RuntimePaths::default, |p| p.0.clone());
+        let log_dir = runtime_paths.log_dir();
+        let log_file = runtime_paths.log_file_path();
         let dir_label = log_dir.display().to_string();
         let open_dir = cx.listener(move |this, _, _, cx| {
             crate::audit::reveal_in_file_manager(log_dir.clone());
             this.report_status(rust_i18n::t!("settings.log_revealed").to_string(), cx);
             cx.notify();
         });
-        let cleanup = cx.listener(|_this, _, _, cx| {
+        let cleanup = cx.listener(move |_this, _, _, cx| {
+            let log_path = log_file.clone();
             cx.spawn(async move |this, cx| {
-                let Some(removed) = spawn_blocking_local(prune_rotated_logs).await else {
+                let Some(removed) = spawn_blocking_local(move || prune_rotated_logs(&log_path)).await else {
                     log::error!("清理历史日志的线程创建失败");
                     return;
                 };
@@ -131,11 +136,10 @@ impl SettingsView {
 /// 单个文件删不掉（被别的程序占用、权限被改）只记一条警告并继续：清理是
 /// 尽力而为的维护动作，不该因为一个文件失败就把按钮整体报错，让用户以为
 /// 完全没生效。
-fn prune_rotated_logs() -> usize {
-    let log_path = paths::log_file_path();
+fn prune_rotated_logs(log_path: &std::path::Path) -> usize {
     let mut removed = 0usize;
     for index in 1..=CLEANUP_SCAN_LIMIT {
-        let candidate = paths::rotated_backup_path(&log_path, index);
+        let candidate = paths::rotated_backup_path(log_path, index);
         if !candidate.exists() {
             continue;
         }

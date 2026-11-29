@@ -154,15 +154,34 @@ impl SettingsView {
                 return;
             }
         };
-        let path = transom_platform::paths::themes_dir()
-            .join(format!("{}.json", theme_file_stem(&unique)));
+        let stem = theme_file_stem(&unique);
+        let theme_assets = crate::theme::user_theme_assets(cx);
         let write_content = content.clone();
-        let write_path = path.clone();
         let task = cx.spawn(async move |this, cx| {
-            let result =
-                spawn_blocking_local(move || write_theme_file(&write_path, &write_content)).await;
+            let result = spawn_blocking_local(move || {
+                theme_assets
+                    .save_theme_file(&stem, &write_content)
+                    .map_err(|error| error.to_string())
+            })
+            .await;
             let _ = this.update(cx, |this, cx| {
-                this.finish_theme_editor_save(result, unique, path, content, cx);
+                match result {
+                    Some(Ok(path)) => {
+                        this.finish_theme_editor_save(Some(Ok(())), unique, path, content, cx);
+                    }
+                    Some(Err(err)) => {
+                        this.finish_theme_editor_save(
+                            Some(Err(err)),
+                            unique,
+                            PathBuf::new(),
+                            content,
+                            cx,
+                        );
+                    }
+                    None => {
+                        this.finish_theme_editor_save(None, unique, PathBuf::new(), content, cx);
+                    }
+                }
             });
         });
         self.theme_editor.tasks = vec![task];
@@ -288,8 +307,11 @@ impl SettingsView {
         };
         let task = cx.spawn(async move |this, cx| {
             let write_path = path.clone();
-            let result =
-                spawn_blocking_local(move || write_theme_file(&write_path, &content)).await;
+            let result = spawn_blocking_local(move || {
+                transom_store::write_atomic(&write_path, content.as_bytes())
+                    .map_err(|error| error.to_string())
+            })
+            .await;
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Some(Ok(())) => this.theme_editor.set_status(
@@ -416,53 +438,6 @@ fn read_theme_file(path: &Path) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|error| {
         rust_i18n::t!(
             "settings.theme_editor_not_utf8",
-            path = path.display(),
-            error = error
-        )
-        .to_string()
-    })
-}
-
-fn write_theme_file(path: &Path, content: &str) -> Result<(), String> {
-    let parent = path.parent().ok_or_else(|| {
-        rust_i18n::t!(
-            "settings.theme_editor_output_without_parent",
-            path = path.display()
-        )
-        .to_string()
-    })?;
-    std::fs::create_dir_all(parent).map_err(|error| {
-        rust_i18n::t!(
-            "settings.theme_editor_create_dir_failed",
-            path = parent.display(),
-            error = error
-        )
-        .to_string()
-    })?;
-    let temp = parent.join(format!(
-        ".{}.{}.tmp",
-        path.file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or("theme"),
-        std::process::id()
-    ));
-    std::fs::write(&temp, content).map_err(|error| {
-        rust_i18n::t!(
-            "settings.theme_editor_temp_write_failed",
-            path = temp.display(),
-            error = error
-        )
-        .to_string()
-    })?;
-    std::fs::rename(&temp, path).map_err(|error| {
-        if let Err(cleanup_error) = std::fs::remove_file(&temp) {
-            log::warn!(
-                "清理主题临时文件失败，路径: {}，原因: {cleanup_error}",
-                temp.display()
-            );
-        }
-        rust_i18n::t!(
-            "settings.theme_editor_replace_failed",
             path = path.display(),
             error = error
         )

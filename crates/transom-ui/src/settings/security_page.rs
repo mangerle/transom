@@ -51,7 +51,10 @@ impl SettingsView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let dir = transom_platform::paths::audit_dir();
+        let dir = cx
+            .try_global::<crate::UiRuntimePaths>()
+            .map_or_else(transom_store::RuntimePaths::default, |p| p.0.clone())
+            .audit_dir();
         let reveal_dir = dir.clone();
         let reveal = cx.listener(move |this, _, _, cx| {
             crate::audit::reveal_in_file_manager(reveal_dir.clone());

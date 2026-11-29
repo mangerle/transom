@@ -71,8 +71,12 @@ pub(crate) fn finish_cloud_sync_pull(
 
 /// 把合并前的本机目录导出为明文安全副本；失败不阻断合并，只记日志。
 fn write_sync_safety_copy(state: &AppState) -> Option<PathBuf> {
-    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let path = transom_platform::paths::config_dir().join(format!("sync-safety-{timestamp}.json"));
+    let timestamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let path = state
+        .runtime
+        .services
+        .runtime_paths
+        .sync_safety_copy_path(&timestamp);
     let options = BackupExportOptions::default();
     match state
         .runtime

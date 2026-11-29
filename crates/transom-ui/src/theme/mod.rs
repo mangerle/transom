@@ -332,6 +332,22 @@ pub(crate) fn register_builtin(cx: &mut App) {
 }
 
 /// 主题名到伴生终端调色板的绑定表：启动与热重载时从内置与用户目录主题
+/// 用户主题资产仓储全局配置：由启动装配注入，供热重载与主题编辑器共享。
+pub(crate) struct UiThemeAssets(pub(crate) std::sync::Arc<dyn transom_store::ThemeRepository>);
+
+impl gpui_kit::Global for UiThemeAssets {}
+
+/// 获取已注册的用户主题资产仓储（若尚未初始化则退回平台默认目录）。
+pub(crate) fn user_theme_assets(cx: &App) -> std::sync::Arc<dyn transom_store::ThemeRepository> {
+    cx.try_global::<UiThemeAssets>()
+        .map(|entry| entry.0.clone())
+        .unwrap_or_else(|| {
+            std::sync::Arc::new(transom_store::ThemeAssetStore::new(
+                transom_store::RuntimePaths::default().themes_dir(),
+            ))
+        })
+}
+
 /// 重建。热重载后新增的伴生主题要重启才会进入绑定表（目录变动只触发
 /// 注册表 reload，无回调），属已知局限。
 pub(crate) fn rebuild_terminal_bindings(cx: &mut App) {
@@ -341,17 +357,9 @@ pub(crate) fn rebuild_terminal_bindings(cx: &mut App) {
             bindings.insert(name, palette);
         }
     }
-    let dir = transom_platform::paths::themes_dir();
-    if let Ok(entries) = std::fs::read_dir(&dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("json")
-                && let Ok(content) = std::fs::read_to_string(&path)
-            {
-                for (name, palette) in extract_terminal_palettes(&content) {
-                    bindings.insert(name, palette);
-                }
-            }
+    for content in user_theme_assets(cx).list_theme_contents() {
+        for (name, palette) in extract_terminal_palettes(&content) {
+            bindings.insert(name, palette);
         }
     }
     cx.set_global(TerminalPaletteBindings(bindings));
@@ -390,52 +398,17 @@ pub(crate) fn terminal_palette_for_ui_theme(
     bindings.0.get(ui_theme_name).cloned()
 }
 
-/// 把内置主题落盘为用户主题目录内的受管文件。
-///
-/// 为什么文件化：主题注册表的热重载以"目录全量重建"为语义——`reload` 会
-/// 清空注册表、只装回 gpui-kit 内置 Default 与目录文件。纯内存注册的内置
-/// 主题在目录任意变动后都会被清掉（P3 首版即栽在这里：界面只剩 Default）。
-/// 落盘后内置主题与用户主题在同一套 reload 语义下共存，且用户可以直接复制
-/// 内置文件改造成自己的主题。
-///
-/// 受管判定：文件顶层 `author == "transom"`。存在且匹配则随版本覆盖更新；
-/// 不匹配（用户改过或换成自己的内容）视为用户主题，永不覆盖。
-fn ensure_builtin_theme_files(dir: &std::path::Path) {
-    for (file_name, content) in builtin::MANAGED_FILES {
-        let path = dir.join(file_name);
-        if let Ok(existing) = std::fs::read_to_string(&path)
-            && let Ok(doc) = serde_json::from_str::<serde_json::Value>(&existing)
-            && doc.get("author").and_then(|author| author.as_str()) != Some("transom")
-        {
-            // author 已被用户改动：这是用户自己的主题了，跳过覆盖。
-            continue;
-        }
-        if let Err(error) = std::fs::write(&path, content) {
-            log::warn!(
-                "写入内置主题文件失败，热重载后该主题将不可见，文件: {}，原因: {error}",
-                path.display()
-            );
-        }
-    }
-}
-
-/// 初始化并监听用户主题目录（`config_dir/transom/themes/*.json`，gpui-kit
-/// ThemeConfig 格式），文件新增或修改时热重载进注册表，设置页即可选用，
-/// 无需重启。
-///
-/// 三步各有职责：落盘受管内置文件（reload 语义需要）、内存注册内置主题
-/// （reload 异步执行前首帧就要能解析到目标主题）、目录监听。目录创建失败
-/// 只损失自定义主题能力，按降级记录、不阻断启动。
-pub(crate) fn watch_user_dir(cx: &mut App) {
-    let dir = transom_platform::paths::themes_dir();
-    if let Err(error) = std::fs::create_dir_all(&dir) {
-        log::warn!(
-            "创建用户主题目录失败，自定义主题不可用，目录: {}，原因: {error}",
-            dir.display()
-        );
+pub(crate) fn watch_user_dir(
+    cx: &mut App,
+    theme_assets: std::sync::Arc<dyn transom_store::ThemeRepository>,
+) {
+    cx.set_global(UiThemeAssets(theme_assets.clone()));
+    if let Err(error) = theme_assets.ensure_dir() {
+        log::warn!("创建用户主题目录失败，自定义主题不可用，原因: {error}");
         return;
     }
-    ensure_builtin_theme_files(&dir);
+    theme_assets.sync_managed_themes(builtin::MANAGED_FILES);
+    let dir = theme_assets.dir().to_path_buf();
     register_builtin(cx);
     rebuild_terminal_bindings(cx);
     if let Err(error) = ThemeRegistry::watch_dir(dir, cx, |cx| {

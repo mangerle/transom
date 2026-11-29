@@ -15,7 +15,11 @@ mod common;
 mod entity;
 mod events;
 mod form;
-mod history;
+pub(crate) mod history {
+    pub(crate) use transom_store::{
+        MAX_SYNC_HISTORY_ENTRIES as MAX_HISTORY_ENTRIES, SyncHistoryEntry, SyncHistoryStatus,
+    };
+}
 mod pull;
 mod scheduler;
 mod sidebar;
@@ -27,6 +31,5 @@ pub(crate) use bridge::{CloudSyncRequest, on_cloud_sync_event, toggle_cloud_sync
 pub(crate) use entity::{CloudSyncEvent, CloudSyncView};
 pub(crate) use events::handle_sync_app_event;
 pub(crate) use form::{DEFAULT_SYNC_DIRECTORY, SyncFormInputs};
-pub(crate) use history::{SyncHistoryWriter, load_history, sync_history_path};
 pub(crate) use pull::finish_cloud_sync_pull;
 pub(crate) use scheduler::GitSyncScheduler;

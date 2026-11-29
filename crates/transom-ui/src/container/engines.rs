@@ -19,7 +19,9 @@ pub(crate) fn open_engine_workspace(
     let title = profile.display_name();
     let state = ContainerWorkspaceState::new(profile.clone(), window, cx);
     let command_tx = app_state.runtime.services.command_tx.clone();
-    let workspace = cx.new(|_| ContainerWorkspace::new(state, tab_id, command_tx));
+    let compose_assets = app_state.runtime.services.compose_assets.clone();
+    let workspace =
+        cx.new(|_| ContainerWorkspace::new(state, tab_id, command_tx, compose_assets));
     // 订阅一次并在标签存续期间持有：头部把需要外壳配合的动作发成事件，
     // 处理时按这里捕获的标签 id 定位，避免回读正在派发事件的实体。
     let subscription = cx.subscribe(

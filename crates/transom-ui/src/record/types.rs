@@ -1,7 +1,8 @@
 //! 会话录制与回放管理的数据模型与文件扫描工具。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use transom_core::TabId;
+use transom_store::RecordingRepository;
 use transom_terminal::parse_cast_file;
 
 /// 录制元数据条目。
@@ -24,20 +25,11 @@ pub(crate) struct ReplayModalState {
     pub selected_index: usize,
 }
 
-/// 扫描指定目录下全部 `.cast` 脚本。
-pub(crate) fn scan_recordings(dir: &Path) -> Vec<RecordingEntry> {
+/// 扫描录制仓储下全部 `.cast` 脚本并解析头部摘要。
+pub(crate) fn scan_recordings(recording_assets: &dyn RecordingRepository) -> Vec<RecordingEntry> {
     let mut entries = Vec::new();
-    let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return entries;
-    };
-
-    for entry in read_dir.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("cast") {
-            continue;
-        }
-
-        let Ok((header, events)) = parse_cast_file(&path) else {
+    for item in recording_assets.list_recordings() {
+        let Ok((header, events)) = parse_cast_file(&item.path) else {
             continue;
         };
 
@@ -47,31 +39,15 @@ pub(crate) fn scan_recordings(dir: &Path) -> Vec<RecordingEntry> {
             .filter(|e| e.event_type == transom_terminal::CastEventType::Input)
             .count();
 
-        let modified_display = entry
-            .metadata()
-            .ok()
-            .and_then(|m| m.modified().ok())
-            .map(|time| {
-                let datetime: chrono::DateTime<chrono::Local> = time.into();
-                datetime.format("%Y-%m-%d %H:%M").to_string()
-            })
-            .unwrap_or_default();
-
-        let file_name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default()
-            .to_string();
-
         entries.push(RecordingEntry {
-            file_name,
-            path,
+            file_name: item.file_name,
+            path: item.path,
             title: header.title.unwrap_or_default(),
             width: header.width,
             height: header.height,
             duration_secs: duration,
             step_count,
-            modified_display,
+            modified_display: item.modified_display,
         });
     }
 

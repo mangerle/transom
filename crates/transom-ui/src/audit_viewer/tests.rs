@@ -24,7 +24,8 @@ fn read_log_content_truncates_at_limit() {
     let dir = tempfile::tempdir().expect("临时目录");
     let path = dir.path().join("audit.log");
     std::fs::write(&path, "abcdef").expect("写入样本");
-    let (content, truncated) = read_log_content(&path, 3);
+    let store = transom_store::AuditAssetStore::new(dir.path().to_path_buf());
+    let (content, truncated) = read_log_content(&store, &path, 3);
     assert_eq!(content, "abc");
     assert!(truncated);
 }
@@ -32,8 +33,10 @@ fn read_log_content_truncates_at_limit() {
 /// 文件不存在时返回可展示的错误文本，而不是空内容或崩溃。
 #[test]
 fn read_log_content_reports_missing_file() {
+    let dir = tempfile::tempdir().expect("临时目录");
+    let store = transom_store::AuditAssetStore::new(dir.path().to_path_buf());
     let path = std::path::Path::new("/definitely/not/a/transom-audit.log");
-    let (content, truncated) = read_log_content(path, 16);
+    let (content, truncated) = read_log_content(&store, path, 16);
     assert!(!truncated);
     assert!(!content.is_empty());
 }
@@ -50,10 +53,11 @@ fn finds_session_logs_by_prefix_and_extension() {
     ] {
         std::fs::write(dir.path().join(name), "x").expect("写入样本");
     }
-    let filtered = find_session_audit_logs(dir.path(), Some("alpha"), Some("host"), false);
+    let store = transom_store::AuditAssetStore::new(dir.path().to_path_buf());
+    let filtered = find_session_audit_logs(&store, Some("alpha"), Some("host"), false);
     assert_eq!(filtered.len(), 2);
     // 文件名倒序：最新的 alpha-host-2 排在前面。
     assert_eq!(filtered[0].file_name, "alpha-host-2.log");
-    let all = find_session_audit_logs(dir.path(), None, None, true);
+    let all = find_session_audit_logs(&store, None, None, true);
     assert_eq!(all.len(), 3);
 }

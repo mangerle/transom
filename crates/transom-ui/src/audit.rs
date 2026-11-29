@@ -16,7 +16,11 @@ use transom_core::{Connection, Session, TabId};
 use transom_platform::paths;
 
 /// 本会话的审计文件路径；未开启审计时返回 `None`。
-pub(crate) fn audit_path_for(tab: &WorkspaceTab, enabled: bool) -> Option<PathBuf> {
+pub(crate) fn audit_path_for(
+    tab: &WorkspaceTab,
+    enabled: bool,
+    audit_dir: &Path,
+) -> Option<PathBuf> {
     if !enabled {
         return None;
     }
@@ -24,7 +28,7 @@ pub(crate) fn audit_path_for(tab: &WorkspaceTab, enabled: bool) -> Option<PathBu
     Some(build_audit_path(
         session,
         tab.id,
-        &paths::audit_dir(),
+        audit_dir,
         Local::now().format("%Y%m%d-%H%M%S").to_string(),
     ))
 }

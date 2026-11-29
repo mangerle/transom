@@ -2,10 +2,8 @@
 
 use super::super::*;
 use crate::app::spawn_blocking_local;
-use chrono::Local;
 use std::path::{Path, PathBuf};
 use transom_core::ComposeProject;
-use transom_platform::paths;
 
 impl ContainerWorkspace {
     /// 保存当前在编辑器中修改的 Compose YAML 内容。
@@ -176,19 +174,6 @@ impl ContainerWorkspace {
     }
 }
 
-pub(super) fn unique_compose_destination(path: &Path) -> PathBuf {
-    if !path.exists() {
-        return path.to_path_buf();
-    }
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("compose");
-    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("yaml");
-    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-    path.with_file_name(format!("{stem}-{stamp}.{extension}"))
-}
-
 pub(super) fn compose_project_yaml(project: &ComposeProject) -> Option<PathBuf> {
     for path in &project.config_files {
         let path = PathBuf::from(path);
@@ -208,15 +193,15 @@ pub(super) fn compose_project_yaml(project: &ComposeProject) -> Option<PathBuf> 
     .find(|path| path.is_file())
 }
 
-pub(super) fn compose_yaml_is_allowed(path: &Path, project: Option<&ComposeProject>) -> bool {
+pub(super) fn compose_yaml_is_allowed(
+    path: &Path,
+    project: Option<&ComposeProject>,
+    compose_assets: &dyn transom_store::ComposeRepository,
+) -> bool {
     let Some(canonical) = path.canonicalize().ok() else {
         return false;
     };
-    let managed = paths::compose_dir()
-        .canonicalize()
-        .ok()
-        .is_some_and(|root| canonical.starts_with(root));
-    if managed {
+    if compose_assets.is_managed_path(&canonical) {
         return true;
     }
     project
