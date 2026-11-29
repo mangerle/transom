@@ -6,10 +6,10 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 use transom_ai::{
     AiError, Bm25Document, Bm25Index, KnowledgeSearcher, MemoryProposal, MemoryWriter, SkillLoader,
-    ToolError, append_host_fact, delete_custom_skill, load_skills_with_disabled,
-    read_skill_resource, save_custom_skill,
+    ToolError, append_host_fact, read_skill_resource,
 };
 use transom_store::AiStore;
+use transom_store::ai_store::KnowledgeFingerprint;
 
 use crate::controller::ai_ops::AiConfigService;
 
@@ -32,7 +32,7 @@ impl SkillLoader for StoreSkillLoader {
             .filter(|s| !s.is_empty())
             .map(str::to_owned);
         tokio::task::spawn_blocking(move || {
-            let skills = load_skills_with_disabled(Some(&store.custom_skills_dir()), &disabled);
+            let skills = store.load_skills_cached(&disabled);
             let skill = skills
                 .iter()
                 .find(|s| {
@@ -106,59 +106,14 @@ fn apply_memory_proposal(store: &AiStore, proposal: MemoryProposal) -> Result<St
 
 /// 基于目录元数据指纹的跨轮次 BM25 索引缓存（避免每次检索全量读取 `.md` 文件并重建倒排表）。
 struct CachedKnowledgeIndex {
-    root: std::path::PathBuf,
+    scope_id: String,
     fingerprint: KnowledgeFingerprint,
     index: Option<Arc<Bm25Index>>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct KnowledgeFingerprint {
-    file_count: usize,
-    total_bytes: u64,
-    latest_mtime_nanos: u128,
 }
 
 static KNOWLEDGE_INDEX_CACHE: std::sync::LazyLock<
     parking_lot::Mutex<Option<CachedKnowledgeIndex>>,
 > = std::sync::LazyLock::new(|| parking_lot::Mutex::new(None));
-
-fn compute_knowledge_fingerprint(dirs: &[std::path::PathBuf]) -> KnowledgeFingerprint {
-    let mut fp = KnowledgeFingerprint {
-        file_count: 0,
-        total_bytes: 0,
-        latest_mtime_nanos: 0,
-    };
-    let mut stack: Vec<std::path::PathBuf> = dirs.to_vec();
-    while let Some(dir) = stack.pop() {
-        if fp.file_count >= 128 || !dir.exists() {
-            continue;
-        }
-        let Ok(read_dir) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in read_dir.flatten() {
-            if fp.file_count >= 128 {
-                break;
-            }
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("md")
-                && let Ok(meta) = entry.metadata()
-                && meta.len() <= 128 * 1024
-            {
-                fp.file_count += 1;
-                fp.total_bytes = fp.total_bytes.saturating_add(meta.len());
-                if let Ok(mtime) = meta.modified()
-                    && let Ok(dur) = mtime.duration_since(std::time::UNIX_EPOCH)
-                {
-                    fp.latest_mtime_nanos = fp.latest_mtime_nanos.max(dur.as_nanos());
-                }
-            }
-        }
-    }
-    fp
-}
 
 /// 基于纯 Rust BM25 检索本地长期记忆与自定义 Runbook。
 pub(in crate::controller) struct StoreKnowledgeBridge {
@@ -171,31 +126,35 @@ impl KnowledgeSearcher for StoreKnowledgeBridge {
         let store = self.store.clone();
         let q = query.to_owned();
         tokio::task::spawn_blocking(move || {
-            let root = store.root().to_path_buf();
-            let dirs = [root.join("memory"), store.custom_skills_dir()];
-            let fp = compute_knowledge_fingerprint(&dirs);
+            let scope_id = store.knowledge_scope_id();
+            let fp = store.knowledge_fingerprint();
             let cached_index = {
                 let guard = KNOWLEDGE_INDEX_CACHE.lock();
                 guard
                     .as_ref()
-                    .filter(|c| c.root == root && c.fingerprint == fp)
+                    .filter(|c| c.scope_id == scope_id && c.fingerprint == fp)
                     .map(|c| c.index.clone())
             };
 
             let index_opt = match cached_index {
                 Some(hit) => hit,
                 None => {
-                    let mut docs = Vec::new();
-                    for dir in &dirs {
-                        collect_markdown_docs(dir, dir, &mut docs);
-                    }
+                    let docs: Vec<Bm25Document> = store
+                        .collect_knowledge_docs()
+                        .into_iter()
+                        .map(|doc| Bm25Document {
+                            source: doc.source,
+                            title: doc.title,
+                            content: doc.content,
+                        })
+                        .collect();
                     let built = if docs.is_empty() {
                         None
                     } else {
                         Some(Arc::new(Bm25Index::build(docs)))
                     };
                     *KNOWLEDGE_INDEX_CACHE.lock() = Some(CachedKnowledgeIndex {
-                        root,
+                        scope_id,
                         fingerprint: fp,
                         index: built.clone(),
                     });
@@ -230,51 +189,6 @@ impl KnowledgeSearcher for StoreKnowledgeBridge {
             tool: "search_knowledge",
             reason: err.to_string(),
         })
-    }
-}
-
-fn collect_markdown_docs(
-    base: &std::path::Path,
-    root_dir: &std::path::Path,
-    out: &mut Vec<Bm25Document>,
-) {
-    let mut stack = vec![root_dir.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        if out.len() >= 128 || !dir.exists() {
-            continue;
-        }
-        let Ok(read_dir) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in read_dir.flatten() {
-            if out.len() >= 128 {
-                break;
-            }
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("md")
-                && let Ok(meta) = entry.metadata()
-                && meta.len() <= 128 * 1024
-                && let Ok(content) = std::fs::read_to_string(&path)
-            {
-                let rel = path
-                    .strip_prefix(base)
-                    .unwrap_or(&path)
-                    .display()
-                    .to_string();
-                let title = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("note")
-                    .to_owned();
-                out.push(Bm25Document {
-                    source: rel,
-                    title,
-                    content,
-                });
-            }
-        }
     }
 }
 
@@ -345,7 +259,7 @@ pub(super) async fn handle_memory_skills(
             }
         }
         "list_skills" => {
-            let all = load_skills_with_disabled(Some(&store.custom_skills_dir()), &disabled_skills);
+            let all = store.load_skills_cached(&disabled_skills);
             let rows: Vec<Value> = all
                 .into_iter()
                 .map(|s| {
@@ -368,8 +282,7 @@ pub(super) async fn handle_memory_skills(
             } else {
                 &title
             };
-            let path = save_custom_skill(
-                &store.custom_skills_dir(),
+            let path = store.save_custom_skill(
                 &skill_name,
                 title_val,
                 &description,
@@ -379,7 +292,7 @@ pub(super) async fn handle_memory_skills(
             Ok(format!("已保存技能到 {}", path.display()))
         }
         "delete_skill" => {
-            let removed = delete_custom_skill(&store.custom_skills_dir(), &skill_name)?;
+            let removed = store.delete_custom_skill(&skill_name)?;
             if removed {
                 Ok(format!("已删除自定义技能 {skill_name}"))
             } else {

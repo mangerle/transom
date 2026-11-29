@@ -37,7 +37,8 @@ mod io;
 mod runtime_context;
 pub use io::{ToolIoContext, with_io_guard};
 pub use runtime_context::{
-    AppToolVisibility, ToolCapabilities, ToolCardMeta, ToolProgressParams, ToolRuntimeContext,
+    AppToolVisibility, SnapshotBlobStore, ToolCapabilities, ToolCardMeta, ToolProgressParams,
+    ToolRuntimeContext,
 };
 
 use std::sync::Arc;

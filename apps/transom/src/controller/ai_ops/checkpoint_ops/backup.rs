@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::super::app_bridge::AppBridgeDeps;
 use super::super::bridge::SshRemoteFsBridge;
 use super::{
-    MAX_CHECKPOINT_BACKUP_BYTES, checkpoint_blob_dir, checkpoint_context, checkpoint_error,
+    MAX_CHECKPOINT_BACKUP_BYTES, checkpoint_context, checkpoint_error,
 };
 
 /// 在写入本机文件前保存覆盖前快照。
@@ -35,15 +35,16 @@ pub(in crate::controller::ai_ops) async fn record_local_backup(
     };
 
     let backup_path = if existed_before {
-        let blob_dir = checkpoint_blob_dir(deps);
-        tokio::fs::create_dir_all(&blob_dir)
-            .await
-            .map_err(|err| checkpoint_error(format!("创建本机备份目录失败: {err}")))?;
-        let blob = blob_dir.join(format!("{}.bak", Uuid::new_v4()));
-        tokio::fs::copy(src, &blob)
-            .await
-            .map_err(|err| checkpoint_error(format!("复制本机检查点备份失败（{path}）: {err}")))?;
-        Some(blob.display().to_string())
+        let store = deps.stores.ai_store.clone();
+        let src_path = src.to_path_buf();
+        let blob_id = Uuid::new_v4().to_string();
+        let saved = tokio::task::spawn_blocking(move || {
+            store.copy_checkpoint_blob_from(&blob_id, &src_path)
+        })
+        .await
+        .map_err(|err| checkpoint_error(format!("复制本机检查点备份任务失败: {err}")))?
+        .map_err(|err| checkpoint_error(format!("复制本机检查点备份失败（{path}）: {err}")))?;
+        Some(saved)
     } else {
         None
     };
@@ -81,15 +82,15 @@ pub(in crate::controller::ai_ops) async fn record_remote_backup(
         let content = fs
             .read_file_with_io(path, MAX_CHECKPOINT_BACKUP_BYTES, &io)
             .await?;
-        let blob_dir = checkpoint_blob_dir(deps);
-        tokio::fs::create_dir_all(&blob_dir)
-            .await
-            .map_err(|err| checkpoint_error(format!("创建远端备份目录失败: {err}")))?;
-        let blob = blob_dir.join(format!("{}.bak", Uuid::new_v4()));
-        tokio::fs::write(&blob, content.as_bytes())
-            .await
-            .map_err(|err| checkpoint_error(format!("保存远端检查点快照失败（{path}）: {err}")))?;
-        Some(blob.display().to_string())
+        let store = deps.stores.ai_store.clone();
+        let blob_id = Uuid::new_v4().to_string();
+        let saved = tokio::task::spawn_blocking(move || {
+            store.save_checkpoint_blob_bytes(&blob_id, content.as_bytes())
+        })
+        .await
+        .map_err(|err| checkpoint_error(format!("保存远端检查点快照任务失败: {err}")))?
+        .map_err(|err| checkpoint_error(format!("保存远端检查点快照失败（{path}）: {err}")))?;
+        Some(saved)
     } else {
         None
     };

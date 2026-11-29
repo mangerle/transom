@@ -9,11 +9,9 @@ mod backup;
 mod restore;
 mod rollback;
 
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use transom_ai::ToolError;
-use transom_store::AiStore;
 
 use super::app_bridge::AppBridgeDeps;
 
@@ -24,24 +22,10 @@ pub(super) use rollback::spawn_rollback_checkpoint;
 const MAX_CHECKPOINT_BACKUP_BYTES: usize = 2 * 1024 * 1024;
 pub(super) const REMOTE_RESTORE_TIMEOUT: Duration = Duration::from_secs(15);
 
-pub(super) fn store_ai_root(store: &AiStore) -> PathBuf {
-    store
-        .custom_skills_dir()
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| store.custom_skills_dir())
-}
-
 fn checkpoint_context(deps: &AppBridgeDeps) -> Option<(String, String)> {
     let conversation_id = deps.target.conversation_id.clone()?;
     let entry_id = deps.target.current_turn_entry_id.read().clone()?;
     Some((conversation_id, entry_id))
-}
-
-fn checkpoint_blob_dir(deps: &AppBridgeDeps) -> PathBuf {
-    store_ai_root(&deps.stores.ai_store)
-        .join("checkpoints")
-        .join("blobs")
 }
 
 fn checkpoint_error(reason: String) -> ToolError {

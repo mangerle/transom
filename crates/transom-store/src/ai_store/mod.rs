@@ -7,8 +7,11 @@
 
 mod audit;
 mod checkpoint;
+mod knowledge;
 mod memory_usage;
 mod session;
+
+pub use knowledge::{KnowledgeDoc, KnowledgeFingerprint};
 
 use std::fs::{self, File};
 use std::io::Read as _;
@@ -22,7 +25,6 @@ use transom_core::{AppError, SecretKey, SecretStore};
 use zeroize::Zeroizing;
 
 use crate::file_io::write_atomic;
-use crate::paths::config_dir;
 
 /// 会话 JSONL 追加锁的分片桶数量（按 `conversation_id` 哈希隔离不同对话的磁盘写入）。
 const SESSION_LOCK_STRIPES: usize = 16;
@@ -46,19 +48,8 @@ pub struct AiStore {
     pub(super) skills_cache: Arc<Mutex<Option<CachedSkills>>>,
 }
 
-impl Default for AiStore {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl AiStore {
-    /// 使用平台默认配置目录下的 `ai/` 子目录构造存储实例。
-    pub fn new() -> Self {
-        Self::with_root(config_dir().join("ai"))
-    }
-
-    /// 使用指定根目录构造存储实例（供单元测试隔离使用）。
+    /// 使用指定根目录构造存储实例（由 `StorageService` 装配或单元测试隔离使用）。
     pub fn with_root(root: PathBuf) -> Self {
         Self {
             root,
@@ -82,7 +73,8 @@ impl AiStore {
         &self.session_append_locks[(hash as usize) % SESSION_LOCK_STRIPES]
     }
 
-    pub fn root(&self) -> &Path {
+    #[allow(dead_code)]
+    pub(crate) fn root(&self) -> &Path {
         &self.root
     }
 

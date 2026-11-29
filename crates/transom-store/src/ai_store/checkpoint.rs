@@ -18,6 +18,71 @@ use crate::file_io::write_atomic;
 pub const MAX_CHECKPOINT_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 
 impl AiStore {
+    /// 返回检查点快照二进制/文本文件的受控存储目录（仅存储层内部使用）。
+    fn checkpoint_blobs_dir(&self) -> PathBuf {
+        self.root.join("checkpoints").join("blobs")
+    }
+
+    /// 将快照字节内容安全写入检查点快照目录，并返回保存路径。
+    pub fn save_checkpoint_blob_bytes(&self, blob_id: &str, bytes: &[u8]) -> Result<String, AiError> {
+        let blob_dir = self.checkpoint_blobs_dir();
+        let path = resolve_id_file_path(&blob_dir, blob_id, "bak")?;
+        write_atomic(&path, bytes).map_err(|err| map_storage_error(&path, err))?;
+        Ok(path.display().to_string())
+    }
+
+    /// 将本地文件复制到检查点快照目录，并返回保存路径。
+    pub fn copy_checkpoint_blob_from(&self, blob_id: &str, src: &Path) -> Result<String, AiError> {
+        let blob_dir = self.checkpoint_blobs_dir();
+        let path = resolve_id_file_path(&blob_dir, blob_id, "bak")?;
+        fs::create_dir_all(&blob_dir).map_err(|err| AiError::StorageFailed {
+            target: blob_dir.display().to_string(),
+            reason: err.to_string(),
+        })?;
+        fs::copy(src, &path).map_err(|err| AiError::StorageFailed {
+            target: path.display().to_string(),
+            reason: err.to_string(),
+        })?;
+        Ok(path.display().to_string())
+    }
+
+    /// 在沙箱校验通过后读取检查点快照文本内容。
+    pub fn read_checkpoint_blob(
+        &self,
+        backup_path: &str,
+        max_bytes: usize,
+    ) -> Result<String, AiError> {
+        let allowed_root = self.checkpoint_blobs_dir();
+        let canon_root = fs::canonicalize(&allowed_root).map_err(|_| AiError::StorageFailed {
+            target: allowed_root.display().to_string(),
+            reason: "快照目录不存在，无法还原".to_owned(),
+        })?;
+        let canon_file = fs::canonicalize(backup_path).map_err(|err| AiError::StorageFailed {
+            target: backup_path.to_owned(),
+            reason: format!("找不到备份快照文件（{backup_path}）: {err}"),
+        })?;
+        if !canon_file.starts_with(&canon_root) {
+            return Err(AiError::StorageFailed {
+                target: backup_path.to_owned(),
+                reason: "拒绝访问受控快照目录之外的路径".to_owned(),
+            });
+        }
+        let metadata = fs::metadata(&canon_file).map_err(|err| AiError::StorageFailed {
+            target: backup_path.to_owned(),
+            reason: err.to_string(),
+        })?;
+        if metadata.len() > max_bytes as u64 {
+            return Err(AiError::StorageFailed {
+                target: backup_path.to_owned(),
+                reason: format!("备份快照体积超过上限（{} 字节）", max_bytes),
+            });
+        }
+        fs::read_to_string(&canon_file).map_err(|err| AiError::StorageFailed {
+            target: backup_path.to_owned(),
+            reason: err.to_string(),
+        })
+    }
+
     /// 读取指定对话的检查点清单；文件不存在时返回空清单。
     pub fn load_checkpoint_manifest(
         &self,

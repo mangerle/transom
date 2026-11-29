@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use transom_ai_contracts::{
-    AiError, MAX_MEMORY_BYTES, MemorySnapshot, read_memory_file_limited, resolve_sandbox_path,
+    AiError, MAX_MEMORY_BYTES, MemorySnapshot, SkillDefinition, delete_custom_skill,
+    import_skill_from_path, read_memory_file_limited, resolve_sandbox_path, save_custom_skill,
 };
 
 use super::{AiStore, resolve_id_file_path};
@@ -54,9 +55,42 @@ impl AiStore {
         })
     }
 
-    /// 用户自定义技能目录。
-    pub fn custom_skills_dir(&self) -> PathBuf {
+    /// 用户自定义技能目录（仅存储层内部使用）。
+    pub(crate) fn custom_skills_dir(&self) -> PathBuf {
         self.root.join("skills")
+    }
+
+    /// 保存或更新自定义技能，并立即失效内存中的技能列表缓存。
+    pub fn save_custom_skill(
+        &self,
+        skill_id: &str,
+        title: &str,
+        description: &str,
+        tags: &[String],
+        body: &str,
+    ) -> Result<PathBuf, AiError> {
+        let dir = self.custom_skills_dir();
+        let saved = save_custom_skill(&dir, skill_id, title, description, tags, body)?;
+        *self.skills_cache.lock() = None;
+        Ok(saved)
+    }
+
+    /// 删除指定自定义技能，并立即失效内存中的技能列表缓存。
+    pub fn delete_custom_skill(&self, skill_id: &str) -> Result<bool, AiError> {
+        let dir = self.custom_skills_dir();
+        let removed = delete_custom_skill(&dir, skill_id)?;
+        if removed {
+            *self.skills_cache.lock() = None;
+        }
+        Ok(removed)
+    }
+
+    /// 从外部路径导入技能到自定义技能库，并立即失效缓存。
+    pub fn import_skill_from_path(&self, src: &Path) -> Result<SkillDefinition, AiError> {
+        let dir = self.custom_skills_dir();
+        let skill = import_skill_from_path(src, &dir)?;
+        *self.skills_cache.lock() = None;
+        Ok(skill)
     }
 
     /// 带目录 mtime 缓存地加载全部技能并应用禁用列表，避免每次提问重复扫描磁盘。

@@ -7,7 +7,7 @@ use transom_core::{AiAppEvent, AiToolCardDto, AppEvent};
 use transom_net::{SftpClient, SshRemote};
 
 use super::super::bridge::SshRemoteFsBridge;
-use super::{MAX_CHECKPOINT_BACKUP_BYTES, REMOTE_RESTORE_TIMEOUT, store_ai_root};
+use super::{MAX_CHECKPOINT_BACKUP_BYTES, REMOTE_RESTORE_TIMEOUT};
 use crate::controller::state::{ControllerCtx, ControllerState};
 
 pub(super) async fn restore_local(record: &FileBackupRecord) -> Result<(), String> {
@@ -112,16 +112,19 @@ pub(in crate::controller::ai_ops) fn spawn_revert_remote_file(
         .or_else(|| (sessions.len() == 1).then(|| &sessions[0]))
         .map(|(_, remote, sftp)| (remote.clone(), sftp.clone()));
 
-    let allowed_root = store_ai_root(&ctx.ai_store)
-        .join("checkpoints")
-        .join("blobs");
+    let ai_store = ctx.ai_store.clone();
     let event_tx = ctx.event_tx.clone();
     let conv_id = conversation_id.unwrap_or_default();
 
     state.ai.run_set.spawn(async move {
         let io = ToolIoContext::new(REMOTE_RESTORE_TIMEOUT, CancellationToken::new());
-        let (ok, output) = match validate_and_read_backup(&allowed_root, &backup_path).await {
-            Ok(content) => match target_session {
+        let backup_read_path = backup_path.clone();
+        let read_res = tokio::task::spawn_blocking(move || {
+            ai_store.read_checkpoint_blob(&backup_read_path, MAX_CHECKPOINT_BACKUP_BYTES)
+        })
+        .await;
+        let (ok, output) = match read_res {
+            Ok(Ok(content)) => match target_session {
                 Some((remote, sftp)) => {
                     let fs = SshRemoteFsBridge { remote, sftp };
                     match fs
@@ -140,7 +143,8 @@ pub(in crate::controller::ai_ops) fn spawn_revert_remote_file(
                     format!("未找到主机「{host_label}」的活跃 SSH 会话，无法执行远端文件还原"),
                 ),
             },
-            Err(reason) => (false, reason),
+            Ok(Err(err)) => (false, err.to_string()),
+            Err(err) => (false, format!("读取备份快照任务失败: {err}")),
         };
 
         let dto = AiToolCardDto {
@@ -166,22 +170,6 @@ pub(in crate::controller::ai_ops) fn spawn_revert_remote_file(
             log::warn!("发送远端文件还原结果失败: {err}");
         }
     });
-}
-
-async fn validate_and_read_backup(
-    allowed_root: &Path,
-    backup_path: &str,
-) -> Result<String, String> {
-    let canon_root = tokio::fs::canonicalize(allowed_root)
-        .await
-        .map_err(|_| "快照目录不存在，无法还原".to_owned())?;
-    let canon_file = tokio::fs::canonicalize(backup_path)
-        .await
-        .map_err(|err| format!("找不到备份快照文件（{backup_path}）: {err}"))?;
-    if !canon_file.starts_with(&canon_root) {
-        return Err("拒绝访问受控快照目录之外的路径".to_owned());
-    }
-    read_backup_file(&canon_file).await
 }
 
 #[cfg(test)]

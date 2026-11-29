@@ -98,6 +98,13 @@ pub struct ToolCapabilities {
     pub app_tool_visibility: AppToolVisibility,
 }
 
+/// 远端写操作前保存内容快照的抽象存储接口（避免向工具层暴露宿主机目录路径）。
+#[async_trait::async_trait]
+pub trait SnapshotBlobStore: Send + Sync {
+    /// 保存快照文本并返回可用于后续还原的快照标识或路径。
+    async fn save_snapshot(&self, content: &str) -> Result<String, String>;
+}
+
 /// 工具运行上下文：汇集绑定会话、超时配置、取消令牌与各后端能力句柄。
 #[derive(Clone)]
 pub struct ToolRuntimeContext {
@@ -110,8 +117,8 @@ pub struct ToolRuntimeContext {
     pub command_timeout: Duration,
     pub cancel: CancellationToken,
     pub events: mpsc::Sender<AgentEvent>,
-    /// 远端写操作前保存快照的本地目录。
-    pub snapshot_dir: Option<std::path::PathBuf>,
+    /// 远端写操作前保存快照的抽象存储。
+    pub snapshot_store: Option<Arc<dyn SnapshotBlobStore>>,
     pub caps: ToolCapabilities,
     /// 用于在策略门前解析跨主机目标的元数据解析器。
     pub target_resolver: Option<Arc<dyn ToolTargetResolver>>,
@@ -138,24 +145,19 @@ impl ToolRuntimeContext {
             command_timeout: Duration::from_secs(60),
             cancel,
             events,
-            snapshot_dir: None,
+            snapshot_store: None,
             caps: ToolCapabilities::default(),
             target_resolver: None,
         }
     }
 
-    /// 将修改前的远端文件内容异步写入快照目录并返回快照文件路径。
+    /// 将修改前的远端文件内容异步写入快照存储并返回快照标识。
     pub async fn save_revert_snapshot(&self, content: &str) -> Option<String> {
-        let dir = self.snapshot_dir.as_ref()?;
-        if let Err(err) = tokio::fs::create_dir_all(dir).await {
-            log::warn!("创建远端快照目录失败（{}）: {err}", dir.display());
-            return None;
-        }
-        let path = dir.join(format!("{}.bak", uuid::Uuid::new_v4()));
-        match tokio::fs::write(&path, content.as_bytes()).await {
-            Ok(()) => Some(path.display().to_string()),
+        let store = self.snapshot_store.as_ref()?;
+        match store.save_snapshot(content).await {
+            Ok(id) => Some(id),
             Err(err) => {
-                log::warn!("保存远端配置变更快照失败（{}）: {err}", path.display());
+                log::warn!("保存远端配置变更快照失败: {err}");
                 None
             }
         }

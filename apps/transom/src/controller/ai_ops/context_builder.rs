@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use transom_ai::{
     AgentEvent, BulkHostTarget, ConversationSummary, LockedSession, MAX_BULK_TARGETS,
     ResolvedToolTarget, SessionEntry, SessionEntryKind, SessionPromptContext, SessionScope,
-    ThinkingEffort, ToolRuntimeContext,
+    SnapshotBlobStore, ThinkingEffort, ToolRuntimeContext,
 };
 use transom_core::{AiAppEvent, AiPromptRequest, AppEvent};
 use uuid::Uuid;
@@ -24,6 +24,23 @@ use super::bridge::{
 use super::subagent;
 use crate::controller::state::{ControllerCtx, ControllerState};
 use transom_store::AiStore;
+
+struct StoreSnapshotBlobStore {
+    store: Arc<AiStore>,
+}
+
+#[async_trait::async_trait]
+impl SnapshotBlobStore for StoreSnapshotBlobStore {
+    async fn save_snapshot(&self, content: &str) -> Result<String, String> {
+        let store = self.store.clone();
+        let bytes = content.as_bytes().to_vec();
+        let blob_id = Uuid::new_v4().to_string();
+        tokio::task::spawn_blocking(move || store.save_checkpoint_blob_bytes(&blob_id, &bytes))
+            .await
+            .map_err(|err| format!("保存快照任务异常终止: {err}"))?
+            .map_err(|err| err.to_string())
+    }
+}
 
 /// 子 Agent 继承父级上下文的配置对象。
 pub(super) struct SubagentConfig<'a> {
@@ -225,11 +242,9 @@ pub(super) fn build_tool_context(
         command_timeout,
         cancel,
         events,
-        snapshot_dir: Some(
-            super::checkpoint_ops::store_ai_root(&ctx.ai_store)
-                .join("checkpoints")
-                .join("blobs"),
-        ),
+        snapshot_store: Some(Arc::new(StoreSnapshotBlobStore {
+            store: ctx.ai_store.clone(),
+        })),
         caps: transom_ai::ToolCapabilities {
             remote_exec,
             remote_fs,

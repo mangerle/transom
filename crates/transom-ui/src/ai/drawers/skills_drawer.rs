@@ -10,10 +10,7 @@ use std::sync::Arc;
 
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::*;
-use transom_ai_contracts::{
-    SkillDefinition, delete_custom_skill, import_skill_from_path, load_skills_with_disabled,
-    save_custom_skill,
-};
+use transom_ai_contracts::SkillDefinition;
 use transom_store::AiStore;
 
 use crate::app::spawn_blocking_local;
@@ -96,12 +93,11 @@ impl SkillsDrawerView {
     pub(in crate::app::ai) fn refresh_skills_list(&mut self, cx: &mut Context<Self>) {
         self.load_seq = self.load_seq.wrapping_add(1);
         let load_seq = self.load_seq;
-        let dir = self.ai_store.custom_skills_dir();
+        let ai_store = self.ai_store.clone();
         let disabled = self.disabled_skills.clone();
         self._load_task = Some(cx.spawn(async move |this, cx| {
             let loaded =
-                spawn_blocking_local(move || load_skills_with_disabled(Some(&dir), &disabled))
-                    .await;
+                spawn_blocking_local(move || ai_store.load_skills_cached(&disabled)).await;
             if this
                 .update(cx, |this, cx| {
                     if this.load_seq != load_seq {
@@ -197,10 +193,10 @@ impl SkillsDrawerView {
             .map(str::to_owned)
             .collect();
 
-        let dir = self.ai_store.custom_skills_dir();
+        let ai_store = self.ai_store.clone();
         self._mutation_task = Some(cx.spawn(async move |this, cx| {
             let result = spawn_blocking_local(move || {
-                save_custom_skill(&dir, &id, &title, &desc, &tags, &body)
+                ai_store.save_custom_skill(&id, &title, &desc, &tags, &body)
             })
             .await;
             if this
@@ -236,10 +232,10 @@ impl SkillsDrawerView {
         skill_id: &str,
         cx: &mut Context<Self>,
     ) {
-        let dir = self.ai_store.custom_skills_dir();
+        let ai_store = self.ai_store.clone();
         let skill_id = skill_id.to_owned();
         self._mutation_task = Some(cx.spawn(async move |this, cx| {
-            let result = spawn_blocking_local(move || delete_custom_skill(&dir, &skill_id)).await;
+            let result = spawn_blocking_local(move || ai_store.delete_custom_skill(&skill_id)).await;
             if this
                 .update(cx, |this, cx| {
                     match result {
@@ -280,7 +276,7 @@ impl SkillsDrawerView {
             multiple: false,
             prompt: None,
         });
-        let dir = self.ai_store.custom_skills_dir();
+        let ai_store = self.ai_store.clone();
         self._import_task = Some(cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
@@ -288,7 +284,7 @@ impl SkillsDrawerView {
             let Some(src) = paths.into_iter().next() else {
                 return;
             };
-            let result = spawn_blocking_local(move || import_skill_from_path(&src, &dir)).await;
+            let result = spawn_blocking_local(move || ai_store.import_skill_from_path(&src)).await;
             if this
                 .update_in(cx, |this, _window, cx| {
                     match result {
