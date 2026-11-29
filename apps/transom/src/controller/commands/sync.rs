@@ -85,6 +85,7 @@ pub(super) async fn handle_sync_command(
                     settings,
                     catalog,
                     trigger,
+                    cache_dir: ctx.runtime_paths.git_sync_cache_dir(),
                 },
             )
             .await;

@@ -21,7 +21,7 @@ use tokio::task::JoinSet;
 use transom_core::{AppEvent, ConnectionId, KnownHostsStore, SecretStore, TabId, TransferId};
 use transom_git::{GitConfig, Repo};
 use transom_net::SshRemote;
-use transom_store::AiStore;
+use transom_store::{AiStore, RuntimePaths};
 
 use super::ai_ops::{AiConfigService, AiControlState};
 use transom_sync::CloudSyncService;
@@ -147,6 +147,7 @@ pub(super) struct ControllerCtx {
     pub(super) api_http: transom_api::ApiHttpService,
     pub(super) ai_store: Arc<AiStore>,
     pub(super) ai_config: Arc<AiConfigService>,
+    pub(super) runtime_paths: RuntimePaths,
     pub(super) event_tx: flume::Sender<AppEvent>,
     pub(super) internal_tx: flume::Sender<Internal>,
     pub(super) cloud_sync: Arc<CloudSyncService>,

@@ -52,6 +52,7 @@ pub struct ControllerStores {
     pub git_projects: Arc<dyn transom_core::GitProjectStore>,
     pub api_projects: Arc<dyn transom_api::ApiProjectStore>,
     pub ai_store: Arc<transom_store::AiStore>,
+    pub runtime_paths: transom_store::RuntimePaths,
 }
 
 pub struct Controller {
@@ -88,6 +89,7 @@ impl Controller {
             git_projects,
             api_projects,
             ai_store,
+            runtime_paths,
         } = stores;
         // 三条通道的容量与背压策略（全工程禁止无界通道）：
         // - 命令 256：用户命令低频，UI 侧 try_send 快速失败并提示；
@@ -123,6 +125,7 @@ impl Controller {
             api_projects,
             api_http,
             ai_store,
+            runtime_paths,
             command_rx,
             internal_tx,
             internal_rx,
@@ -326,6 +329,7 @@ struct ControlPlaneWiring {
     api_projects: Arc<dyn transom_api::ApiProjectStore>,
     api_http: transom_api::ApiHttpService,
     ai_store: Arc<transom_store::AiStore>,
+    runtime_paths: transom_store::RuntimePaths,
     command_rx: flume::Receiver<AppCommand>,
     internal_tx: flume::Sender<Internal>,
     internal_rx: flume::Receiver<Internal>,
@@ -348,6 +352,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         api_projects,
         api_http,
         ai_store,
+        runtime_paths,
         command_rx,
         internal_tx,
         internal_rx,
@@ -368,6 +373,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         api_http,
         ai_store,
         ai_config,
+        runtime_paths,
         event_tx,
         internal_tx,
         cloud_sync,

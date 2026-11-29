@@ -116,7 +116,7 @@ pub(in crate::controller) fn spawn_mcp_server(ctx: &ControllerCtx, state: &mut C
         cancel: state.ai.mcp_cancel.clone(),
     });
     let server = Arc::new(McpServer::new(backend));
-    let socket_path = ctx.ai_store.root().join("mcp.sock");
+    let socket_path = ctx.runtime_paths.mcp_socket_path();
     let cancel = state.ai.mcp_cancel.clone();
     state.ai.mcp_task = Some(tokio::spawn(async move {
         if let Err(err) = serve_local_socket(server, &socket_path, cancel).await {

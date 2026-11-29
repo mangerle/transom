@@ -7,15 +7,8 @@ mod pty_broker;
 
 use controller::{Controller, ControllerStores};
 use std::sync::Arc;
-use transom_core::{
-    AppEvent, BackupService, DeepLinkRequest, HistoryStore, KnownHostsStore, LogLevel, SecretStore,
-    SerialPortProvider, SessionStore, SettingsStore,
-};
+use transom_core::{AppEvent, DeepLinkRequest, LogLevel, SerialPortProvider};
 use transom_net::SystemSerialPortProvider;
-use transom_store::{
-    CatalogBackupService, JsonHistoryStore, JsonKnownHostsStore, JsonSessionStore,
-    JsonSettingsStore, KeyringSecretStore, paths,
-};
 
 fn main() -> anyhow::Result<()> {
     // 日志必须最先装配：后面的单实例交接、存储建目录与控制器启动都要留痕。
@@ -67,32 +60,19 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let known_hosts: Arc<dyn KnownHostsStore> =
-        Arc::new(JsonKnownHostsStore::new(paths::known_hosts_path())?);
-    let session_store: Arc<dyn SessionStore> =
-        Arc::new(JsonSessionStore::new(paths::sessions_path()));
-    let settings_store: Arc<dyn SettingsStore> =
-        Arc::new(JsonSettingsStore::new(paths::settings_path()));
-    let secret_store: Arc<dyn SecretStore> = Arc::new(KeyringSecretStore::new("transom"));
+    let storage = transom_store::StorageService::open_default()?;
+    let storage_shutdown = storage.clone();
     let serial_ports: Arc<dyn SerialPortProvider> = Arc::new(SystemSerialPortProvider);
-    let backup: Arc<dyn BackupService> = Arc::new(CatalogBackupService::new(secret_store.clone()));
-    let history: Arc<dyn HistoryStore> = Arc::new(JsonHistoryStore::new(paths::history_path()));
-    let git_projects: Arc<dyn transom_core::GitProjectStore> = Arc::new(
-        transom_store::JsonGitProjectStore::new(paths::git_projects_path()),
-    );
-    let api_projects: Arc<dyn transom_api::ApiProjectStore> = Arc::new(
-        transom_store::JsonApiProjectStore::new(paths::api_projects_path()),
-    );
-    let ai_store = Arc::new(transom_store::AiStore::new());
     let controller = Controller::start(ControllerStores {
-        known_hosts: known_hosts.clone(),
-        secrets: secret_store.clone(),
-        session_store: session_store.clone(),
-        settings_store: settings_store.clone(),
-        backup: backup.clone(),
-        git_projects: git_projects.clone(),
-        api_projects: api_projects.clone(),
-        ai_store: ai_store.clone(),
+        known_hosts: storage.known_hosts.clone(),
+        secrets: storage.secret_store.clone(),
+        session_store: storage.session_store.clone(),
+        settings_store: storage.settings_store.clone(),
+        backup: storage.backup.clone(),
+        git_projects: storage.git_projects.clone(),
+        api_projects: storage.api_projects.clone(),
+        ai_store: storage.ai_store.clone(),
+        runtime_paths: storage.runtime_paths.clone(),
     })?;
     let api_http = controller.api_http();
     let api_ws = transom_api::ApiWebSocketService::new(controller.runtime().handle().clone());
@@ -103,16 +83,22 @@ fn main() -> anyhow::Result<()> {
     deliver_startup_requests(&controller, startup);
 
     let services = transom_ui::UiServices {
-        session_store,
-        settings_store,
-        secret_store,
-        known_hosts,
+        session_store: storage.session_store,
+        settings_store: storage.settings_store,
+        secret_store: storage.secret_store,
+        known_hosts: storage.known_hosts,
         serial_ports,
-        backup,
-        history,
-        git_projects,
-        api_projects,
-        ai_store,
+        backup: storage.backup,
+        history: storage.history,
+        git_projects: storage.git_projects,
+        api_projects: storage.api_projects,
+        ai_store: storage.ai_store,
+        sync_history: storage.sync_history,
+        theme_assets: storage.theme_assets,
+        compose_assets: storage.compose_assets,
+        recording_assets: storage.recording_assets,
+        audit_assets: storage.audit_assets,
+        runtime_paths: storage.runtime_paths,
         api_http,
         api_ws,
         command_tx: controller.command_sender(),
@@ -124,6 +110,7 @@ fn main() -> anyhow::Result<()> {
     // 优雅停机：控制平面断开全部远端、停止转发并限时收尾，随后关闭运行时。
     // 不能直接 drop：那会让收尾任务随运行时取消，远端收不到 DISCONNECT。
     controller.shutdown();
+    storage_shutdown.shutdown();
     let restart_requested = ui_result?;
     // 更新安装完成后用户点了"立即重启"：此时旧进程的资源已经收尾，
     // 再拉起当前可执行文件的新进程并退出本进程。

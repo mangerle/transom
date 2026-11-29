@@ -11,9 +11,9 @@ pub(crate) fn run_if_requested() -> anyhow::Result<bool> {
         use anyhow::Context as _;
         use std::io::Write as _;
         use std::os::unix::net::UnixStream;
-        use transom_store::AiStore;
+        use transom_store::RuntimePaths;
 
-        let socket_path = AiStore::new().root().join("mcp.sock");
+        let socket_path = RuntimePaths::default().mcp_socket_path();
         let mut sock_read = UnixStream::connect(&socket_path).with_context(|| {
             format!(
                 "无法连接运行中的 Transom MCP 服务（{}），请先启动 Transom 主程序",

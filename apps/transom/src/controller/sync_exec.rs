@@ -4,6 +4,7 @@
 //! 快照，下载与上传交叉进行也会让合并结果互相覆盖；这里快速拒绝并回报，
 //! 由用户稍后重试。事件携带触发来源、开始时间和耗时，UI 可直接生成历史。
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::task::JoinHandle;
@@ -40,6 +41,7 @@ pub(super) enum CloudSyncJob {
         settings: SyncSettings,
         catalog: SessionCatalog,
         trigger: SyncTrigger,
+        cache_dir: PathBuf,
     },
 }
 
@@ -149,12 +151,10 @@ pub(super) async fn dispatch_cloud_sync(
                 settings,
                 catalog,
                 trigger,
+                cache_dir,
             } => {
                 // Git 子进程与 Argon2 派生都是阻塞操作，整段放进阻塞线程池。
                 let service = service.clone();
-                let cache_dir = transom_platform::paths::config_dir()
-                    .join("sync")
-                    .join("git");
                 let result = tokio::task::spawn_blocking(move || {
                     service.run_git_sync(&settings, &catalog, &cache_dir)
                 })
