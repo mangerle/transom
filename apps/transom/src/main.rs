@@ -71,6 +71,8 @@ fn main() -> anyhow::Result<()> {
         backup: storage.backup.clone(),
         git_projects: storage.git_projects.clone(),
         api_projects: storage.api_projects.clone(),
+        shelf_store: storage.shelf_store.clone(),
+        sync_state: storage.sync_state.clone(),
         ai_store: storage.ai_store.clone(),
         runtime_paths: storage.runtime_paths.clone(),
     })?;

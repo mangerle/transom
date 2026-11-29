@@ -51,6 +51,8 @@ pub struct ControllerStores {
     pub backup: Arc<dyn transom_core::BackupService>,
     pub git_projects: Arc<dyn transom_core::GitProjectStore>,
     pub api_projects: Arc<dyn transom_api::ApiProjectStore>,
+    pub shelf_store: Arc<dyn transom_store::ShelfRepository>,
+    pub sync_state: Arc<dyn transom_store::SyncStateRepository>,
     pub ai_store: Arc<transom_store::AiStore>,
     pub runtime_paths: transom_store::RuntimePaths,
 }
@@ -88,6 +90,8 @@ impl Controller {
             backup,
             git_projects,
             api_projects,
+            shelf_store,
+            sync_state,
             ai_store,
             runtime_paths,
         } = stores;
@@ -107,8 +111,11 @@ impl Controller {
             .build()
             .map_err(|error| AppError::with_detail(ErrorCode::Io, error.to_string()))?;
 
-        // 云同步服务随控制器构建一次：HTTP 客户端连接池全生命周期复用。
-        let cloud_sync = Arc::new(CloudSyncService::new(secrets.clone())?);
+        // 云同步服务随控制器构建一次：HTTP 客户端连接池全生命周期复用，并挂载 SQLite 同步状态仓储。
+        let cloud_sync = Arc::new(CloudSyncService::with_sync_state(
+            secrets.clone(),
+            sync_state,
+        )?);
         let api_http = transom_api::ApiHttpService::new(runtime.handle().clone())
             .map_err(|error| AppError::with_detail(ErrorCode::Io, error.to_string()))?;
         let outer_api_http = api_http.clone();
@@ -123,6 +130,7 @@ impl Controller {
             backup,
             git_projects,
             api_projects,
+            shelf_store,
             api_http,
             ai_store,
             runtime_paths,
@@ -327,6 +335,7 @@ struct ControlPlaneWiring {
     backup: Arc<dyn transom_core::BackupService>,
     git_projects: Arc<dyn transom_core::GitProjectStore>,
     api_projects: Arc<dyn transom_api::ApiProjectStore>,
+    shelf_store: Arc<dyn transom_store::ShelfRepository>,
     api_http: transom_api::ApiHttpService,
     ai_store: Arc<transom_store::AiStore>,
     runtime_paths: transom_store::RuntimePaths,
@@ -350,6 +359,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         backup,
         git_projects,
         api_projects,
+        shelf_store,
         api_http,
         ai_store,
         runtime_paths,
@@ -370,6 +380,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         backup,
         git_projects,
         api_projects,
+        shelf_store,
         api_http,
         ai_store,
         ai_config,

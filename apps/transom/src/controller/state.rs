@@ -21,7 +21,7 @@ use tokio::task::JoinSet;
 use transom_core::{AppEvent, ConnectionId, KnownHostsStore, SecretStore, TabId, TransferId};
 use transom_git::{GitConfig, Repo};
 use transom_net::SshRemote;
-use transom_store::{AiStore, RuntimePaths};
+use transom_store::{AiStore, RuntimePaths, ShelfRepository};
 
 use super::ai_ops::{AiConfigService, AiControlState};
 use transom_sync::CloudSyncService;
@@ -144,6 +144,7 @@ pub(super) struct ControllerCtx {
     pub(super) backup: Arc<dyn transom_core::BackupService>,
     pub(super) git_projects: Arc<dyn transom_core::GitProjectStore>,
     pub(super) api_projects: Arc<dyn transom_api::ApiProjectStore>,
+    pub(super) shelf_store: Arc<dyn ShelfRepository>,
     pub(super) api_http: transom_api::ApiHttpService,
     pub(super) ai_store: Arc<AiStore>,
     pub(super) ai_config: Arc<AiConfigService>,

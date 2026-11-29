@@ -21,6 +21,7 @@ use transom_core::{
     ShelfEntry,
 };
 use transom_git::{GitService, Repo};
+use transom_store::ShelfRepository;
 
 /// 创建搁置项所需的业务输入。
 ///
@@ -129,10 +130,11 @@ fn spawn_load(
     request_id: GitRequestId,
 ) {
     let service = Arc::clone(&ctx.git);
+    let shelf_store = Arc::clone(&ctx.shelf_store);
     let event_tx = ctx.event_tx.clone();
     let flag = service.register(request_id);
     state.git_set.spawn(async move {
-        let event = match load_shelves(project_id.to_string()).await {
+        let event = match load_shelves(shelf_store, project_id.to_string()).await {
             Ok(shelves) => GitAppEvent::ShelvesLoaded {
                 project_id,
                 request_id,
@@ -159,8 +161,9 @@ fn spawn_shelve(
     request: ShelveRequest,
 ) {
     let event_tx = ctx.event_tx.clone();
+    let shelf_store = Arc::clone(&ctx.shelf_store);
     state.git_set.spawn(async move {
-        let event = match shelve(repo, request).await {
+        let event = match shelve(shelf_store, repo, request).await {
             Ok(entry) => GitAppEvent::Shelved {
                 project_id,
                 request_id,
@@ -182,10 +185,11 @@ fn spawn_apply(
     request: ApplyRequest,
 ) {
     let event_tx = ctx.event_tx.clone();
+    let shelf_store = Arc::clone(&ctx.shelf_store);
     let shelf_id = request.shelf_id.clone();
     let pop = request.pop;
     state.git_set.spawn(async move {
-        let event = match apply_shelf(repo, request).await {
+        let event = match apply_shelf(shelf_store, repo, request).await {
             Ok(cleanup_error) => GitAppEvent::ShelfApplied {
                 project_id,
                 request_id,
@@ -208,8 +212,9 @@ fn spawn_drop(
     shelf_id: String,
 ) {
     let event_tx = ctx.event_tx.clone();
+    let shelf_store = Arc::clone(&ctx.shelf_store);
     state.git_set.spawn(async move {
-        let event = match remove_shelf(project_id.to_string(), shelf_id.clone()).await {
+        let event = match remove_shelf(shelf_store, project_id.to_string(), shelf_id.clone()).await {
             Ok(()) => GitAppEvent::ShelfDropped {
                 project_id,
                 request_id,
@@ -222,8 +227,11 @@ fn spawn_drop(
 }
 
 /// 读取本地搁置项列表（阻塞 IO 走专用线程池）。
-async fn load_shelves(project_id: String) -> Result<Vec<ShelfEntry>, AppError> {
-    tokio::task::spawn_blocking(move || transom_store::load_project_shelves(&project_id))
+async fn load_shelves(
+    shelf_store: Arc<dyn ShelfRepository>,
+    project_id: String,
+) -> Result<Vec<ShelfEntry>, AppError> {
+    tokio::task::spawn_blocking(move || shelf_store.load_project_shelves(&project_id))
         .await
         .map_err(|error| blocking_error("读取搁置项", error))?
 }
@@ -233,7 +241,11 @@ async fn load_shelves(project_id: String) -> Result<Vec<ShelfEntry>, AppError> {
 /// 顺序是数据安全的硬约束：先保存补丁后执行 `discard`。若反过来，
 /// 一旦保存失败，工作区改动已被丢弃而补丁没落盘，用户没有任何恢复路径。
 /// 当前顺序的最坏情况是「补丁在、改动也还在」，可以再次搁置或手动丢弃。
-async fn shelve(repo: Repo, request: ShelveRequest) -> Result<ShelfEntry, AppError> {
+async fn shelve(
+    shelf_store: Arc<dyn ShelfRepository>,
+    repo: Repo,
+    request: ShelveRequest,
+) -> Result<ShelfEntry, AppError> {
     let patch = repo
         .export_patch(&request.files)
         .await
@@ -259,9 +271,9 @@ async fn shelve(repo: Repo, request: ShelveRequest) -> Result<ShelfEntry, AppErr
     let project_id = request.project_id;
     let stored = entry.clone();
     tokio::task::spawn_blocking(move || {
-        let mut shelves = transom_store::load_project_shelves(&project_id)?;
+        let mut shelves = shelf_store.load_project_shelves(&project_id)?;
         shelves.insert(0, stored);
-        transom_store::save_project_shelves(&project_id, &shelves)?;
+        shelf_store.save_project_shelves(&project_id, &shelves)?;
         Ok::<(), AppError>(())
     })
     .await
@@ -283,14 +295,18 @@ async fn shelve(repo: Repo, request: ShelveRequest) -> Result<ShelfEntry, AppErr
 ///
 /// 返回值区分两段结果：外层 `Err` 表示补丁应用失败；`Ok(Some(error))` 表示
 /// 补丁已成功应用、但条目删除失败（条目仍在存储中，界面不能按整次失败处理）。
-async fn apply_shelf(repo: Repo, request: ApplyRequest) -> Result<Option<AppError>, AppError> {
+async fn apply_shelf(
+    shelf_store: Arc<dyn ShelfRepository>,
+    repo: Repo,
+    request: ApplyRequest,
+) -> Result<Option<AppError>, AppError> {
     repo.apply_patch(&request.patch)
         .await
         .map_err(to_app_error)?;
     if !request.pop {
         return Ok(None);
     }
-    match remove_shelf(request.project_id, request.shelf_id).await {
+    match remove_shelf(shelf_store, request.project_id, request.shelf_id).await {
         Ok(()) => Ok(None),
         Err(error) => {
             let detail = format!("补丁已应用，但删除搁置项失败，原因: {error}");
@@ -303,13 +319,17 @@ async fn apply_shelf(repo: Repo, request: ApplyRequest) -> Result<Option<AppErro
 ///
 /// 条目本就不存在时视为成功：删除的目标状态是「不存在」，重复删除不应报错；
 /// 只有读写存储本身失败才上报，避免把幂等操作做成一次假故障。
-async fn remove_shelf(project_id: String, shelf_id: String) -> Result<(), AppError> {
+async fn remove_shelf(
+    shelf_store: Arc<dyn ShelfRepository>,
+    project_id: String,
+    shelf_id: String,
+) -> Result<(), AppError> {
     tokio::task::spawn_blocking(move || {
-        let mut shelves = transom_store::load_project_shelves(&project_id)?;
+        let mut shelves = shelf_store.load_project_shelves(&project_id)?;
         let before = shelves.len();
         shelves.retain(|entry| entry.id != shelf_id);
         if shelves.len() != before {
-            transom_store::save_project_shelves(&project_id, &shelves)?;
+            shelf_store.save_project_shelves(&project_id, &shelves)?;
         }
         Ok::<(), AppError>(())
     })
