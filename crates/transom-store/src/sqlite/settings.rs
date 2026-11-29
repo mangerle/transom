@@ -21,26 +21,64 @@ const DOMAIN_TERMINAL: &str = "domain:terminal";
 const DOMAIN_SYNC: &str = "domain:sync";
 const LOCAL_DEVICE: &str = "local:device";
 
-const ALL_DOMAIN_KEYS: &[&str] = &[
-    DOMAIN_APPEARANCE,
-    DOMAIN_TERMINAL,
-    DOMAIN_SYNC,
-    LOCAL_DEVICE,
-];
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SettingsDomain {
+    Appearance,
+    Terminal,
+    Sync,
+    LocalDevice,
+}
 
-fn domain_for_field(field: &str) -> (&'static str, bool) {
+impl SettingsDomain {
+    const ALL: [Self; 4] = [Self::Appearance, Self::Terminal, Self::Sync, Self::LocalDevice];
+
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Appearance => DOMAIN_APPEARANCE,
+            Self::Terminal => DOMAIN_TERMINAL,
+            Self::Sync => DOMAIN_SYNC,
+            Self::LocalDevice => LOCAL_DEVICE,
+        }
+    }
+
+    const fn is_syncable(self) -> bool {
+        !matches!(self, Self::LocalDevice)
+    }
+}
+
+/// 显式映射 `AppSettings` 顶层字段到所属配置域。
+///
+/// 禁止使用 `_` 静默兜底：新增字段若未显式声明归属，保存时将直接失败并由单元测试拦截，
+/// 防止本机专属设置（如路径、窗口尺寸）意外泄漏到跨设备同步流。
+fn domain_for_field(field: &str) -> Result<SettingsDomain, AppError> {
     match field {
         "performance"
         | "local_shell"
         | "local_shell_args"
         | "local_terminal_run_as_admin"
         | "window"
-        | "logs" => (LOCAL_DEVICE, false),
-        "language" | "appearance" | "activity_bar" | "status_bar" => (DOMAIN_APPEARANCE, true),
-        "terminal_interaction" | "terminal_profile" | "shortcuts" | "snippets" | "triggers" => {
-            (DOMAIN_TERMINAL, true)
+        | "logs"
+        | "zmodem"
+        | "audit"
+        | "monitor" => Ok(SettingsDomain::LocalDevice),
+        "language" | "appearance" | "activity_bar" | "status_bar" | "block_view" => {
+            Ok(SettingsDomain::Appearance)
         }
-        _ => (DOMAIN_SYNC, true),
+        "terminal_interaction" | "terminal_profile" | "shortcuts" | "snippets" | "triggers" => {
+            Ok(SettingsDomain::Terminal)
+        }
+        "sftp"
+        | "sync"
+        | "history"
+        | "proxy"
+        | "allow_sha1_publickey_auth"
+        | "container_registries"
+        | "container_automation"
+        | "git" => Ok(SettingsDomain::Sync),
+        _ => Err(AppError::with_detail(
+            ErrorCode::Configuration,
+            format!("AppSettings 字段 `{field}` 未声明同步域归属"),
+        )),
     }
 }
 
@@ -119,45 +157,49 @@ impl SettingsStore for SqliteSettingsStore {
             ));
         };
 
-        let mut buckets: BTreeMap<&'static str, (bool, Map<String, Value>)> = BTreeMap::new();
-        for &key in ALL_DOMAIN_KEYS {
-            buckets.insert(key, (key != LOCAL_DEVICE, Map::new()));
+        let mut buckets: BTreeMap<SettingsDomain, Map<String, Value>> = BTreeMap::new();
+        for domain in SettingsDomain::ALL {
+            buckets.insert(domain, Map::new());
         }
         for (field, value) in root_map {
-            let (domain, syncable) = domain_for_field(&field);
-            if let Some(bucket) = buckets.get_mut(domain) {
-                bucket.0 = syncable;
-                bucket.1.insert(field, value);
+            let domain = domain_for_field(&field)?;
+            if let Some(bucket) = buckets.get_mut(&domain) {
+                bucket.insert(field, value);
             }
         }
 
         self.db.write(|uow| {
             let now_ms = uow.now_ms();
-            for (domain_key, (syncable, map)) in buckets {
-                let json = serde_json::to_string(&Value::Object(map))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
-                let existing: Option<String> = uow
-                    .query_row(
-                        "SELECT value_json FROM app_settings WHERE key = ?1",
-                        [domain_key],
-                        |row| row.get(0),
-                    )
-                    .optional()
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-                if existing.as_deref() == Some(json.as_str()) {
-                    continue;
-                }
-                let rev = if syncable { uow.next_revision()? } else { 0 };
-                uow.execute(
+            let mut select_stmt = uow
+                .prepare_cached("SELECT value_json FROM app_settings WHERE key = ?1")
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            let mut upsert_stmt = uow
+                .prepare_cached(
                     "INSERT INTO app_settings (key, value_json, revision, updated_at_ms)
                      VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT(key) DO UPDATE SET
                        value_json = excluded.value_json,
                        revision = excluded.revision,
                        updated_at_ms = excluded.updated_at_ms",
-                    params![domain_key, json, rev, now_ms],
                 )
                 .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+
+            for (domain, map) in buckets {
+                let domain_key = domain.key();
+                let syncable = domain.is_syncable();
+                let json = serde_json::to_string(&Value::Object(map))
+                    .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+                let existing: Option<String> = select_stmt
+                    .query_row([domain_key], |row| row.get(0))
+                    .optional()
+                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                if existing.as_deref() == Some(json.as_str()) {
+                    continue;
+                }
+                let rev = if syncable { uow.next_revision()? } else { 0 };
+                upsert_stmt
+                    .execute(params![domain_key, json, rev, now_ms])
+                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
                 if syncable {
                     uow.record_change(
                         "app_settings_domain",
@@ -216,5 +258,15 @@ mod tests {
             .expect("读取 change_log 失败");
         assert_eq!(count_after_sync, count_after_local + 1);
         assert_eq!(store.load().expect("重读设置失败").window.window_width, 1440.0);
+    }
+
+    #[test]
+    fn all_app_settings_fields_have_explicit_domain() {
+        let value = serde_json::to_value(AppSettings::default()).expect("序列化默认设置失败");
+        let obj = value.as_object().expect("AppSettings 应为 JSON 对象");
+        for field in obj.keys() {
+            super::domain_for_field(field)
+                .unwrap_or_else(|err| panic!("字段 `{field}` 未配置同步域归属: {err}"));
+        }
     }
 }
