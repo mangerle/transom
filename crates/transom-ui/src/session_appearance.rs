@@ -28,9 +28,11 @@ pub(crate) struct SessionAppearance {
 }
 
 /// 表单里可选的会话图标（不含"跟随连接类型"）。
-pub(crate) const SESSION_ICON_CHOICES: [SessionIcon; 14] = [
+///
+/// `SessionIcon::Ssh` 不在列表里：它的资产与终端图标几乎同形，两者并排只
+/// 会让选择器出现两个看起来一样的方格。该枚举值仍保留，用于解析历史数据。
+pub(crate) const SESSION_ICON_CHOICES: [SessionIcon; 13] = [
     SessionIcon::Server,
-    SessionIcon::Ssh,
     SessionIcon::Terminal,
     SessionIcon::Desktop,
     SessionIcon::Folder,
@@ -61,7 +63,8 @@ pub(crate) fn session_icon(icon: SessionIcon) -> Option<AppIcon> {
     match icon {
         SessionIcon::Auto => None,
         SessionIcon::Server => Some(UiIcon::WEB_SERVER.into()),
-        SessionIcon::Ssh => Some(DomainIcon::SSH.into()),
+        // 历史数据可能存了 `Ssh`：选择器已不再提供该项，显示时统一回落到终端图标。
+        SessionIcon::Ssh => Some(DomainIcon::TERMINAL.into()),
         SessionIcon::Desktop => Some(DomainIcon::MONITOR.into()),
         SessionIcon::Folder => Some(UiIcon::FOLDER.into()),
         SessionIcon::Serial => Some(CustomIcon::PORT.into()),
@@ -82,7 +85,7 @@ pub(crate) fn default_icon_for_connection_choice(
     choice: crate::session_form::ConnectionChoice,
 ) -> AppIcon {
     match choice {
-        crate::session_form::ConnectionChoice::Ssh => DomainIcon::SSH.into(),
+        crate::session_form::ConnectionChoice::Ssh => DomainIcon::TERMINAL.into(),
         crate::session_form::ConnectionChoice::Local => DomainIcon::TERMINAL.into(),
         crate::session_form::ConnectionChoice::Telnet => UiIcon::WEB_SERVER.into(),
         crate::session_form::ConnectionChoice::Serial => CustomIcon::PORT.into(),

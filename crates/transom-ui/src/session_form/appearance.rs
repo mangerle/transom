@@ -107,7 +107,7 @@ impl SessionFormView {
             .into_any_element()
     }
 
-    /// 会话图标选择行：自动图标加十个预设图标。
+    /// 会话图标选择行：自动图标加 `SESSION_ICON_CHOICES` 里的预设图标。
     fn render_session_icon_row_with_entity(
         entity: &Entity<SessionFormView>,
         icon: SessionIcon,

@@ -68,9 +68,12 @@ pub(crate) fn describe_target(session: &Session) -> String {
 }
 
 /// 连接类型图标：全应用共用一套映射，每种协议独立区分。
+///
+/// SSH 与本地终端共用带提示横杠的终端图标：`ssh.svg` 与它同形，并排时看不出
+/// 差别，单独保留一个只会在会话列表里制造两个几乎一样的方格。
 pub(crate) fn icon(connection: &Connection) -> AppIcon {
     match connection {
-        Connection::Ssh(_) => AppIcon::Domain(DomainIcon::SSH),
+        Connection::Ssh(_) => AppIcon::Domain(DomainIcon::TERMINAL),
         Connection::Local(_) => AppIcon::Domain(DomainIcon::TERMINAL),
         Connection::Serial(_) => AppIcon::Custom(transom_ui_icons::CustomIcon::PORT),
         Connection::Telnet(_) => AppIcon::Ui(UiIcon::WEB_SERVER),
