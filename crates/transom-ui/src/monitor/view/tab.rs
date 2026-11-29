@@ -1,7 +1,6 @@
 //! 全屏主机监控标签页内容。
 
 use super::*;
-use gpui_kit::prelude::FluentBuilder;
 use transom_ui_icons::AppIcon;
 use transom_ui_icons::AppIconElement;
 use transom_ui_icons::DomainIcon;
@@ -71,25 +70,25 @@ impl MonitorView {
     ) -> AnyElement {
         // 主体内容
         let content = if let Some(stats) = stats {
-            let left_col = v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_3()
-                .child(self.render_cpu_section_card(stats, cx, p))
-                .child(self.render_memory_section_card(stats, cx, p))
-                .child(self.render_disk_section_card(stats, cx, p));
+            // 四张指标卡两行两列：CPU/内存、磁盘/网络。
+            //
+            // 设计原理（Why）：此前的"左列三张、右列一张"会让右列卡片被拉成
+            // 与左列同高，卡片内留下整片空白；两两成行后每行高度由本行较高的
+            // 那张卡决定，底部不再出现无内容的伸长区域。
+            let cpu = self.render_cpu_section_card(stats, cx, p);
+            let memory = self.render_memory_section_card(stats, cx, p);
+            let disk = self.render_disk_section_card(stats, cx, p);
+            let network = self.render_network_section_card(stats, cx, p);
+            let row_top = card_row(cpu, memory);
+            let row_bottom = card_row(disk, network);
 
-            let right_col = v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap_3()
-                .child(self.render_network_section_card(stats, cx, p))
-                .when(stats.capabilities.linux_diagnostics, |this| {
-                    this.child(self.render_ports_section_card(stats, cx, p, "tab"))
-                        .child(self.render_services_section_card(stats, cx, p))
-                });
+            let mut grid = v_flex().w_full().gap_3().child(row_top).child(row_bottom);
+            if stats.capabilities.linux_diagnostics {
+                let ports = self.render_ports_section_card(stats, cx, p, "tab");
+                let services = self.render_services_section_card(stats, cx, p);
+                grid = grid.child(card_row(ports, services));
+            }
 
-            let main_grid = h_flex().w_full().gap_3().child(left_col).child(right_col);
             let process_card = self.render_process_section_card(cx, p, "tab");
 
             v_flex()
@@ -98,7 +97,7 @@ impl MonitorView {
                 .mx_auto()
                 .gap_3()
                 .children(oom_banner)
-                .child(main_grid)
+                .child(grid)
                 .child(process_card)
         } else {
             v_flex()
@@ -116,6 +115,20 @@ impl MonitorView {
         };
         content.into_any_element()
     }
+}
+
+/// 一行两张指标卡：等宽、各自按内容高度排版。
+///
+/// 不用默认的 `stretch`：两张卡内容量不同，拉伸会让较矮的一张在底部留下
+/// 一圈与内容无关的空白。
+fn card_row(left: AnyElement, right: AnyElement) -> AnyElement {
+    h_flex()
+        .w_full()
+        .gap_3()
+        .items_start()
+        .child(div().flex_1().min_w_0().child(left))
+        .child(div().flex_1().min_w_0().child(right))
+        .into_any_element()
 }
 
 /// 全屏监控看板的渲染入参。
@@ -164,10 +177,13 @@ impl MonitorView {
         target_tab_id: transom_core::TabId,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // 顶栏右侧：采样频率切换、刷新、停靠为抽屉、关闭
+        // 顶栏右侧：采样频率切换、刷新、停靠为抽屉、关闭。
+        //
+        // 动作区固定不收缩：宽度不足时由左侧标题让位，这里的按钮文字不能被裁。
         let actions = h_flex()
             .gap_2()
             .items_center()
+            .flex_shrink_0()
             .child(
                 h_flex()
                     .gap_0p5()
@@ -201,21 +217,24 @@ impl MonitorView {
                 })),
             )
             .child(
-                Button::new("tab-monitor-dock-drawer")
-                    .ghost()
-                    .xsmall()
-                    .child(AppIconElement::new(AppIcon::Ui(UiIcon::RIGHT)).small())
-                    .label(rust_i18n::t!("monitor.view.dock_label").to_string())
-                    .tooltip(rust_i18n::t!("monitor.view.dock_tooltip").to_string())
-                    .on_click(cx.listener(move |this, _, _window, cx| {
-                        // 抽屉开合属于面板状态，先自己落定再回交外壳切标签与关标签。
-                        this.set_open(true);
-                        cx.notify();
-                        cx.emit(crate::monitor::MonitorPanelEvent::DockToDrawer {
-                            tab_id,
-                            target_tab_id,
-                        });
-                    })),
+                // 只留图标：标题栏右侧动作区已排了采样档位、刷新与关闭，
+                // 再加一段中文文字会把右侧挤满；含义交给悬浮提示。
+                crate::widgets::IconButton::new(
+                    "tab-monitor-dock-drawer",
+                    AppIcon::Ui(UiIcon::RIGHT),
+                    rust_i18n::t!("monitor.view.dock_tooltip").to_string(),
+                )
+                .size(crate::widgets::IconButtonSize::Compact)
+                .render()
+                .on_click(cx.listener(move |this, _, _window, cx| {
+                    // 抽屉开合属于面板状态，先自己落定再回交外壳切标签与关标签。
+                    this.set_open(true);
+                    cx.notify();
+                    cx.emit(crate::monitor::MonitorPanelEvent::DockToDrawer {
+                        tab_id,
+                        target_tab_id,
+                    });
+                })),
             )
             .child(
                 crate::widgets::IconButton::new(
@@ -239,15 +258,22 @@ fn tab_title_part(
     stats: Option<&transom_core::SystemStats>,
     p: &Palette,
 ) -> AnyElement {
-    // 顶栏左侧：图标与标题、主机概要
+    // 顶栏左侧：图标与标题、主机概要。
+    //
+    // 标题与概要必须可收缩：窗口不够宽时它们先截断，右侧动作区（采样档位、
+    // 刷新、停靠、关闭）保持完整——否则动作区被挤出窗口，按钮文字被右边缘裁掉。
     let mut title_part = h_flex()
         .gap_2p5()
         .items_center()
+        .min_w_0()
+        .flex_shrink_1()
         .child(AppIconElement::new(AppIcon::Domain(DomainIcon::MONITOR)).text_color(p.primary))
         .child(
-            h_flex().gap_2().items_baseline().child(
+            h_flex().gap_2().items_baseline().min_w_0().child(
                 div()
                     .text_sm()
+                    .min_w_0()
+                    .truncate()
                     .font_weight(FontWeight::BOLD)
                     .text_color(p.foreground)
                     .child(
@@ -268,7 +294,11 @@ fn tab_title_part(
             rust_i18n::t!("monitor.view.uptime_hours", hours = hours, minutes = mins).to_string()
         };
 
-        let mut info_flex = h_flex().gap_1p5().text_xs().text_color(p.muted_foreground);
+        let mut info_flex = h_flex()
+            .gap_1p5()
+            .min_w_0()
+            .text_xs()
+            .text_color(p.muted_foreground);
         if cores > 0 {
             info_flex = info_flex
                 .child("•")

@@ -82,7 +82,9 @@ impl CollapsibleCard {
             .rounded_md()
             .border_1()
             .border_color(p.border.opacity(0.65))
-            .bg(p.surface.active);
+            // 卡片只做极弱的表面提亮：它承载整屏指标，用交互态强度（surface.active）
+            // 会把整片内容区染成灰底；这里取最弱的 ghost 档，只留可感知的层次。
+            .bg(p.surface.ghost);
 
         // 标题栏：点击整行可切换折叠/展开
         let mut header = h_flex()
