@@ -9,9 +9,8 @@ use super::composer::target_popup::{
 use super::metrics::{
     render_context_usage_popup, render_session_stats_popup, render_token_usage_popup,
 };
-use super::popups::{
-    ModelPopupParams, render_backend_popup, render_mode_popup, render_model_popup,
-};
+use super::mode_popup::render_mode_popup;
+use super::popups::{ModelPopupParams, render_backend_popup, render_model_popup};
 use super::state::{AiActivePopup, AiDrawerTab};
 use super::view::AiAssistantView;
 use crate::palette::Palette;

@@ -8,6 +8,7 @@ pub(in crate::app::ai) mod composer_triggers;
 pub(in crate::app::ai) mod context_popup;
 pub(in crate::app::ai) mod image;
 pub(in crate::app::ai) mod mention_menu;
+pub(in crate::app::ai) mod mode_popup;
 pub(in crate::app::ai) mod popups;
 pub(in crate::app::ai) mod slash_menu;
 mod target_bar;

@@ -1,12 +1,13 @@
-//! AI 面板底部下拉菜单：后端/Agent 切换、执行模式与模型/思考强度选择器。
+//! AI 面板底部下拉菜单：后端/Agent 切换与模型/思考强度选择器。
+//!
+//! 执行模式弹层见 [`super::mode_popup`]。
 
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::*;
 use transom_ai_contracts::{
-    AcpAgentConfig, AiSettings, ExecutionMode, ThinkingEffort, default_acp_presets,
-    is_acp_command_available,
+    AcpAgentConfig, AiSettings, ThinkingEffort, default_acp_presets, is_acp_command_available,
 };
 use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, UiIcon};
 
@@ -24,7 +25,8 @@ pub(in crate::app::ai) fn backend_icon(agent_id: Option<&str>) -> AppIcon {
     }
 }
 
-fn popup_card_shell(p: &Palette) -> Div {
+/// 弹层卡片外壳：执行模式弹层与本模块共用同一套浮层样式。
+pub(super) fn popup_card_shell(p: &Palette) -> Div {
     v_flex()
         .w_full()
         .p(rems(space::XXS))
@@ -176,96 +178,6 @@ fn render_backend_row(
         );
     }
     row.into_any_element()
-}
-
-/// 渲染执行模式选择弹层。
-pub(in crate::app::ai) fn render_mode_popup(
-    current: ExecutionMode,
-    p: &Palette,
-    on_select: impl Fn(ExecutionMode, &mut Window, &mut App) + Clone + 'static,
-) -> AnyElement {
-    let modes = [
-        (
-            ExecutionMode::Manual,
-            AppIcon::Ui(UiIcon::LOCKED),
-            rust_i18n::t!("ai.mode_manual_desc").to_string(),
-        ),
-        (
-            ExecutionMode::SafeReadAuto,
-            AppIcon::Ui(UiIcon::SHOW),
-            rust_i18n::t!("ai.mode_safe_read_desc").to_string(),
-        ),
-        (
-            ExecutionMode::Auto,
-            AppIcon::Ui(UiIcon::LIGHTNING),
-            rust_i18n::t!("ai.mode_auto_desc").to_string(),
-        ),
-        (
-            ExecutionMode::AllowAll,
-            AppIcon::Custom(CustomIcon::SHIELD_CHECK),
-            rust_i18n::t!("ai.mode_allow_all_desc").to_string(),
-        ),
-    ];
-
-    let mut card = popup_card_shell(p);
-    for (idx, (mode, icon, desc)) in modes.into_iter().enumerate() {
-        let active = mode == current;
-        let pick = on_select.clone();
-        let mut row = h_flex()
-            .id(("ai-mode-opt", idx))
-            .w_full()
-            .px(rems(space::SM))
-            .py(rems(space::XS))
-            .gap(rems(space::SM))
-            .justify_between()
-            .items_center()
-            .rounded(p.radius.sm)
-            .cursor_pointer()
-            .hover(|s| s.bg(p.surface.hover))
-            .on_click(move |_, w, cx| pick(mode, w, cx));
-        if active {
-            row = row.bg(p.surface.selected);
-        }
-        row = row.child(
-            h_flex()
-                .flex_1()
-                .gap(rems(space::XS))
-                .items_start()
-                .child(
-                    div()
-                        .pt(px(2.0))
-                        .text_color(if active { p.primary } else { p.text.muted })
-                        .child(AppIconElement::new(icon).small()),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .gap(px(2.0))
-                        .child(
-                            div()
-                                .text_size(rems(typography::BODY))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.foreground)
-                                .child(mode.label()),
-                        )
-                        .child(
-                            div()
-                                .text_size(rems(typography::CAPTION))
-                                .text_color(p.text.muted)
-                                .child(desc),
-                        ),
-                ),
-        );
-        if active {
-            row = row.child(
-                div()
-                    .text_color(p.success)
-                    .child(AppIconElement::new(AppIcon::Ui(UiIcon::GREEN_CHECKMARK)).small()),
-            );
-        }
-        card = card.child(row);
-    }
-    card.into_any_element()
 }
 
 /// 模型选择弹层参数。
