@@ -16,7 +16,8 @@ use parking_lot::Mutex;
 use rusqlite::{Connection, OpenFlags};
 use transom_core::{AppError, ErrorCode};
 
-use self::migrations::{map_sql_err, run_migrations};
+pub(crate) use self::migrations::map_sql_err;
+use self::migrations::run_migrations;
 pub use self::uow::{ChangeOp, UnitOfWork};
 
 const MAX_READ_POOL_SIZE: usize = 4;

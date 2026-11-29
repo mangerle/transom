@@ -1,17 +1,20 @@
 //! 基于 SQLite 的会话目录（`SessionCatalog`）仓储实现，带内存指纹缓存避免全量 diff 开销。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use parking_lot::Mutex;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use transom_core::{
-    AppError, Connection, ErrorCode, FolderId, Session, SessionCatalog, SessionFolder, SessionId,
+    AppError, Connection, FolderId, Session, SessionCatalog, SessionFolder, SessionId,
     SessionStore,
 };
 
-use crate::db::{ChangeOp, DbHandle, UnitOfWork};
+use super::sync_helpers::{
+    load_active_ordered_map, ser_err, soft_delete_missing_entities, soft_delete_single_entity,
+};
+use crate::db::{ChangeOp, DbHandle, UnitOfWork, map_sql_err};
 
 const CATALOG_EXTRAS_KEY: &str = "catalog_extras";
 
@@ -33,8 +36,7 @@ struct CatalogFingerprint {
 }
 
 fn hash_json_item<T: Serialize>(item: &T) -> Result<(String, u64), AppError> {
-    let json = serde_json::to_string(item)
-        .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+    let json = serde_json::to_string(item).map_err(|e| ser_err("序列化目录条目", e))?;
     let mut hasher = DefaultHasher::new();
     json.hash(&mut hasher);
     Ok((json, hasher.finish()))
@@ -67,14 +69,14 @@ impl SessionStore for SqliteSessionStore {
                          WHERE deleted_at_ms IS NULL
                          ORDER BY sort_order ASC, rowid ASC",
                     )
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("准备查询文件夹语句", e))?;
                 let rows = stmt
                     .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("查询会话文件夹", e))?;
                 for item in rows {
-                    let json = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-                    let folder: SessionFolder = serde_json::from_str(&json)
-                        .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+                    let json = item.map_err(|e| map_sql_err("读取会话文件夹行", e))?;
+                    let folder: SessionFolder =
+                        serde_json::from_str(&json).map_err(|e| ser_err("反序列化会话文件夹", e))?;
                     folders.push(folder);
                 }
             }
@@ -87,14 +89,14 @@ impl SessionStore for SqliteSessionStore {
                          WHERE deleted_at_ms IS NULL
                          ORDER BY sort_order ASC, rowid ASC",
                     )
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("准备查询会话语句", e))?;
                 let rows = stmt
                     .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("查询会话", e))?;
                 for item in rows {
-                    let json = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-                    let session: Session = serde_json::from_str(&json)
-                        .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+                    let json = item.map_err(|e| map_sql_err("读取会话行", e))?;
+                    let session: Session =
+                        serde_json::from_str(&json).map_err(|e| ser_err("反序列化会话", e))?;
                     sessions.push(session);
                 }
             }
@@ -106,10 +108,9 @@ impl SessionStore for SqliteSessionStore {
                     |row| row.get(0),
                 )
                 .optional()
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("读取目录扩展配置", e))?;
             let extras: CatalogExtras = match extras_json {
-                Some(raw) => serde_json::from_str(&raw)
-                    .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?,
+                Some(raw) => serde_json::from_str(&raw).map_err(|e| ser_err("反序列化目录扩展配置", e))?,
                 None => CatalogExtras::default(),
             };
 
@@ -163,8 +164,7 @@ impl SessionStore for SqliteSessionStore {
     }
 
     fn upsert_session(&self, session: &Session, sort_order: usize) -> Result<(), AppError> {
-        let json = serde_json::to_string(session)
-            .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+        let json = serde_json::to_string(session).map_err(|e| ser_err("序列化会话", e))?;
         let id = session.id.to_string();
         let folder_id = session.folder_id.map(|f| f.to_string());
         let (protocol, host, port) = connection_summary(&session.connection);
@@ -188,7 +188,7 @@ impl SessionStore for SqliteSessionStore {
                        updated_at_ms = excluded.updated_at_ms,
                        deleted_at_ms = NULL",
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备写入会话语句", e))?;
             stmt.execute(params![
                 id,
                 folder_id,
@@ -201,7 +201,7 @@ impl SessionStore for SqliteSessionStore {
                 rev,
                 now_ms
             ])
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("写入会话", e))?;
             uow.record_change("session", &id, ChangeOp::Upsert, rev, &json)
         })?;
         *self.last_fingerprint.lock() = None;
@@ -210,14 +210,13 @@ impl SessionStore for SqliteSessionStore {
 
     fn delete_session(&self, id: SessionId) -> Result<(), AppError> {
         let id_str = id.to_string();
-        soft_delete_catalog_entity(&self.db, "sessions", "session", &id_str)?;
+        soft_delete_single_entity(&self.db, "sessions", "session", &id_str)?;
         *self.last_fingerprint.lock() = None;
         Ok(())
     }
 
     fn upsert_folder(&self, folder: &SessionFolder, sort_order: usize) -> Result<(), AppError> {
-        let json = serde_json::to_string(folder)
-            .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+        let json = serde_json::to_string(folder).map_err(|e| ser_err("序列化文件夹", e))?;
         let id = folder.id.to_string();
         let parent_id = folder.parent.map(|p| p.to_string());
         self.db.write(|uow| {
@@ -237,9 +236,9 @@ impl SessionStore for SqliteSessionStore {
                        updated_at_ms = excluded.updated_at_ms,
                        deleted_at_ms = NULL",
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备写入文件夹语句", e))?;
             stmt.execute(params![id, parent_id, folder.name, sort_order as i64, json, rev, now_ms])
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("写入会话文件夹", e))?;
             uow.record_change("session_folder", &id, ChangeOp::Upsert, rev, &json)
         })?;
         *self.last_fingerprint.lock() = None;
@@ -248,33 +247,10 @@ impl SessionStore for SqliteSessionStore {
 
     fn delete_folder(&self, id: FolderId) -> Result<(), AppError> {
         let id_str = id.to_string();
-        soft_delete_catalog_entity(&self.db, "session_folders", "session_folder", &id_str)?;
+        soft_delete_single_entity(&self.db, "session_folders", "session_folder", &id_str)?;
         *self.last_fingerprint.lock() = None;
         Ok(())
     }
-}
-
-fn soft_delete_catalog_entity(
-    db: &DbHandle,
-    table: &str,
-    entity_type: &str,
-    id: &str,
-) -> Result<(), AppError> {
-    db.write(|uow| {
-        let now_ms = uow.now_ms();
-        let rev = uow.next_revision()?;
-        let sql = format!(
-            "UPDATE {table} SET deleted_at_ms = ?1, updated_at_ms = ?1, revision = ?2
-             WHERE id = ?3 AND deleted_at_ms IS NULL"
-        );
-        let changed = uow
-            .execute(&sql, params![now_ms, rev, id])
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-        if changed > 0 {
-            uow.record_change(entity_type, id, ChangeOp::Delete, rev, "")?;
-        }
-        Ok(())
-    })
 }
 
 fn save_folders(
@@ -283,7 +259,7 @@ fn save_folders(
     jsons: &[String],
 ) -> Result<(), AppError> {
     let now_ms = uow.now_ms();
-    let existing = load_active_map(uow, "session_folders")?;
+    let existing = load_active_ordered_map(uow, "session_folders")?;
     let mut active_ids = HashSet::with_capacity(folders.len());
 
     {
@@ -301,7 +277,7 @@ fn save_folders(
                    updated_at_ms = excluded.updated_at_ms,
                    deleted_at_ms = NULL",
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("准备写入文件夹语句", e))?;
         for (idx, (folder, json)) in folders.iter().zip(jsons.iter()).enumerate() {
             let id = folder.id.to_string();
             active_ids.insert(id.clone());
@@ -314,26 +290,17 @@ fn save_folders(
             let parent_id = folder.parent.map(|p| p.to_string());
             upsert_stmt
                 .execute(params![id, parent_id, folder.name, idx as i64, json, rev, now_ms])
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("写入会话文件夹", e))?;
             uow.record_change("session_folder", &id, ChangeOp::Upsert, rev, json)?;
         }
     }
 
-    {
-        let mut delete_stmt = uow
-            .prepare_cached(
-                "UPDATE session_folders SET deleted_at_ms = ?1, updated_at_ms = ?1, revision = ?2 WHERE id = ?3",
-            )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-        for deleted_id in existing.keys().filter(|id| !active_ids.contains(*id)) {
-            let rev = uow.next_revision()?;
-            delete_stmt
-                .execute(params![now_ms, rev, deleted_id])
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-            uow.record_change("session_folder", deleted_id, ChangeOp::Delete, rev, "")?;
-        }
-    }
-    Ok(())
+    soft_delete_missing_entities(
+        uow,
+        "session_folders",
+        "session_folder",
+        existing.keys().filter(|id| !active_ids.contains(*id)),
+    )
 }
 
 fn save_sessions(
@@ -342,7 +309,7 @@ fn save_sessions(
     jsons: &[String],
 ) -> Result<(), AppError> {
     let now_ms = uow.now_ms();
-    let existing = load_active_map(uow, "sessions")?;
+    let existing = load_active_ordered_map(uow, "sessions")?;
     let mut active_ids = HashSet::with_capacity(sessions.len());
 
     {
@@ -363,7 +330,7 @@ fn save_sessions(
                    updated_at_ms = excluded.updated_at_ms,
                    deleted_at_ms = NULL",
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("准备写入会话语句", e))?;
         for (idx, (session, json)) in sessions.iter().zip(jsons.iter()).enumerate() {
             let id = session.id.to_string();
             active_ids.insert(id.clone());
@@ -388,26 +355,17 @@ fn save_sessions(
                     rev,
                     now_ms
                 ])
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("写入会话", e))?;
             uow.record_change("session", &id, ChangeOp::Upsert, rev, json)?;
         }
     }
 
-    {
-        let mut delete_stmt = uow
-            .prepare_cached(
-                "UPDATE sessions SET deleted_at_ms = ?1, updated_at_ms = ?1, revision = ?2 WHERE id = ?3",
-            )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-        for deleted_id in existing.keys().filter(|id| !active_ids.contains(*id)) {
-            let rev = uow.next_revision()?;
-            delete_stmt
-                .execute(params![now_ms, rev, deleted_id])
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-            uow.record_change("session", deleted_id, ChangeOp::Delete, rev, "")?;
-        }
-    }
-    Ok(())
+    soft_delete_missing_entities(
+        uow,
+        "sessions",
+        "session",
+        existing.keys().filter(|id| !active_ids.contains(*id)),
+    )
 }
 
 fn save_catalog_extras(uow: &UnitOfWork<'_>, json: &str) -> Result<(), AppError> {
@@ -418,7 +376,7 @@ fn save_catalog_extras(uow: &UnitOfWork<'_>, json: &str) -> Result<(), AppError>
             |row| row.get(0),
         )
         .optional()
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+        .map_err(|e| map_sql_err("读取目录扩展配置", e))?;
     if existing.as_deref() == Some(json) {
         return Ok(());
     }
@@ -432,35 +390,8 @@ fn save_catalog_extras(uow: &UnitOfWork<'_>, json: &str) -> Result<(), AppError>
            updated_at_ms = excluded.updated_at_ms",
         params![CATALOG_EXTRAS_KEY, json, rev, uow.now_ms()],
     )
-    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+    .map_err(|e| map_sql_err("写入目录扩展配置", e))?;
     uow.record_change("catalog_extras", CATALOG_EXTRAS_KEY, ChangeOp::Upsert, rev, json)
-}
-
-fn load_active_map(
-    uow: &UnitOfWork<'_>,
-    table: &str,
-) -> Result<HashMap<String, (String, i64)>, AppError> {
-    let sql = format!(
-        "SELECT id, data_json, sort_order FROM {table} WHERE deleted_at_ms IS NULL"
-    );
-    let mut stmt = uow
-        .prepare(&sql)
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-            ))
-        })
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-    let mut map = HashMap::new();
-    for item in rows {
-        let (id, json, order) = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-        map.insert(id, (json, order));
-    }
-    Ok(map)
 }
 
 fn connection_summary(conn: &Connection) -> (&'static str, String, u16) {

@@ -60,5 +60,15 @@ pub(crate) fn run_migrations(conn: &mut Connection) -> Result<(), AppError> {
 }
 
 pub(crate) fn map_sql_err(action: &str, err: rusqlite::Error) -> AppError {
-    AppError::with_detail(ErrorCode::Io, format!("{action}失败: {err}"))
+    let code = match &err {
+        rusqlite::Error::SqliteFailure(ffi_err, _) => match ffi_err.code {
+            rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase => {
+                ErrorCode::StorageCorrupt
+            }
+            rusqlite::ErrorCode::ConstraintViolation => ErrorCode::Configuration,
+            _ => ErrorCode::Io,
+        },
+        _ => ErrorCode::Io,
+    };
+    AppError::with_detail(code, format!("{action}失败: {err}"))
 }

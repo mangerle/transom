@@ -5,6 +5,7 @@ mod history;
 mod known_hosts;
 mod projects;
 mod settings;
+mod sync_helpers;
 mod sync_history;
 mod sync_state;
 
