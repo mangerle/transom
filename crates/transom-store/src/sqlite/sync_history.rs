@@ -3,7 +3,7 @@
 use rusqlite::params;
 use transom_core::AppError;
 
-use crate::db::DbHandle;
+use crate::db::{DbHandle, map_sql_err};
 use crate::{MAX_SYNC_HISTORY_ENTRIES, SyncHistoryEntry, SyncHistoryRepository, SyncHistoryStatus};
 
 /// SQLite 实现的云同步历史仓储（本机活动日志，不写入 `change_log`）。
@@ -28,7 +28,7 @@ impl SyncHistoryRepository for SqliteSyncHistoryStore {
                      ORDER BY at_ms DESC
                      LIMIT ?1",
                 )
-                .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备查询云同步历史语句", e))?;
             let rows = stmt
                 .query_map([MAX_SYNC_HISTORY_ENTRIES as i64], |row| {
                     let op_json: String = row.get(2)?;
@@ -48,7 +48,7 @@ impl SyncHistoryRepository for SqliteSyncHistoryStore {
                         row.get::<_, String>(10)?,
                     ))
                 })
-                .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("查询云同步历史", e))?;
 
             let mut out = Vec::with_capacity(64);
             for item in rows.flatten() {
@@ -108,7 +108,7 @@ impl SyncHistoryRepository for SqliteSyncHistoryStore {
                     entry.message,
                 ],
             )
-            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("写入云同步历史", e))?;
             // 仅保留最近 MAX_SYNC_HISTORY_ENTRIES 条，避免无限膨胀。
             uow.execute(
                 "DELETE FROM sync_history WHERE id NOT IN (
@@ -116,7 +116,7 @@ impl SyncHistoryRepository for SqliteSyncHistoryStore {
                  )",
                 [MAX_SYNC_HISTORY_ENTRIES as i64],
             )
-            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("裁剪过期云同步历史", e))?;
             Ok(())
         });
         if let Err(err) = res {

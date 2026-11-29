@@ -3,7 +3,7 @@
 use rusqlite::params;
 use std::collections::HashSet;
 use transom_api::{API_SCHEMA_VERSION, ApiProject, ApiProjectStore, ApiRegistry};
-use transom_core::{AppError, ErrorCode, GitFolder, GitProject, GitProjectStore, GitRegistry};
+use transom_core::{AppError, GitFolder, GitProject, GitProjectStore, GitRegistry};
 
 use super::sync_helpers::{load_active_id_set, ser_err, soft_delete_missing_entities};
 use crate::db::{ChangeOp, DbHandle, map_sql_err};
@@ -27,14 +27,14 @@ impl GitProjectStore for SqliteGitProjectStore {
             {
                 let mut stmt = conn
                     .prepare("SELECT data_json FROM git_folders ORDER BY sort_order ASC, rowid ASC")
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("准备查询 Git 分组语句", e))?;
                 let rows = stmt
                     .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("查询 Git 分组", e))?;
                 for item in rows {
-                    let json = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-                    let folder: GitFolder = serde_json::from_str(&json)
-                        .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+                    let json = item.map_err(|e| map_sql_err("读取 Git 分组行", e))?;
+                    let folder: GitFolder =
+                        serde_json::from_str(&json).map_err(|e| ser_err("反序列化 Git 分组", e))?;
                     folders.push(folder);
                 }
             }
@@ -43,14 +43,14 @@ impl GitProjectStore for SqliteGitProjectStore {
             {
                 let mut stmt = conn
                     .prepare("SELECT data_json FROM git_projects ORDER BY rowid ASC")
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("准备查询 Git 项目语句", e))?;
                 let rows = stmt
                     .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("查询 Git 项目", e))?;
                 for item in rows {
-                    let json = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-                    let project: GitProject = serde_json::from_str(&json)
-                        .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+                    let json = item.map_err(|e| map_sql_err("读取 Git 项目行", e))?;
+                    let project: GitProject =
+                        serde_json::from_str(&json).map_err(|e| ser_err("反序列化 Git 项目", e))?;
                     projects.push(project);
                 }
             }
@@ -74,7 +74,7 @@ fn save_git_folders(uow: &crate::db::UnitOfWork<'_>, folders: &[GitFolder]) -> R
     {
         let mut stmt = uow
             .prepare("SELECT id, sort_order, data_json FROM git_folders")
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("准备查询现有 Git 分组语句", e))?;
         let rows = stmt
             .query_map([], |row| {
                 Ok((
@@ -83,9 +83,9 @@ fn save_git_folders(uow: &crate::db::UnitOfWork<'_>, folders: &[GitFolder]) -> R
                     row.get::<_, String>(2)?,
                 ))
             })
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("查询现有 Git 分组", e))?;
         for item in rows {
-            let (id, order, json) = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            let (id, order, json) = item.map_err(|e| map_sql_err("读取现有 Git 分组行", e))?;
             existing.insert(id, (order, json));
         }
     }
@@ -102,12 +102,11 @@ fn save_git_folders(uow: &crate::db::UnitOfWork<'_>, folders: &[GitFolder]) -> R
                    data_json = excluded.data_json,
                    updated_at_ms = excluded.updated_at_ms",
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("准备写入 Git 分组语句", e))?;
         for (idx, folder) in folders.iter().enumerate() {
             let id = folder.id.to_string();
             let sort_order = idx as i64;
-            let json = serde_json::to_string(folder)
-                .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+            let json = serde_json::to_string(folder).map_err(|e| ser_err("序列化 Git 分组", e))?;
             active_ids.insert(id.clone());
             if existing
                 .get(&id)
@@ -117,16 +116,16 @@ fn save_git_folders(uow: &crate::db::UnitOfWork<'_>, folders: &[GitFolder]) -> R
             }
             upsert
                 .execute(params![id, folder.name, sort_order, json, now_ms])
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("写入 Git 分组", e))?;
         }
     }
 
     let mut del = uow
         .prepare_cached("DELETE FROM git_folders WHERE id = ?1")
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+        .map_err(|e| map_sql_err("准备删除 Git 分组语句", e))?;
     for id in existing.keys().filter(|id| !active_ids.contains(*id)) {
         del.execute([id])
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("删除 Git 分组", e))?;
     }
     Ok(())
 }
@@ -141,14 +140,14 @@ fn save_git_projects(
     {
         let mut stmt = uow
             .prepare("SELECT id, data_json FROM git_projects")
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("准备查询现有 Git 项目语句", e))?;
         let rows = stmt
             .query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("查询现有 Git 项目", e))?;
         for item in rows {
-            let (id, json) = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            let (id, json) = item.map_err(|e| map_sql_err("读取现有 Git 项目行", e))?;
             existing.insert(id, json);
         }
     }
@@ -165,11 +164,10 @@ fn save_git_projects(
                    data_json = excluded.data_json,
                    updated_at_ms = excluded.updated_at_ms",
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("准备写入 Git 项目语句", e))?;
         for project in projects {
             let id = project.id.to_string();
-            let json = serde_json::to_string(project)
-                .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+            let json = serde_json::to_string(project).map_err(|e| ser_err("序列化 Git 项目", e))?;
             let path_str = project.path.display().to_string();
             let name = project
                 .label
@@ -189,16 +187,16 @@ fn save_git_projects(
             }
             upsert
                 .execute(params![id, path_str, name, json, now_ms])
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("写入 Git 项目", e))?;
         }
     }
 
     let mut del = uow
         .prepare_cached("DELETE FROM git_projects WHERE id = ?1")
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+        .map_err(|e| map_sql_err("准备删除 Git 项目语句", e))?;
     for id in existing.keys().filter(|id| !active_ids.contains(*id)) {
         del.execute([id])
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("删除 Git 项目", e))?;
     }
     Ok(())
 }
@@ -222,15 +220,15 @@ impl ApiProjectStore for SqliteApiProjectStore {
                 .prepare(
                     "SELECT data_json FROM api_projects WHERE deleted_at_ms IS NULL ORDER BY rowid ASC",
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备查询 API 项目语句", e))?;
             let rows = stmt
                 .query_map([], |row| row.get::<_, String>(0))
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("查询 API 项目", e))?;
             let mut projects = Vec::new();
             for item in rows {
-                let json = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-                let project: ApiProject = serde_json::from_str(&json)
-                    .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+                let json = item.map_err(|e| map_sql_err("读取 API 项目行", e))?;
+                let project: ApiProject =
+                    serde_json::from_str(&json).map_err(|e| ser_err("反序列化 API 项目", e))?;
                 projects.push(project);
             }
             Ok(ApiRegistry {

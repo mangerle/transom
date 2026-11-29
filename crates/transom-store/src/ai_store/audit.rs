@@ -2,9 +2,9 @@
 
 use rusqlite::params;
 use transom_ai_contracts::{AiAuditEntry, AiError};
-use transom_core::{AppError, ErrorCode};
 
 use super::AiStore;
+use crate::db::map_sql_err;
 
 /// 单条审计记录的最大体积。
 const MAX_AUDIT_ENTRY_BYTES: usize = 1024 * 1024;
@@ -41,14 +41,14 @@ impl AiStore {
                         uow.now_ms(),
                     ],
                 )
-                .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                .map_err(|err| map_sql_err("写入 AI 审计日志", err))?;
                 uow.execute(
                     "DELETE FROM ai_audit_logs WHERE id NOT IN (
                         SELECT id FROM ai_audit_logs ORDER BY id DESC LIMIT ?1
                      )",
                     [MAX_AUDIT_ROWS],
                 )
-                .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                .map_err(|err| map_sql_err("裁剪过期 AI 审计日志", err))?;
                 Ok(())
             })
             .map_err(|err| AiError::StorageFailed {

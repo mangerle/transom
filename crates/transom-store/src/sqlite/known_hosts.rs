@@ -2,10 +2,11 @@
 
 use rusqlite::{OptionalExtension, params};
 use transom_core::{
-    AppError, ErrorCode, HostKeyInfo, HostKeyRecord, HostKeyStatus, KnownHostsStore, normalize_host,
+    AppError, HostKeyInfo, HostKeyRecord, HostKeyStatus, KnownHostsStore, normalize_host,
 };
 
-use crate::db::{ChangeOp, DbHandle};
+use super::sync_helpers::ser_err;
+use crate::db::{ChangeOp, DbHandle, map_sql_err};
 
 /// SQLite 实现的已知主机公钥仓储（参与跨设备同步，写入 `change_log` 与软删除墓碑）。
 pub struct SqliteKnownHostsStore {
@@ -34,7 +35,7 @@ impl KnownHostsStore for SqliteKnownHostsStore {
                     |row| row.get(0),
                 )
                 .optional()
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("检查已知主机指纹", e))?;
             match existing {
                 None => Ok(HostKeyStatus::Unknown),
                 Some(fp) if fp == info.fingerprint => Ok(HostKeyStatus::Match),
@@ -58,7 +59,7 @@ impl KnownHostsStore for SqliteKnownHostsStore {
                     |row| row.get(0),
                 )
                 .optional()
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("检查已知主机指纹", e))?;
             let first_seen_ms = first_seen.unwrap_or(now_ms);
             uow.execute(
                 "INSERT INTO known_hosts
@@ -86,8 +87,8 @@ impl KnownHostsStore for SqliteKnownHostsStore {
                     rev,
                 ],
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-            let payload = serde_json::to_string(info).unwrap_or_default();
+            .map_err(|e| map_sql_err("写入已知主机指纹", e))?;
+            let payload = serde_json::to_string(info).map_err(|e| ser_err("序列化主机密钥", e))?;
             uow.record_change("known_host", &key, ChangeOp::Upsert, rev, &payload)
         })
     }
@@ -103,7 +104,7 @@ impl KnownHostsStore for SqliteKnownHostsStore {
                      WHERE host_key = ?3 AND deleted_at_ms IS NULL",
                     params![now_ms, rev, key],
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("软删除已知主机", e))?;
             if changed > 0 {
                 uow.record_change("known_host", &key, ChangeOp::Delete, rev, "")?;
             }
@@ -120,7 +121,7 @@ impl KnownHostsStore for SqliteKnownHostsStore {
                      WHERE deleted_at_ms IS NULL
                      ORDER BY host ASC, port ASC",
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备查询已知主机语句", e))?;
             let rows = stmt
                 .query_map([], |row| {
                     Ok(HostKeyRecord {
@@ -131,10 +132,10 @@ impl KnownHostsStore for SqliteKnownHostsStore {
                         public_key: row.get(4)?,
                     })
                 })
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("查询已知主机列表", e))?;
             let mut out = Vec::new();
             for item in rows {
-                out.push(item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?);
+                out.push(item.map_err(|e| map_sql_err("读取已知主机行", e))?);
             }
             Ok(out)
         })

@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, params};
 use transom_ai_contracts::{AiError, CheckpointManifest, FileBackupRecord};
-use transom_core::{AppError, ErrorCode};
+use transom_core::AppError;
 
 use super::{AiStore, resolve_id_file_path};
+use crate::db::map_sql_err;
 use crate::file_io::write_atomic;
 
 /// 单个对话检查点清单允许的最大体积。
@@ -125,7 +126,7 @@ impl AiStore {
                     |row| row.get(0),
                 )
                 .optional()
-                .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))
+                .map_err(|err| map_sql_err("读取检查点清单", err))
             })
             .map_err(|err| AiError::StorageFailed {
                 target: "ai_checkpoints".to_owned(),
@@ -171,7 +172,7 @@ impl AiStore {
                        updated_at_ms = excluded.updated_at_ms",
                     params![manifest.conversation_id, payload, uow.now_ms()],
                 )
-                .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                .map_err(|err| map_sql_err("写入检查点清单", err))?;
                 Ok(())
             })
             .map_err(|err| AiError::StorageFailed {

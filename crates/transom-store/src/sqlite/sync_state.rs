@@ -1,9 +1,9 @@
 //! 同步元数据、增量变更日志（`change_log`）与冲突记录（`sync_conflicts`）的消费仓储。
 
 use rusqlite::params;
-use transom_core::{AppError, ErrorCode};
+use transom_core::AppError;
 
-use crate::db::DbHandle;
+use crate::db::{DbHandle, map_sql_err};
 
 /// 默认软删除墓碑与已推送变更日志保留期（30 天，毫秒）。
 pub const DEFAULT_TOMBSTONE_RETENTION_MS: i64 = 30 * 24 * 3600 * 1000;
@@ -120,7 +120,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
                     })
                 },
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))
+            .map_err(|e| map_sql_err("读取 sync_meta 同步元数据", e))
         })
     }
 
@@ -163,7 +163,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
 
             let mut stmt = conn
                 .prepare(&sql)
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备查询增量变更日志语句", e))?;
             let rows = stmt
                 .query_map(rusqlite::params_from_iter(bind_values), |row| {
                     Ok(ChangeLogRecord {
@@ -176,10 +176,10 @@ impl SyncStateRepository for SqliteSyncStateStore {
                         created_at_ms: row.get(6)?,
                     })
                 })
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("查询增量变更日志", e))?;
             let mut out = Vec::new();
             for item in rows {
-                out.push(item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?);
+                out.push(item.map_err(|e| map_sql_err("读取变更日志行", e))?);
             }
             Ok(out)
         })
@@ -191,7 +191,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
                 "UPDATE sync_meta SET last_pushed_seq = MAX(last_pushed_seq, ?1), remote_cursor = ?2 WHERE id = 1",
                 params![seq, remote_cursor],
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("推进已推送同步游标", e))?;
             Ok(())
         })
     }
@@ -213,7 +213,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
                     uow.now_ms(),
                 ],
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("登记同步冲突记录", e))?;
             Ok(())
         })
     }
@@ -227,7 +227,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
                      WHERE status = 'pending'
                      ORDER BY created_at_ms ASC",
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备查询待处理冲突语句", e))?;
             let rows = stmt
                 .query_map([], |row| {
                     Ok(SyncConflictRecord {
@@ -242,10 +242,10 @@ impl SyncStateRepository for SqliteSyncStateStore {
                         created_at_ms: row.get(8)?,
                     })
                 })
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("查询待处理冲突", e))?;
             let mut out = Vec::new();
             for item in rows {
-                out.push(item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?);
+                out.push(item.map_err(|e| map_sql_err("读取冲突记录行", e))?);
             }
             Ok(out)
         })
@@ -257,7 +257,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
                 "UPDATE sync_conflicts SET status = ?1 WHERE id = ?2",
                 params![resolution, id],
             )
-            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            .map_err(|e| map_sql_err("更新同步冲突解决状态", e))?;
             Ok(())
         })
     }
@@ -273,7 +273,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
                     [],
                     |r| r.get(0),
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("读取已推送同步水位线", e))?;
             let cutoff_ms = uow.now_ms().saturating_sub(retention_ms.max(0));
 
             // 1. 仅清理属于当前同步作用域、已推送到远端且超过保留期的 change_log 记录。
@@ -292,7 +292,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
             del_sql.push(')');
             let deleted_change_logs = uow
                 .execute(&del_sql, rusqlite::params_from_iter(bind_values))
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("清理过期变更日志", e))?;
 
             // 2. 物理清除作用域内对应表的过期软删除墓碑（前提：不存在尚未推送的对应实体变更）。
             let mut purged_tombstones = 0usize;
@@ -311,7 +311,7 @@ impl SyncStateRepository for SqliteSyncStateStore {
                 );
                 let removed = uow
                     .execute(&sql, params![cutoff_ms, last_pushed_seq, ty])
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("清理过期软删除墓碑", e))?;
                 purged_tombstones = purged_tombstones.saturating_add(removed);
             }
 

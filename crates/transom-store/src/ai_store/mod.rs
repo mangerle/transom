@@ -24,7 +24,7 @@ use transom_ai_contracts::{AiError, AiSettings, ConversationSummary, SkillDefini
 use transom_core::{AppError, SecretKey, SecretStore};
 use zeroize::Zeroizing;
 
-use crate::db::{ChangeOp, DbHandle};
+use crate::db::{ChangeOp, DbHandle, map_sql_err};
 
 /// AI 配置文件允许读取的最大字节数。
 const MAX_AI_CONFIG_BYTES: u64 = 1024 * 1024;
@@ -89,7 +89,7 @@ impl AiStore {
                     |row| row.get(0),
                 )
                 .optional()
-                .map_err(|err| AppError::with_detail(transom_core::ErrorCode::Io, err.to_string()))
+                .map_err(|err| map_sql_err("读取 AI 配置", err))
             })
             .map_err(|err| AiError::StorageFailed {
                 target: "ai_settings".to_owned(),
@@ -145,7 +145,7 @@ impl AiStore {
                        updated_at_ms = excluded.updated_at_ms",
                     params![payload, rev, uow.now_ms()],
                 )
-                .map_err(|err| AppError::with_detail(transom_core::ErrorCode::Io, err.to_string()))?;
+                .map_err(|err| map_sql_err("写入 AI 配置", err))?;
                 uow.record_change("ai_settings", "default", ChangeOp::Upsert, rev, &payload)
             })
             .map_err(|err| AiError::StorageFailed {

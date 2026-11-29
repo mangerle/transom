@@ -8,7 +8,7 @@ use transom_ai_contracts::{AiError, ConversationSummary, SessionEntry, SessionSc
 use transom_core::{AppError, ErrorCode};
 
 use super::AiStore;
-use crate::db::{ChangeOp, UnitOfWork};
+use crate::db::{ChangeOp, UnitOfWork, map_sql_err};
 
 /// 单条会话记录的最大体积，避免一次超长工具输出撑爆数据库事务。
 const MAX_SESSION_ENTRY_BYTES: usize = 4 * 1024 * 1024;
@@ -29,13 +29,13 @@ impl AiStore {
                          WHERE deleted_at_ms IS NULL
                          ORDER BY updated_at_ms DESC, rowid DESC",
                     )
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("准备查询 AI 对话索引语句", e))?;
                 let rows = stmt
                     .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("查询 AI 对话索引", e))?;
                 let mut out = Vec::new();
                 for item in rows {
-                    let json = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    let json = item.map_err(|e| map_sql_err("读取 AI 对话索引行", e))?;
                     if let Ok(summary) = serde_json::from_str::<ConversationSummary>(&json) {
                         out.push(summary);
                     }
@@ -109,7 +109,7 @@ impl AiStore {
                         rev,
                     ],
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                 uow.record_change("ai_conversation", &summary.id, ChangeOp::Upsert, rev, &json)
             })
             .map_err(|err| AiError::StorageFailed {
@@ -168,12 +168,12 @@ impl AiStore {
                          WHERE id = ?3 AND deleted_at_ms IS NULL",
                         params![now_ms, rev, conversation_id],
                     )
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                 uow.execute(
                     "DELETE FROM ai_conversation_entries WHERE conversation_id = ?1",
                     [conversation_id],
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                 if changed > 0 {
                     uow.record_change(
                         "ai_conversation",
@@ -209,10 +209,10 @@ impl AiStore {
                          WHERE conversation_id = ?1
                          ORDER BY seq ASC, rowid ASC",
                     )
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                 let rows = stmt
                     .query_map([conversation_id], |row| row.get::<_, String>(0))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                 let mut buf = String::new();
                 for item in rows {
                     let line = item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
@@ -277,7 +277,7 @@ impl AiStore {
                         [conversation_id],
                         |r| r.get(0),
                     )
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                 let now_ms = uow.now_ms();
                 for (entry, line) in &encoded {
                     let rev = uow.next_revision()?;
@@ -295,7 +295,7 @@ impl AiStore {
                             now_ms
                         ],
                     )
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                     uow.record_change("ai_entry", &entry.id, ChangeOp::Upsert, rev, line)?;
                     next_seq += 1;
                 }
@@ -330,7 +330,7 @@ impl AiStore {
                         |r| r.get(0),
                     )
                     .optional()
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("写入 AI 对话摘要", e))?;
                 let Some(raw) = raw else {
                     return Ok(());
                 };

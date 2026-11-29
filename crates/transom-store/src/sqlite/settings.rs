@@ -13,7 +13,8 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value};
 use transom_core::{AppError, AppSettings, ErrorCode, SettingsStore};
 
-use crate::db::{ChangeOp, DbHandle};
+use super::sync_helpers::ser_err;
+use crate::db::{ChangeOp, DbHandle, map_sql_err};
 
 const LEGACY_SETTINGS_ROW_KEY: &str = "app_settings";
 const DOMAIN_APPEARANCE: &str = "domain:appearance";
@@ -105,18 +106,17 @@ impl SettingsStore for SqliteSettingsStore {
                         "SELECT key, value_json FROM app_settings
                          WHERE key IN ('domain:appearance', 'domain:terminal', 'domain:sync', 'local:device')",
                     )
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("准备查询设置域语句", e))?;
                 let rows = stmt
                     .query_map([], |row| {
                         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                     })
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("查询设置域", e))?;
                 for item in rows {
-                    let (_key, raw) =
-                        item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    let (_key, raw) = item.map_err(|e| map_sql_err("读取设置域行", e))?;
                     found_domain = true;
-                    let part: Value = serde_json::from_str(&raw)
-                        .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+                    let part: Value =
+                        serde_json::from_str(&raw).map_err(|e| ser_err("反序列化设置域", e))?;
                     if let Value::Object(obj) = part {
                         for (k, v) in obj {
                             merged.insert(k, v);
@@ -127,7 +127,7 @@ impl SettingsStore for SqliteSettingsStore {
 
             if found_domain {
                 return serde_json::from_value(Value::Object(merged))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()));
+                    .map_err(|e| ser_err("合并设置域快照", e));
             }
 
             // 兼容旧版单行整包存储（key = 'app_settings'）。
@@ -138,10 +138,9 @@ impl SettingsStore for SqliteSettingsStore {
                     |row| row.get(0),
                 )
                 .optional()
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("读取旧版整包设置", e))?;
             match legacy_raw {
-                Some(json) => serde_json::from_str(&json)
-                    .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string())),
+                Some(json) => serde_json::from_str(&json).map_err(|e| ser_err("反序列化旧版设置", e)),
                 None => Ok(AppSettings::default()),
             }
         })
@@ -172,7 +171,7 @@ impl SettingsStore for SqliteSettingsStore {
             let now_ms = uow.now_ms();
             let mut select_stmt = uow
                 .prepare_cached("SELECT value_json FROM app_settings WHERE key = ?1")
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备查询设置域语句", e))?;
             let mut upsert_stmt = uow
                 .prepare_cached(
                     "INSERT INTO app_settings (key, value_json, revision, updated_at_ms)
@@ -182,24 +181,24 @@ impl SettingsStore for SqliteSettingsStore {
                        revision = excluded.revision,
                        updated_at_ms = excluded.updated_at_ms",
                 )
-                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                .map_err(|e| map_sql_err("准备写入设置域语句", e))?;
 
             for (domain, map) in buckets {
                 let domain_key = domain.key();
                 let syncable = domain.is_syncable();
                 let json = serde_json::to_string(&Value::Object(map))
-                    .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+                    .map_err(|e| ser_err("序列化设置域", e))?;
                 let existing: Option<String> = select_stmt
                     .query_row([domain_key], |row| row.get(0))
                     .optional()
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("读取现有设置域", e))?;
                 if existing.as_deref() == Some(json.as_str()) {
                     continue;
                 }
                 let rev = if syncable { uow.next_revision()? } else { 0 };
                 upsert_stmt
                     .execute(params![domain_key, json, rev, now_ms])
-                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                    .map_err(|e| map_sql_err("写入设置域", e))?;
                 if syncable {
                     uow.record_change(
                         "app_settings_domain",

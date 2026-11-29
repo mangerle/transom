@@ -10,9 +10,9 @@ use transom_ai_contracts::{
     AiError, MAX_MEMORY_BYTES, MemorySnapshot, SkillDefinition, delete_custom_skill,
     import_skill_from_path, read_memory_file_limited, resolve_sandbox_path, save_custom_skill,
 };
-use transom_core::{AppError, ErrorCode};
 
 use super::{AiStore, resolve_id_file_path};
+use crate::db::map_sql_err;
 use crate::file_io::write_atomic;
 
 impl AiStore {
@@ -171,7 +171,7 @@ impl AiStore {
                             uow.now_ms(),
                         ],
                     )
-                    .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                    .map_err(|err| map_sql_err("更新 AI 用量统计", err))?;
                     Ok(())
                 })
                 .map_err(|err| AiError::StorageFailed {
@@ -192,7 +192,7 @@ impl AiStore {
                         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                     )
                     .optional()
-                    .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                    .map_err(|err| map_sql_err("更新 AI 用量统计", err))?;
                 Ok(match row {
                     Some((day_key, today, month_key, month)) => AiUsageTotals {
                         day_key,
