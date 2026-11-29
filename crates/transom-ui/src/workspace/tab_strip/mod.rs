@@ -10,12 +10,13 @@ use crate::app::AppShell;
 use crate::divider::{DividerEdge, DividerStyled};
 use crate::palette::Palette;
 use crate::theme::tokens::{control, size};
+use crate::widgets::{IconButton, IconButtonSize};
 use gpui_kit::base::{Tabs, h_flex};
 use gpui_kit::component::Sizable;
-use gpui_kit::component::button::{Button, ButtonVariants, DropdownButton};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::*;
 use transom_ui_icons::AppIcon;
-use transom_ui_icons::AppIconElement;
 use transom_ui_icons::UiIcon;
 
 impl AppShell {
@@ -75,34 +76,45 @@ impl AppShell {
                     .border_color(p.divider(p.border))
                     .divider_edge(DividerEdge::Bottom, p.divider_width)
                     .child({
-                        let action = Button::new("tab-strip-quick-new")
-                            .ghost()
-                            .xsmall()
-                            .child(
-                                AppIconElement::new(AppIcon::Ui(UiIcon::ADD))
-                                    .with_rems(rems(control::COMPACT_ICON)),
-                            )
-                            .accessibility_label(rust_i18n::t!("app.new_local").to_string())
-                            .tooltip(rust_i18n::t!("app.new_local").to_string())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                crate::connection::open_local_terminal(&mut this.state, window, cx);
-                            }));
                         let menu_app = cx.entity().clone();
                         let shells = (*self.state.session.local_shells).clone();
-                        DropdownButton::new("tab-strip-quick-new-shells")
-                            .button(action)
-                            .menu_accessibility_label(
+                        let new_btn = IconButton::new(
+                            "tab-strip-quick-new",
+                            AppIcon::Ui(UiIcon::ADD),
+                            rust_i18n::t!("app.new_local").to_string(),
+                        )
+                        .size(IconButtonSize::Compact)
+                        .render()
+                        .hover(|s| s.bg(p.list_hover))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            crate::connection::open_local_terminal(&mut this.state, window, cx);
+                        }));
+                        let menu_btn = Button::new("tab-strip-quick-new-shells")
+                            .ghost()
+                            .xsmall()
+                            .compact()
+                            .h(rems(control::COMPACT_ICON_BUTTON))
+                            .dropdown_caret(true)
+                            .accessibility_label(
                                 rust_i18n::t!("app.local_shell_choose").to_string(),
                             )
-                            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-                                crate::connection::build_local_terminal_menu(
-                                    menu,
-                                    &menu_app,
-                                    shells.clone(),
-                                    window,
-                                    cx,
-                                )
-                            })
+                            .hover(|s| s.bg(p.list_hover))
+                            .dropdown_menu_with_anchor(
+                                Anchor::TopRight,
+                                move |menu, window, cx| {
+                                    crate::connection::build_local_terminal_menu(
+                                        menu,
+                                        &menu_app,
+                                        shells.clone(),
+                                        window,
+                                        cx,
+                                    )
+                                },
+                            );
+                        h_flex()
+                            .items_center()
+                            .child(new_btn)
+                            .child(menu_btn)
                             .into_any_element()
                     }),
             )
