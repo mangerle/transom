@@ -7,7 +7,8 @@ use parking_lot::Mutex;
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use transom_core::{
-    AppError, Connection, ErrorCode, Session, SessionCatalog, SessionFolder, SessionStore,
+    AppError, Connection, ErrorCode, FolderId, Session, SessionCatalog, SessionFolder, SessionId,
+    SessionStore,
 };
 
 use crate::db::{ChangeOp, DbHandle, UnitOfWork};
@@ -160,6 +161,120 @@ impl SessionStore for SqliteSessionStore {
         *self.last_fingerprint.lock() = Some(fp);
         Ok(())
     }
+
+    fn upsert_session(&self, session: &Session, sort_order: usize) -> Result<(), AppError> {
+        let json = serde_json::to_string(session)
+            .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+        let id = session.id.to_string();
+        let folder_id = session.folder_id.map(|f| f.to_string());
+        let (protocol, host, port) = connection_summary(&session.connection);
+        self.db.write(|uow| {
+            let now_ms = uow.now_ms();
+            let rev = uow.next_revision()?;
+            let mut stmt = uow
+                .prepare_cached(
+                    "INSERT INTO sessions
+                     (id, folder_id, name, protocol, host, port, sort_order, data_json, revision, updated_at_ms, deleted_at_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL)
+                     ON CONFLICT(id) DO UPDATE SET
+                       folder_id = excluded.folder_id,
+                       name = excluded.name,
+                       protocol = excluded.protocol,
+                       host = excluded.host,
+                       port = excluded.port,
+                       sort_order = excluded.sort_order,
+                       data_json = excluded.data_json,
+                       revision = excluded.revision,
+                       updated_at_ms = excluded.updated_at_ms,
+                       deleted_at_ms = NULL",
+                )
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            stmt.execute(params![
+                id,
+                folder_id,
+                session.name,
+                protocol,
+                host,
+                i64::from(port),
+                sort_order as i64,
+                json,
+                rev,
+                now_ms
+            ])
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            uow.record_change("session", &id, ChangeOp::Upsert, rev, &json)
+        })?;
+        *self.last_fingerprint.lock() = None;
+        Ok(())
+    }
+
+    fn delete_session(&self, id: SessionId) -> Result<(), AppError> {
+        let id_str = id.to_string();
+        soft_delete_catalog_entity(&self.db, "sessions", "session", &id_str)?;
+        *self.last_fingerprint.lock() = None;
+        Ok(())
+    }
+
+    fn upsert_folder(&self, folder: &SessionFolder, sort_order: usize) -> Result<(), AppError> {
+        let json = serde_json::to_string(folder)
+            .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
+        let id = folder.id.to_string();
+        let parent_id = folder.parent.map(|p| p.to_string());
+        self.db.write(|uow| {
+            let now_ms = uow.now_ms();
+            let rev = uow.next_revision()?;
+            let mut stmt = uow
+                .prepare_cached(
+                    "INSERT INTO session_folders
+                     (id, parent_id, name, sort_order, data_json, revision, updated_at_ms, deleted_at_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
+                     ON CONFLICT(id) DO UPDATE SET
+                       parent_id = excluded.parent_id,
+                       name = excluded.name,
+                       sort_order = excluded.sort_order,
+                       data_json = excluded.data_json,
+                       revision = excluded.revision,
+                       updated_at_ms = excluded.updated_at_ms,
+                       deleted_at_ms = NULL",
+                )
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            stmt.execute(params![id, parent_id, folder.name, sort_order as i64, json, rev, now_ms])
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            uow.record_change("session_folder", &id, ChangeOp::Upsert, rev, &json)
+        })?;
+        *self.last_fingerprint.lock() = None;
+        Ok(())
+    }
+
+    fn delete_folder(&self, id: FolderId) -> Result<(), AppError> {
+        let id_str = id.to_string();
+        soft_delete_catalog_entity(&self.db, "session_folders", "session_folder", &id_str)?;
+        *self.last_fingerprint.lock() = None;
+        Ok(())
+    }
+}
+
+fn soft_delete_catalog_entity(
+    db: &DbHandle,
+    table: &str,
+    entity_type: &str,
+    id: &str,
+) -> Result<(), AppError> {
+    db.write(|uow| {
+        let now_ms = uow.now_ms();
+        let rev = uow.next_revision()?;
+        let sql = format!(
+            "UPDATE {table} SET deleted_at_ms = ?1, updated_at_ms = ?1, revision = ?2
+             WHERE id = ?3 AND deleted_at_ms IS NULL"
+        );
+        let changed = uow
+            .execute(&sql, params![now_ms, rev, id])
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+        if changed > 0 {
+            uow.record_change(entity_type, id, ChangeOp::Delete, rev, "")?;
+        }
+        Ok(())
+    })
 }
 
 fn save_folders(
@@ -405,5 +520,41 @@ mod tests {
         let empty = SessionCatalog::default();
         sessions.save(&empty).expect("清空会话目录失败");
         assert!(sessions.load().expect("读取空目录失败").sessions.is_empty());
+    }
+
+    #[test]
+    fn incremental_session_and_folder_ops_bypass_full_catalog_save() {
+        let db = DbHandle::open_in_memory().expect("初始化内存库失败");
+        let store = SqliteSessionStore::new(db.clone());
+
+        let folder = SessionFolder::new("Ops", None);
+        let mut session = Session::new(
+            "db-1",
+            Connection::Ssh(SshConnection::new("10.0.0.2", "ubuntu")),
+        );
+        session.folder_id = Some(folder.id);
+
+        store.upsert_folder(&folder, 0).expect("增量插入文件夹失败");
+        store.upsert_session(&session, 0).expect("增量插入会话失败");
+
+        let loaded = store.load().expect("读取目录失败");
+        assert_eq!(loaded.folders.len(), 1);
+        assert_eq!(loaded.sessions.len(), 1);
+        assert_eq!(loaded.sessions[0].name, "db-1");
+
+        store.delete_session(session.id).expect("增量删除会话失败");
+        store.delete_folder(folder.id).expect("增量删除文件夹失败");
+
+        let after_del = store.load().expect("删除后读取目录失败");
+        assert!(after_del.folders.is_empty());
+        assert!(after_del.sessions.is_empty());
+
+        let log_count: i64 = db
+            .read(|c| {
+                c.query_row("SELECT COUNT(*) FROM change_log", [], |r| r.get(0))
+                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+            })
+            .expect("查询 change_log 失败");
+        assert_eq!(log_count, 4);
     }
 }

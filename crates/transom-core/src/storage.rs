@@ -3,20 +3,66 @@ use crate::backup::{
     SecretRestoreReport,
 };
 use crate::error::AppError;
-use crate::model::catalog::SessionCatalog;
+use crate::ids::{FolderId, SessionId};
+use crate::model::catalog::{SessionCatalog, SessionFolder};
 use crate::model::git::GitRegistry;
+use crate::model::session::Session;
 use crate::model::settings::AppSettings;
 use crate::secrets::SecretKey;
 use std::path::Path;
 use zeroize::Zeroizing;
 
-/// 会话与文件夹的一次性完整读写契约。
+/// 会话与文件夹的持久化读写契约。
 ///
-/// 二者共享同一个 `sessions.json`，合并为一个快照可避免分别保存时出现
-/// “文件夹已落盘、会话尚未落盘”的撕裂状态。
+/// 支持全量快照读写（用于冷启动加载与备份合并）以及单条增删的细粒度增量操作
+/// （避免每次单条修改都全量序列化整个目录）。
 pub trait SessionStore: Send + Sync {
     fn load(&self) -> Result<SessionCatalog, AppError>;
     fn save(&self, catalog: &SessionCatalog) -> Result<(), AppError>;
+
+    /// 增量插入或更新单个会话（默认回退为全量读写，SQLite 实现为 O(1) 单行更新）。
+    fn upsert_session(&self, session: &Session, _sort_order: usize) -> Result<(), AppError> {
+        let mut catalog = self.load()?;
+        if let Some(slot) = catalog.sessions.iter_mut().find(|s| s.id == session.id) {
+            *slot = session.clone();
+        } else {
+            catalog.sessions.push(session.clone());
+        }
+        self.save(&catalog)
+    }
+
+    /// 增量删除单个会话（默认回退为全量读写，SQLite 实现为 O(1) 单行软删除）。
+    fn delete_session(&self, id: SessionId) -> Result<(), AppError> {
+        let mut catalog = self.load()?;
+        let before = catalog.sessions.len();
+        catalog.sessions.retain(|s| s.id != id);
+        if catalog.sessions.len() != before {
+            self.save(&catalog)?;
+        }
+        Ok(())
+    }
+
+    /// 增量插入或更新单个文件夹（默认回退为全量读写，SQLite 实现为 O(1) 单行更新）。
+    fn upsert_folder(&self, folder: &SessionFolder, _sort_order: usize) -> Result<(), AppError> {
+        let mut catalog = self.load()?;
+        if let Some(slot) = catalog.folders.iter_mut().find(|f| f.id == folder.id) {
+            *slot = folder.clone();
+        } else {
+            catalog.folders.push(folder.clone());
+        }
+        self.save(&catalog)
+    }
+
+    /// 增量删除单个文件夹（默认回退为全量读写，SQLite 实现为 O(1) 单行软删除）。
+    fn delete_folder(&self, id: FolderId) -> Result<(), AppError> {
+        let mut catalog = self.load()?;
+        let before = catalog.folders.len();
+        catalog.folders.retain(|f| f.id != id);
+        if catalog.folders.len() != before {
+            self.save(&catalog)?;
+        }
+        Ok(())
+    }
 }
 
 /// Git 项目登记表存储（项目 + 分组一起读写）。
