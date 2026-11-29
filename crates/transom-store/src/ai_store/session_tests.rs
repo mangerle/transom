@@ -1,16 +1,13 @@
 //! `AiStore` 会话索引与树状 JSONL 读写单元测试。
 
 use super::super::AiStore;
-use super::{MAX_SESSION_ENTRY_BYTES, MAX_SESSION_JSONL_BYTES};
+use super::MAX_SESSION_ENTRY_BYTES;
 use transom_ai_contracts::{
     ChatRole, ConversationSummary, SessionEntry, SessionEntryKind, SessionScope,
 };
 
-#[cfg(unix)]
 #[test]
-fn session_jsonl_is_owner_only() {
-    use std::os::unix::fs::PermissionsExt as _;
-
+fn sqlite_session_persists_across_reopen() {
     let dir = tempfile::tempdir().expect("创建临时目录失败");
     let store = AiStore::with_root(dir.path().to_path_buf());
     let entry = SessionEntry::new(
@@ -22,13 +19,12 @@ fn session_jsonl_is_owner_only() {
     store
         .append_session_entry("private-conv", &entry)
         .expect("追加会话失败");
-    let path = dir.path().join("sessions").join("private-conv.jsonl");
-    let mode = std::fs::metadata(path)
-        .expect("读取会话文件属性失败")
-        .permissions()
-        .mode()
-        & 0o777;
-    assert_eq!(mode, 0o600);
+
+    let reopened = AiStore::with_root(dir.path().to_path_buf());
+    let tree = reopened
+        .load_session_tree("private-conv")
+        .expect("重开后读取会话树失败");
+    assert_eq!(tree.all_entries().len(), 1);
 }
 
 #[test]
@@ -50,23 +46,6 @@ fn rejects_oversized_session_entry_before_write() {
         .append_session_entry("oversized", &entry)
         .expect_err("超长记录必须被拒绝");
     assert!(error.to_string().contains("单条会话记录超过体积上限"));
-    assert!(!dir.path().join("sessions").join("oversized.jsonl").exists());
-}
-
-#[test]
-fn rejects_oversized_session_file_before_read() {
-    let dir = tempfile::tempdir().expect("创建临时目录失败");
-    let store = AiStore::with_root(dir.path().to_path_buf());
-    let sessions = dir.path().join("sessions");
-    std::fs::create_dir_all(&sessions).expect("创建会话目录失败");
-    let path = sessions.join("oversized.jsonl");
-    let file = std::fs::File::create(&path).expect("创建会话文件失败");
-    file.set_len(MAX_SESSION_JSONL_BYTES + 1)
-        .expect("扩展会话文件失败");
-    let error = store
-        .load_session_tree("oversized")
-        .expect_err("超大文件必须被拒绝");
-    assert!(error.to_string().contains("会话文件超过体积上限"));
 }
 
 #[test]
@@ -205,7 +184,7 @@ fn session_index_and_jsonl_roundtrip() {
 }
 
 #[test]
-fn incremental_index_ops_replay_and_compact_at_threshold() {
+fn sqlite_index_persists_across_reopen_and_updates_leaf() {
     let dir = tempfile::tempdir().expect("创建临时目录失败");
     let root = dir.path().to_path_buf();
     let store = AiStore::with_root(root.clone());
@@ -225,16 +204,13 @@ fn incremental_index_ops_replay_and_compact_at_threshold() {
     store
         .rename_conversation("c-1", "重命名标题")
         .expect("重命名失败");
-    assert!(root.join("index.ops.jsonl").exists());
 
-    // 新建存储实例模拟冷启动回放增量日志
     let reopened = AiStore::with_root(root.clone());
     let items = reopened.list_all_conversations().expect("冷启动加载失败");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, "重命名标题");
 
-    // 连续写入直到恰好触发阈值合并（前面已有 upsert + rename 共 2 条增量）
-    for idx in 0..(super::INDEX_COMPACT_THRESHOLD - 2) {
+    for idx in 0..10 {
         store
             .update_conversation_leaf(
                 "c-1",
@@ -243,11 +219,9 @@ fn incremental_index_ops_replay_and_compact_at_threshold() {
             )
             .expect("更新叶节点失败");
     }
-    assert!(root.join("index.json").exists());
-    assert!(!root.join("index.ops.jsonl").exists());
 
     let after = AiStore::with_root(root)
         .list_all_conversations()
-        .expect("合并后读取失败");
-    assert_eq!(after[0].active_leaf_id.as_deref(), Some("leaf-61"));
+        .expect("重开后读取失败");
+    assert_eq!(after[0].active_leaf_id.as_deref(), Some("leaf-9"));
 }

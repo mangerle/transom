@@ -1,0 +1,381 @@
+//! 同步元数据、增量变更日志（`change_log`）与冲突记录（`sync_conflicts`）的消费仓储。
+
+use rusqlite::params;
+use transom_core::{AppError, ErrorCode};
+
+use crate::db::DbHandle;
+
+/// 默认软删除墓碑与已推送变更日志保留期（30 天，毫秒）。
+pub const DEFAULT_TOMBSTONE_RETENTION_MS: i64 = 30 * 24 * 3600 * 1000;
+
+/// 增量日志与过期软删除墓碑垃圾回收报告。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GcReport {
+    pub deleted_change_logs: usize,
+    pub purged_tombstones: usize,
+}
+
+/// 本机同步元数据快照。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncMetaRecord {
+    pub device_id: String,
+    pub local_revision: i64,
+    pub last_pushed_seq: i64,
+    pub remote_cursor: String,
+}
+
+/// 单条增量变更日志记录。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangeLogRecord {
+    pub seq: i64,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub op: String,
+    pub revision: i64,
+    pub payload_hash: String,
+    pub created_at_ms: i64,
+}
+
+/// 待登记的同步冲突输入。
+#[derive(Clone, Debug)]
+pub struct SyncConflictInput {
+    pub id: String,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub local_revision: i64,
+    pub remote_revision: i64,
+    pub local_json: String,
+    pub remote_json: String,
+}
+
+/// 已持久化的同步冲突记录。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncConflictRecord {
+    pub id: String,
+    pub entity_type: String,
+    pub entity_id: String,
+    pub local_revision: i64,
+    pub remote_revision: i64,
+    pub local_json: String,
+    pub remote_json: String,
+    pub status: String,
+    pub created_at_ms: i64,
+}
+
+/// 同步状态、增量日志与冲突管理仓储接口（供 `transom-sync` 消费）。
+pub trait SyncStateRepository: Send + Sync {
+    /// 读取本机同步元数据（设备 ID、当前修订号、已推送游标）。
+    fn meta(&self) -> Result<SyncMetaRecord, AppError>;
+    /// 查询序号严格大于 `after_seq` 的增量变更记录（按 `seq` 升序）。
+    fn list_changes_since(&self, after_seq: i64, limit: usize) -> Result<Vec<ChangeLogRecord>, AppError>;
+    /// 推进已推送的变更日志序号与远端游标。
+    fn advance_pushed_seq(&self, seq: i64, remote_cursor: &str) -> Result<(), AppError>;
+    /// 登记一条同步冲突记录。
+    fn record_conflict(&self, conflict: SyncConflictInput) -> Result<(), AppError>;
+    /// 查询全部待处理（`status = 'pending'`）的同步冲突。
+    fn list_pending_conflicts(&self) -> Result<Vec<SyncConflictRecord>, AppError>;
+    /// 标记指定冲突已解决（如 `'resolved_local'` / `'resolved_remote'`）。
+    fn resolve_conflict(&self, id: &str, resolution: &str) -> Result<(), AppError>;
+    /// 按已推送水位线（`seq <= last_pushed_seq`）与时间窗口清理过期变更日志和软删除墓碑。
+    fn run_gc(&self, retention_ms: i64) -> Result<GcReport, AppError>;
+}
+
+/// SQLite 实现的同步状态与变更日志消费仓储。
+pub struct SqliteSyncStateStore {
+    db: DbHandle,
+}
+
+impl SqliteSyncStateStore {
+    /// 使用共享数据库句柄构造同步状态仓储。
+    pub fn new(db: DbHandle) -> Self {
+        Self { db }
+    }
+}
+
+impl SyncStateRepository for SqliteSyncStateStore {
+    fn meta(&self) -> Result<SyncMetaRecord, AppError> {
+        self.db.read(|conn| {
+            conn.query_row(
+                "SELECT device_id, local_revision, last_pushed_seq, remote_cursor FROM sync_meta WHERE id = 1",
+                [],
+                |row| {
+                    Ok(SyncMetaRecord {
+                        device_id: row.get(0)?,
+                        local_revision: row.get(1)?,
+                        last_pushed_seq: row.get(2)?,
+                        remote_cursor: row.get(3)?,
+                    })
+                },
+            )
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))
+        })
+    }
+
+    fn list_changes_since(
+        &self,
+        after_seq: i64,
+        limit: usize,
+    ) -> Result<Vec<ChangeLogRecord>, AppError> {
+        self.db.read(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT seq, entity_type, entity_id, op, revision, payload_hash, created_at_ms
+                     FROM change_log
+                     WHERE seq > ?1
+                     ORDER BY seq ASC
+                     LIMIT ?2",
+                )
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            let rows = stmt
+                .query_map(params![after_seq, limit as i64], |row| {
+                    Ok(ChangeLogRecord {
+                        seq: row.get(0)?,
+                        entity_type: row.get(1)?,
+                        entity_id: row.get(2)?,
+                        op: row.get(3)?,
+                        revision: row.get(4)?,
+                        payload_hash: row.get(5)?,
+                        created_at_ms: row.get(6)?,
+                    })
+                })
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            let mut out = Vec::new();
+            for item in rows {
+                out.push(item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?);
+            }
+            Ok(out)
+        })
+    }
+
+    fn advance_pushed_seq(&self, seq: i64, remote_cursor: &str) -> Result<(), AppError> {
+        self.db.write(|uow| {
+            uow.execute(
+                "UPDATE sync_meta SET last_pushed_seq = MAX(last_pushed_seq, ?1), remote_cursor = ?2 WHERE id = 1",
+                params![seq, remote_cursor],
+            )
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn record_conflict(&self, conflict: SyncConflictInput) -> Result<(), AppError> {
+        self.db.write(|uow| {
+            uow.execute(
+                "INSERT OR REPLACE INTO sync_conflicts
+                 (id, entity_type, entity_id, local_revision, remote_revision, local_json, remote_json, status, created_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8)",
+                params![
+                    conflict.id,
+                    conflict.entity_type,
+                    conflict.entity_id,
+                    conflict.local_revision,
+                    conflict.remote_revision,
+                    conflict.local_json,
+                    conflict.remote_json,
+                    uow.now_ms(),
+                ],
+            )
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn list_pending_conflicts(&self) -> Result<Vec<SyncConflictRecord>, AppError> {
+        self.db.read(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, entity_type, entity_id, local_revision, remote_revision, local_json, remote_json, status, created_at_ms
+                     FROM sync_conflicts
+                     WHERE status = 'pending'
+                     ORDER BY created_at_ms ASC",
+                )
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok(SyncConflictRecord {
+                        id: row.get(0)?,
+                        entity_type: row.get(1)?,
+                        entity_id: row.get(2)?,
+                        local_revision: row.get(3)?,
+                        remote_revision: row.get(4)?,
+                        local_json: row.get(5)?,
+                        remote_json: row.get(6)?,
+                        status: row.get(7)?,
+                        created_at_ms: row.get(8)?,
+                    })
+                })
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            let mut out = Vec::new();
+            for item in rows {
+                out.push(item.map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?);
+            }
+            Ok(out)
+        })
+    }
+
+    fn resolve_conflict(&self, id: &str, resolution: &str) -> Result<(), AppError> {
+        self.db.write(|uow| {
+            uow.execute(
+                "UPDATE sync_conflicts SET status = ?1 WHERE id = ?2",
+                params![resolution, id],
+            )
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            Ok(())
+        })
+    }
+
+    fn run_gc(&self, retention_ms: i64) -> Result<GcReport, AppError> {
+        self.db.write(|uow| {
+            let last_pushed_seq: i64 = uow
+                .query_row(
+                    "SELECT last_pushed_seq FROM sync_meta WHERE id = 1",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            let cutoff_ms = uow.now_ms().saturating_sub(retention_ms.max(0));
+
+            // 1. 仅清理已推送到远端且超过保留期的 change_log 记录。
+            let deleted_change_logs = uow
+                .execute(
+                    "DELETE FROM change_log WHERE seq <= ?1 AND created_at_ms < ?2",
+                    params![last_pushed_seq, cutoff_ms],
+                )
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+
+            // 2. 物理清除过期软删除墓碑（前提：不存在尚未推送的对应实体变更）。
+            let tables = [
+                ("sessions", "id"),
+                ("session_folders", "id"),
+                ("known_hosts", "host_key"),
+                ("api_projects", "id"),
+                ("ai_conversations", "id"),
+            ];
+            let mut purged_tombstones = 0usize;
+            for (table, id_col) in tables {
+                let sql = format!(
+                    "DELETE FROM {table}
+                     WHERE deleted_at_ms IS NOT NULL
+                       AND deleted_at_ms < ?1
+                       AND NOT EXISTS (
+                           SELECT 1 FROM change_log
+                           WHERE seq > ?2 AND entity_id = {table}.{id_col}
+                       )"
+                );
+                let removed = uow
+                    .execute(&sql, params![cutoff_ms, last_pushed_seq])
+                    .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+                purged_tombstones = purged_tombstones.saturating_add(removed);
+            }
+
+            Ok(GcReport {
+                deleted_change_logs,
+                purged_tombstones,
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SqliteSyncStateStore, SyncConflictInput, SyncStateRepository};
+    use crate::db::{ChangeOp, DbHandle};
+
+    #[test]
+    fn sync_state_consumes_change_log_and_manages_conflicts() {
+        let db = DbHandle::open_in_memory().expect("初始化内存库失败");
+        db.write(|uow| {
+            let r1 = uow.next_revision()?;
+            uow.record_change("session", "s1", ChangeOp::Upsert, r1, "{}")?;
+            let r2 = uow.next_revision()?;
+            uow.record_change("session", "s2", ChangeOp::Delete, r2, "")
+        })
+        .expect("写入测试变更失败");
+
+        let repo = SqliteSyncStateStore::new(db);
+        let meta = repo.meta().expect("读取 sync_meta 失败");
+        assert_eq!(meta.local_revision, 2);
+        assert_eq!(meta.last_pushed_seq, 0);
+
+        let changes = repo.list_changes_since(0, 10).expect("查询变更失败");
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[1].op, "delete");
+
+        repo.advance_pushed_seq(changes[1].seq, "cursor-2")
+            .expect("推进游标失败");
+        assert!(
+            repo.list_changes_since(changes[1].seq, 10)
+                .expect("查询空变更失败")
+                .is_empty()
+        );
+        assert_eq!(repo.meta().expect("重读 meta 失败").remote_cursor, "cursor-2");
+
+        repo.record_conflict(SyncConflictInput {
+            id: "c1".into(),
+            entity_type: "session".into(),
+            entity_id: "s1".into(),
+            local_revision: 2,
+            remote_revision: 3,
+            local_json: "{}".into(),
+            remote_json: "{}".into(),
+        })
+        .expect("登记冲突失败");
+        assert_eq!(repo.list_pending_conflicts().expect("查冲突失败").len(), 1);
+        repo.resolve_conflict("c1", "resolved_local")
+            .expect("解决冲突失败");
+        assert!(repo.list_pending_conflicts().expect("应无待处理冲突").is_empty());
+    }
+
+    #[test]
+    fn gc_only_purges_pushed_logs_and_expired_tombstones() {
+        let db = DbHandle::open_in_memory().expect("初始化内存库失败");
+        db.write(|uow| {
+            let r1 = uow.next_revision()?;
+            uow.execute(
+                "INSERT INTO sessions (id, name, protocol, host, port, sort_order, data_json, revision, updated_at_ms, deleted_at_ms)
+                 VALUES ('s-old', 'old', 'ssh', 'h', 22, 0, '{}', ?1, 100, 100)",
+                [r1],
+            )
+            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+            uow.execute(
+                "INSERT INTO change_log (entity_type, entity_id, op, revision, payload_hash, created_at_ms)
+                 VALUES ('session', 's-old', 'delete', ?1, 'h1', 100)",
+                [r1],
+            )
+            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+
+            let r2 = uow.next_revision()?;
+            uow.execute(
+                "INSERT INTO sessions (id, name, protocol, host, port, sort_order, data_json, revision, updated_at_ms, deleted_at_ms)
+                 VALUES ('s-unpushed', 'unpushed', 'ssh', 'h', 22, 1, '{}', ?1, 100, 100)",
+                [r2],
+            )
+            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+            uow.execute(
+                "INSERT INTO change_log (entity_type, entity_id, op, revision, payload_hash, created_at_ms)
+                 VALUES ('session', 's-unpushed', 'delete', ?1, 'h2', 100)",
+                [r2],
+            )
+            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+            Ok(())
+        })
+        .expect("构造测试数据失败");
+
+        let repo = SqliteSyncStateStore::new(db.clone());
+        // 仅推进第一条已推送，第二条未推送。
+        repo.advance_pushed_seq(1, "c1").expect("推进游标失败");
+
+        let report = repo.run_gc(1_000).expect("执行 GC 失败");
+        assert_eq!(report.deleted_change_logs, 1);
+        assert_eq!(report.purged_tombstones, 1);
+
+        // 未推送的 s-unpushed 墓碑和变更日志必须保留。
+        let remaining_sessions: i64 = db
+            .read(|c| {
+                c.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+            })
+            .expect("查剩余会话失败");
+        assert_eq!(remaining_sessions, 1);
+    }
+}

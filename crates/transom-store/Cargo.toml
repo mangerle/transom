@@ -27,6 +27,9 @@ zeroize.workspace = true
 # 备份明文格式的 JSON/YAML 双解析（加解密信封本身已上提到 core）。
 serde_yaml_ng.workspace = true
 log.workspace = true
+rusqlite.workspace = true
+uuid.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

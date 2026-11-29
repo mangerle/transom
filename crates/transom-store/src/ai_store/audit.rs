@@ -1,44 +1,22 @@
-//! AI 运维审计日志的受限追加与轮转。
+//! AI 运维审计日志的 SQLite 持久化（本机日志，不写入 `change_log`）。
 
-use std::fs;
-use std::io::Write;
-use std::path::PathBuf;
-
+use rusqlite::params;
 use transom_ai_contracts::{AiAuditEntry, AiError};
-use transom_platform::private_fs;
+use transom_core::{AppError, ErrorCode};
 
 use super::AiStore;
 
-/// 单个审计文件的最大体积。
-const MAX_AUDIT_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// 单条审计记录的最大体积。
 const MAX_AUDIT_ENTRY_BYTES: usize = 1024 * 1024;
-/// 保留的历史审计文件数量。
-const AUDIT_RETAINED_FILES: usize = 5;
+/// 本地保留的最大审计条数。
+const MAX_AUDIT_ROWS: i64 = 20_000;
 
 impl AiStore {
-    /// 追加一条 AI 运维审计记录，并在文件达到上限时轮转。
-    ///
-    /// 审计写入使用进程内串行锁，保证尺寸检查、轮转和追加是一个逻辑事务；
-    /// 历史文件采用 `audit.1.jsonl` 到 `audit.5.jsonl` 的固定序号保留。
+    /// 追加一条 AI 运维审计记录到 `ai_audit_logs` 表，并按上限裁剪最旧记录。
     ///
     /// # Errors
-    /// 审计记录超过单条上限、目录或文件操作失败时返回 [`AiError::StorageFailed`]。
+    /// 审计记录超过单条上限或数据库写入失败时返回 [`AiError::StorageFailed`]。
     pub fn append_audit(&self, entry: &AiAuditEntry) -> Result<(), AiError> {
-        let _guard = self.audit_lock.lock();
-        self.append_audit_with_limits(entry, MAX_AUDIT_FILE_BYTES, AUDIT_RETAINED_FILES)
-    }
-
-    fn append_audit_with_limits(
-        &self,
-        entry: &AiAuditEntry,
-        max_file_bytes: u64,
-        retained_files: usize,
-    ) -> Result<(), AiError> {
-        private_fs::ensure_private_dir(&self.root).map_err(|error| AiError::StorageFailed {
-            target: self.root.display().to_string(),
-            reason: error.to_string(),
-        })?;
         let line = entry.to_json_line()?;
         if line.len() > MAX_AUDIT_ENTRY_BYTES {
             return Err(AiError::StorageFailed {
@@ -49,91 +27,34 @@ impl AiStore {
                 ),
             });
         }
-
-        let path = self.audit_path(0);
-        let current_bytes = match fs::metadata(&path) {
-            Ok(metadata) => metadata.len(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
-            Err(error) => {
-                return Err(AiError::StorageFailed {
-                    target: path.display().to_string(),
-                    reason: error.to_string(),
-                });
-            }
-        };
-        let next_bytes = current_bytes
-            .saturating_add(line.len() as u64)
-            .saturating_add(1);
-        if next_bytes > max_file_bytes && current_bytes > 0 {
-            self.rotate_audit(max_file_bytes, retained_files)?;
-        }
-
-        let path = self.audit_path(0);
-        let mut file =
-            private_fs::open_private_append(&path).map_err(|error| AiError::StorageFailed {
-                target: path.display().to_string(),
-                reason: error.to_string(),
-            })?;
-        writeln!(file, "{line}").map_err(|error| AiError::StorageFailed {
-            target: path.display().to_string(),
-            reason: error.to_string(),
-        })
-    }
-
-    fn rotate_audit(&self, max_file_bytes: u64, retained_files: usize) -> Result<(), AiError> {
-        let retained_files = retained_files.max(1);
-        let oldest = self.audit_path(retained_files);
-        if oldest.exists() {
-            fs::remove_file(&oldest).map_err(|error| AiError::StorageFailed {
-                target: oldest.display().to_string(),
-                reason: error.to_string(),
-            })?;
-        }
-        for index in (1..retained_files).rev() {
-            let from = self.audit_path(index);
-            let to = self.audit_path(index + 1);
-            if !from.exists() {
-                continue;
-            }
-            if to.exists() {
-                fs::remove_file(&to).map_err(|error| AiError::StorageFailed {
-                    target: to.display().to_string(),
-                    reason: error.to_string(),
-                })?;
-            }
-            fs::rename(&from, &to).map_err(|error| AiError::StorageFailed {
-                target: format!("{} -> {}", from.display(), to.display()),
-                reason: error.to_string(),
-            })?;
-        }
-        let current = self.audit_path(0);
-        if current.exists() {
-            let first = self.audit_path(1);
-            if first.exists() {
-                fs::remove_file(&first).map_err(|error| AiError::StorageFailed {
-                    target: first.display().to_string(),
-                    reason: error.to_string(),
-                })?;
-            }
-            fs::rename(&current, &first).map_err(|error| AiError::StorageFailed {
-                target: format!("{} -> {}", current.display(), first.display()),
-                reason: error.to_string(),
-            })?;
-        }
-        log::debug!(
-            "AI 审计日志达到上限，已轮转并保留最近 {} 个历史文件（单文件上限 {} 字节）",
-            retained_files,
-            max_file_bytes
-        );
-        Ok(())
-    }
-
-    fn audit_path(&self, index: usize) -> PathBuf {
-        if index == 0 {
-            self.root.join("audit.jsonl")
-        } else {
-            self.root.join(format!("audit.{index}.jsonl"))
-        }
+        self.db
+            .write(|uow| {
+                uow.execute(
+                    "INSERT INTO ai_audit_logs (conversation_id, tool_name, summary, ok, duration_ms, created_at_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        entry.conversation_id,
+                        entry.tool_name,
+                        entry.summary,
+                        i64::from(entry.ok),
+                        entry.duration_ms as i64,
+                        uow.now_ms(),
+                    ],
+                )
+                .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                uow.execute(
+                    "DELETE FROM ai_audit_logs WHERE id NOT IN (
+                        SELECT id FROM ai_audit_logs ORDER BY id DESC LIMIT ?1
+                     )",
+                    [MAX_AUDIT_ROWS],
+                )
+                .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                Ok(())
+            })
+            .map_err(|err| AiError::StorageFailed {
+                target: "ai_audit_logs".to_owned(),
+                reason: err.to_string(),
+            })
     }
 }
 
@@ -143,40 +64,31 @@ mod tests {
 
     use super::AiStore;
 
-    fn entry(sequence: usize) -> AiAuditEntry {
-        AiAuditEntry {
-            timestamp: format!("2026-11-28T00:00:{sequence:02}Z"),
-            conversation_id: "conv-audit".to_owned(),
-            host_label: "host-a".to_owned(),
-            tool_name: "remote_exec".to_owned(),
-            risk: ToolRisk::SafeRead,
-            summary: "uptime".to_owned(),
-            approved: true,
-            ok: true,
-            duration_ms: 1,
-        }
-    }
-
     #[test]
-    fn rotates_audit_files_with_bounded_retention() {
+    fn appends_audit_entries_to_sqlite() {
         let dir = tempfile::tempdir().expect("创建临时目录失败");
         let store = AiStore::with_root(dir.path().to_path_buf());
-        for sequence in 0..8 {
-            store
-                .append_audit_with_limits(&entry(sequence), 420, 2)
-                .expect("追加审计失败");
+        for sequence in 0..5 {
+            let entry = AiAuditEntry {
+                timestamp: format!("2026-11-28T00:00:{sequence:02}Z"),
+                conversation_id: "conv-audit".to_owned(),
+                host_label: "host-a".to_owned(),
+                tool_name: "remote_exec".to_owned(),
+                risk: ToolRisk::SafeRead,
+                summary: "uptime".to_owned(),
+                approved: true,
+                ok: true,
+                duration_ms: 1,
+            };
+            store.append_audit(&entry).expect("追加审计失败");
         }
-
-        assert!(dir.path().join("audit.jsonl").exists());
-        assert!(dir.path().join("audit.1.jsonl").exists());
-        assert!(dir.path().join("audit.2.jsonl").exists());
-        assert!(!dir.path().join("audit.3.jsonl").exists());
-        for path in [
-            dir.path().join("audit.jsonl"),
-            dir.path().join("audit.1.jsonl"),
-            dir.path().join("audit.2.jsonl"),
-        ] {
-            assert!(std::fs::metadata(path).expect("读取审计文件属性失败").len() <= 420);
-        }
+        let count: i64 = store
+            .db
+            .read(|c| {
+                c.query_row("SELECT COUNT(*) FROM ai_audit_logs", [], |r| r.get(0))
+                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+            })
+            .expect("查询审计计数失败");
+        assert_eq!(count, 5);
     }
 }

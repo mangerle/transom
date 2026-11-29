@@ -17,12 +17,18 @@ use transom_core::{
     SessionStore, SettingsStore,
 };
 
+use crate::db::DbHandle;
+use crate::sqlite::{
+    DEFAULT_TOMBSTONE_RETENTION_MS, SqliteApiProjectStore, SqliteGitProjectStore,
+    SqliteHistoryStore, SqliteKnownHostsStore, SqliteSessionStore, SqliteSettingsStore,
+    SqliteSyncHistoryStore, SqliteSyncStateStore, SyncStateRepository,
+    migrate_legacy_files_if_needed,
+};
 use crate::{
     AiStore, AuditAssetStore, AuditRepository, CatalogBackupService, ComposeAssetStore,
-    ComposeRepository, JsonApiProjectStore, JsonGitProjectStore, JsonHistoryStore,
-    JsonKnownHostsStore, JsonSessionStore, JsonSettingsStore, KeyringSecretStore,
-    RecordingAssetStore, RecordingRepository, SyncHistoryRepository, SyncHistoryStore,
-    ThemeAssetStore, ThemeRepository, paths,
+    ComposeRepository, KeyringSecretStore, RecordingAssetStore, RecordingRepository,
+    ShelfAssetStore, ShelfRepository, SyncHistoryRepository, ThemeAssetStore, ThemeRepository,
+    paths,
 };
 
 /// 内部运行期端点与受管目录路径集合（不暴露根目录）。
@@ -101,11 +107,17 @@ impl RuntimePaths {
     pub fn log_file_path(&self) -> PathBuf {
         self.log_dir().join("transom.log")
     }
+
+    /// Git 离线搁置集（Shelf）资产目录。
+    pub fn shelf_dir(&self) -> PathBuf {
+        self.config_root.join("shelf")
+    }
 }
 
 /// 应用存储装配根：统一初始化并分发各领域仓储句柄。
 #[derive(Clone)]
 pub struct StorageService {
+    pub db: DbHandle,
     pub known_hosts: Arc<dyn KnownHostsStore>,
     pub session_store: Arc<dyn SessionStore>,
     pub settings_store: Arc<dyn SettingsStore>,
@@ -114,6 +126,8 @@ pub struct StorageService {
     pub history: Arc<dyn HistoryStore>,
     pub git_projects: Arc<dyn GitProjectStore>,
     pub api_projects: Arc<dyn ApiProjectStore>,
+    pub shelf_store: Arc<dyn ShelfRepository>,
+    pub sync_state: Arc<dyn SyncStateRepository>,
     pub ai_store: Arc<AiStore>,
     pub sync_history: Arc<dyn SyncHistoryRepository>,
     pub theme_assets: Arc<dyn ThemeRepository>,
@@ -163,24 +177,28 @@ impl StorageService {
         secret_store: Arc<dyn SecretStore>,
         runtime_paths: RuntimePaths,
     ) -> Result<Self, AppError> {
+        let db = DbHandle::open(config_root.join("transom.db"))?;
+        let ai_store = Arc::new(AiStore::with_root_and_db(config_root.join("ai"), db.clone()));
+        migrate_legacy_files_if_needed(&config_root, &db, &ai_store);
+
         let known_hosts: Arc<dyn KnownHostsStore> =
-            Arc::new(JsonKnownHostsStore::new(config_root.join("known_hosts.json"))?);
-        let session_store: Arc<dyn SessionStore> =
-            Arc::new(JsonSessionStore::new(config_root.join("sessions.json")));
+            Arc::new(SqliteKnownHostsStore::new(db.clone()));
+        let session_store: Arc<dyn SessionStore> = Arc::new(SqliteSessionStore::new(db.clone()));
         let settings_store: Arc<dyn SettingsStore> =
-            Arc::new(JsonSettingsStore::new(config_root.join("settings.json")));
+            Arc::new(SqliteSettingsStore::new(db.clone()));
         let backup: Arc<dyn BackupService> =
             Arc::new(CatalogBackupService::new(secret_store.clone()));
-        let history: Arc<dyn HistoryStore> =
-            Arc::new(JsonHistoryStore::new(config_root.join("history.json")));
+        let history: Arc<dyn HistoryStore> = Arc::new(SqliteHistoryStore::new(db.clone()));
         let git_projects: Arc<dyn GitProjectStore> =
-            Arc::new(JsonGitProjectStore::new(config_root.join("git_projects.json")));
+            Arc::new(SqliteGitProjectStore::new(db.clone()));
         let api_projects: Arc<dyn ApiProjectStore> =
-            Arc::new(JsonApiProjectStore::new(config_root.join("api_projects.json")));
-        let ai_store = Arc::new(AiStore::with_root(config_root.join("ai")));
-        let sync_history: Arc<dyn SyncHistoryRepository> = Arc::new(SyncHistoryStore::new(
-            config_root.join("cloud-sync-history.jsonl"),
-        ));
+            Arc::new(SqliteApiProjectStore::new(db.clone()));
+        let shelf_store: Arc<dyn ShelfRepository> =
+            Arc::new(ShelfAssetStore::new(runtime_paths.shelf_dir()));
+        let sync_state: Arc<dyn SyncStateRepository> =
+            Arc::new(SqliteSyncStateStore::new(db.clone()));
+        let sync_history: Arc<dyn SyncHistoryRepository> =
+            Arc::new(SqliteSyncHistoryStore::new(db.clone()));
         let theme_assets: Arc<dyn ThemeRepository> =
             Arc::new(ThemeAssetStore::new(runtime_paths.themes_dir()));
         let compose_assets: Arc<dyn ComposeRepository> =
@@ -191,6 +209,7 @@ impl StorageService {
             Arc::new(AuditAssetStore::new(runtime_paths.audit_dir()));
 
         Ok(Self {
+            db,
             known_hosts,
             session_store,
             settings_store,
@@ -199,6 +218,8 @@ impl StorageService {
             history,
             git_projects,
             api_projects,
+            shelf_store,
+            sync_state,
             ai_store,
             sync_history,
             theme_assets,
@@ -209,9 +230,13 @@ impl StorageService {
         })
     }
 
-    /// 统一停机收尾入口：排空后台存储写线程，并预留数据库 WAL checkpoint 挂接点。
+    /// 统一停机收尾入口：排空后台存储写线程，清理过期同步墓碑，并执行 SQLite WAL checkpoint。
     pub fn shutdown(&self) {
         self.sync_history.shutdown();
+        if let Err(err) = self.sync_state.run_gc(DEFAULT_TOMBSTONE_RETENTION_MS) {
+            log::warn!("停机执行同步变更日志与墓碑 GC 失败: {err}");
+        }
+        self.db.shutdown();
         log::info!("存储服务已完成停机收尾");
     }
 }

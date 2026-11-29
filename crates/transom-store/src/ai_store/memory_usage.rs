@@ -1,6 +1,7 @@
 //! AI 三层记忆、自定义技能目录、审计日志与 Token 用量统计持久化。
 
 use chrono::{DateTime, Local, TimeZone};
+use rusqlite::{OptionalExtension, params};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,6 +10,7 @@ use transom_ai_contracts::{
     AiError, MAX_MEMORY_BYTES, MemorySnapshot, SkillDefinition, delete_custom_skill,
     import_skill_from_path, read_memory_file_limited, resolve_sandbox_path, save_custom_skill,
 };
+use transom_core::{AppError, ErrorCode};
 
 use super::{AiStore, resolve_id_file_path};
 use crate::file_io::write_atomic;
@@ -138,10 +140,10 @@ impl AiStore {
         Ok((totals.today_tokens, totals.month_tokens))
     }
 
-    /// 累加本次推理消耗的 Token 并持久化到 `usage_totals.json`。
+    /// 累加本次推理消耗的 Token 并持久化到 `ai_usage_totals` 表。
     ///
     /// # Errors
-    /// 读取旧统计、序列化或原子写入失败时返回 [`AiError::StorageFailed`]。
+    /// 读取旧统计或写入数据库失败时返回 [`AiError::StorageFailed`]。
     pub fn record_token_usage(&self, added_tokens: u64) -> Result<(u64, u64), AiError> {
         let _guard = self.usage_lock.lock();
         let (day, month) = current_day_and_month_keys();
@@ -150,38 +152,61 @@ impl AiStore {
         if added_tokens > 0 {
             totals.today_tokens = totals.today_tokens.saturating_add(added_tokens);
             totals.month_tokens = totals.month_tokens.saturating_add(added_tokens);
-            let path = self.root.join("usage_totals.json");
-            let payload =
-                serde_json::to_vec_pretty(&totals).map_err(|err| AiError::StorageFailed {
-                    target: path.display().to_string(),
+            self.db
+                .write(|uow| {
+                    uow.execute(
+                        "INSERT INTO ai_usage_totals (id, day_key, today_tokens, month_key, month_tokens, updated_at_ms)
+                         VALUES (1, ?1, ?2, ?3, ?4, ?5)
+                         ON CONFLICT(id) DO UPDATE SET
+                           day_key = excluded.day_key,
+                           today_tokens = excluded.today_tokens,
+                           month_key = excluded.month_key,
+                           month_tokens = excluded.month_tokens,
+                           updated_at_ms = excluded.updated_at_ms",
+                        params![
+                            totals.day_key,
+                            totals.today_tokens as i64,
+                            totals.month_key,
+                            totals.month_tokens as i64,
+                            uow.now_ms(),
+                        ],
+                    )
+                    .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                    Ok(())
+                })
+                .map_err(|err| AiError::StorageFailed {
+                    target: "ai_usage_totals".to_owned(),
                     reason: err.to_string(),
                 })?;
-            write_atomic(&path, &payload).map_err(|err| AiError::StorageFailed {
-                target: path.display().to_string(),
-                reason: err.to_string(),
-            })?;
         }
         Ok((totals.today_tokens, totals.month_tokens))
     }
 
     fn read_usage_totals(&self) -> Result<AiUsageTotals, AiError> {
-        let path = self.root.join("usage_totals.json");
-        let text = match fs::read_to_string(&path) {
-            Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(AiUsageTotals::default());
-            }
-            Err(err) => {
-                return Err(AiError::StorageFailed {
-                    target: path.display().to_string(),
-                    reason: err.to_string(),
-                });
-            }
-        };
-        serde_json::from_str(&text).map_err(|err| AiError::StorageFailed {
-            target: path.display().to_string(),
-            reason: err.to_string(),
-        })
+        self.db
+            .read(|conn| {
+                let row: Option<(String, i64, String, i64)> = conn
+                    .query_row(
+                        "SELECT day_key, today_tokens, month_key, month_tokens FROM ai_usage_totals WHERE id = 1",
+                        [],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    )
+                    .optional()
+                    .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                Ok(match row {
+                    Some((day_key, today, month_key, month)) => AiUsageTotals {
+                        day_key,
+                        today_tokens: today.max(0) as u64,
+                        month_key,
+                        month_tokens: month.max(0) as u64,
+                    },
+                    None => AiUsageTotals::default(),
+                })
+            })
+            .map_err(|err| AiError::StorageFailed {
+                target: "ai_usage_totals".to_owned(),
+                reason: err.to_string(),
+            })
     }
 }
 
@@ -274,10 +299,8 @@ mod tests {
         assert!(store.save_host_memory("host-1", &oversized).is_err());
     }
 
-    #[cfg(unix)]
     #[test]
-    fn audit_log_is_owner_only() {
-        use std::os::unix::fs::PermissionsExt as _;
+    fn audit_log_persists_into_sqlite() {
         use transom_ai_contracts::{AiAuditEntry, ToolRisk};
 
         let dir = tempfile::tempdir().expect("创建临时目录失败");
@@ -295,12 +318,19 @@ mod tests {
                 duration_ms: 1,
             })
             .expect("写入审计失败");
-        let mode = std::fs::metadata(dir.path().join("audit.jsonl"))
-            .expect("读取审计文件属性失败")
-            .permissions()
-            .mode()
-            & 0o777;
-        assert_eq!(mode, 0o600);
+        let count: i64 = store
+            .db
+            .read(|conn| {
+                conn.query_row("SELECT COUNT(*) FROM ai_audit_logs", [], |r| r.get(0))
+                    .map_err(|err| {
+                        transom_core::AppError::with_detail(
+                            transom_core::ErrorCode::Io,
+                            err.to_string(),
+                        )
+                    })
+            })
+            .expect("查询审计条数失败");
+        assert_eq!(count, 1);
     }
 
     #[test]

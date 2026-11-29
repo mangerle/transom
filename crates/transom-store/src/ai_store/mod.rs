@@ -13,21 +13,18 @@ mod session;
 
 pub use knowledge::{KnowledgeDoc, KnowledgeFingerprint};
 
-use std::fs::{self, File};
-use std::io::Read as _;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
 use parking_lot::Mutex;
+use rusqlite::{OptionalExtension, params};
 use transom_ai_contracts::{AiError, AiSettings, ConversationSummary, SkillDefinition};
 use transom_core::{AppError, SecretKey, SecretStore};
 use zeroize::Zeroizing;
 
-use crate::file_io::write_atomic;
-
-/// 会话 JSONL 追加锁的分片桶数量（按 `conversation_id` 哈希隔离不同对话的磁盘写入）。
-const SESSION_LOCK_STRIPES: usize = 16;
+use crate::db::{ChangeOp, DbHandle};
 
 /// AI 配置文件允许读取的最大字节数。
 const MAX_AI_CONFIG_BYTES: u64 = 1024 * 1024;
@@ -35,42 +32,45 @@ const MAX_AI_CONFIG_BYTES: u64 = 1024 * 1024;
 type CachedIndex = (Arc<Vec<ConversationSummary>>, usize);
 type CachedSkills = (Option<SystemTime>, Vec<SkillDefinition>);
 
-/// AI 助手本地数据目录管理器。
-#[derive(Clone, Debug)]
+/// AI 助手本地数据仓储（结构化配置、会话与审计入 SQLite，记忆/技能/检查点正文保留资产目录）。
+#[derive(Clone)]
 pub struct AiStore {
     pub(super) root: PathBuf,
+    pub(super) db: DbHandle,
     pub(super) index_lock: Arc<Mutex<()>>,
     pub(super) index_cache: Arc<Mutex<Option<CachedIndex>>>,
     pub(super) usage_lock: Arc<Mutex<()>>,
     pub(super) checkpoint_lock: Arc<Mutex<()>>,
-    pub(super) session_append_locks: Arc<[Mutex<()>; SESSION_LOCK_STRIPES]>,
-    pub(super) audit_lock: Arc<Mutex<()>>,
     pub(super) skills_cache: Arc<Mutex<Option<CachedSkills>>>,
 }
 
+impl std::fmt::Debug for AiStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AiStore").field("root", &self.root).finish()
+    }
+}
+
 impl AiStore {
-    /// 使用指定根目录构造存储实例（由 `StorageService` 装配或单元测试隔离使用）。
+    /// 使用指定根目录构造独立存储实例（自动初始化 `ai.db`，供单元测试隔离使用）。
     pub fn with_root(root: PathBuf) -> Self {
+        let db = match DbHandle::open(root.join("ai.db")) {
+            Ok(db) => db,
+            Err(err) => DbHandle::broken(err.to_string()),
+        };
+        Self::with_root_and_db(root, db)
+    }
+
+    /// 使用指定根目录与共享数据库句柄构造存储实例（由 `StorageService` 统一装配）。
+    pub fn with_root_and_db(root: PathBuf, db: DbHandle) -> Self {
         Self {
             root,
+            db,
             index_lock: Arc::new(Mutex::new(())),
             index_cache: Arc::new(Mutex::new(None)),
             usage_lock: Arc::new(Mutex::new(())),
             checkpoint_lock: Arc::new(Mutex::new(())),
-            session_append_locks: Arc::new(std::array::from_fn(|_| Mutex::new(()))),
-            audit_lock: Arc::new(Mutex::new(())),
             skills_cache: Arc::new(Mutex::new(None)),
         }
-    }
-
-    /// 按 `conversation_id` 定位会话追加分段锁，避免不同对话并发落盘互相串行阻塞。
-    pub(super) fn session_append_lock(&self, conversation_id: &str) -> &Mutex<()> {
-        let mut hash: u64 = 0xcbf29ce484222325;
-        for &b in conversation_id.as_bytes() {
-            hash ^= u64::from(b);
-            hash = hash.wrapping_mul(0x100000001b3);
-        }
-        &self.session_append_locks[(hash as usize) % SESSION_LOCK_STRIPES]
     }
 
     #[allow(dead_code)]
@@ -80,74 +80,78 @@ impl AiStore {
 
     /// 读取 AI 配置（不存在时返回默认值）。
     pub fn load_settings(&self) -> Result<AiSettings, AiError> {
-        let path = self.root.join("config.json");
-        let metadata = match fs::metadata(&path) {
-            Ok(metadata) => metadata,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(AiSettings::default());
-            }
-            Err(err) => {
-                return Err(AiError::StorageFailed {
-                    target: path.display().to_string(),
-                    reason: err.to_string(),
-                });
-            }
-        };
-        if metadata.len() > MAX_AI_CONFIG_BYTES {
-            return Err(AiError::StorageFailed {
-                target: path.display().to_string(),
-                reason: format!(
-                    "AI 配置文件超过体积上限（实际 {} 字节，上限 {MAX_AI_CONFIG_BYTES} 字节）",
-                    metadata.len()
-                ),
-            });
-        }
-
-        let capacity = usize::try_from(metadata.len()).map_err(|err| AiError::StorageFailed {
-            target: path.display().to_string(),
-            reason: format!("AI 配置文件尺寸无法转换: {err}"),
-        })?;
-        let mut bytes = Vec::with_capacity(capacity);
-        File::open(&path)
-            .and_then(|file| {
-                file.take(MAX_AI_CONFIG_BYTES.saturating_add(1))
-                    .read_to_end(&mut bytes)
+        let raw: Option<String> = self
+            .db
+            .read(|conn| {
+                conn.query_row(
+                    "SELECT data_json FROM ai_settings WHERE id = 'default'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|err| AppError::with_detail(transom_core::ErrorCode::Io, err.to_string()))
             })
             .map_err(|err| AiError::StorageFailed {
-                target: path.display().to_string(),
+                target: "ai_settings".to_owned(),
                 reason: err.to_string(),
             })?;
-        if bytes.len() as u64 > MAX_AI_CONFIG_BYTES {
+        match raw {
+            Some(text) => serde_json::from_str(&text).map_err(|err| AiError::StorageFailed {
+                target: "ai_settings".to_owned(),
+                reason: err.to_string(),
+            }),
+            None => {
+                let legacy_path = self.root.join("config.json");
+                if legacy_path.is_file() {
+                    let text = fs::read_to_string(&legacy_path).map_err(|err| AiError::StorageFailed {
+                        target: legacy_path.display().to_string(),
+                        reason: err.to_string(),
+                    })?;
+                    return serde_json::from_str(&text).map_err(|err| AiError::StorageFailed {
+                        target: legacy_path.display().to_string(),
+                        reason: err.to_string(),
+                    });
+                }
+                Ok(AiSettings::default())
+            }
+        }
+    }
+
+    /// 原子写入 AI 配置（不含明文 API Key），并登记同步 `change_log`。
+    pub fn save_settings(&self, settings: &AiSettings) -> Result<(), AiError> {
+        let payload =
+            serde_json::to_string(settings).map_err(|err| AiError::StorageFailed {
+                target: "ai_settings".to_owned(),
+                reason: err.to_string(),
+            })?;
+        if payload.len() as u64 > MAX_AI_CONFIG_BYTES {
             return Err(AiError::StorageFailed {
-                target: path.display().to_string(),
+                target: "ai_settings".to_owned(),
                 reason: format!(
-                    "AI 配置文件读取期间超过体积上限（实际 {} 字节，上限 {MAX_AI_CONFIG_BYTES} 字节）",
-                    bytes.len()
+                    "AI 配置超过体积上限（实际 {} 字节，上限 {MAX_AI_CONFIG_BYTES} 字节）",
+                    payload.len()
                 ),
             });
         }
-        let text = String::from_utf8(bytes).map_err(|err| AiError::StorageFailed {
-            target: path.display().to_string(),
-            reason: format!("AI 配置文件不是有效 UTF-8: {err}"),
-        })?;
-        serde_json::from_str(&text).map_err(|err| AiError::StorageFailed {
-            target: path.display().to_string(),
-            reason: err.to_string(),
-        })
-    }
-
-    /// 原子写入 AI 配置（不含明文 API Key）。
-    pub fn save_settings(&self, settings: &AiSettings) -> Result<(), AiError> {
-        let path = self.root.join("config.json");
-        let payload =
-            serde_json::to_string_pretty(settings).map_err(|err| AiError::StorageFailed {
-                target: path.display().to_string(),
+        self.db
+            .write(|uow| {
+                let rev = uow.next_revision()?;
+                uow.execute(
+                    "INSERT INTO ai_settings (id, data_json, revision, updated_at_ms)
+                     VALUES ('default', ?1, ?2, ?3)
+                     ON CONFLICT(id) DO UPDATE SET
+                       data_json = excluded.data_json,
+                       revision = excluded.revision,
+                       updated_at_ms = excluded.updated_at_ms",
+                    params![payload, rev, uow.now_ms()],
+                )
+                .map_err(|err| AppError::with_detail(transom_core::ErrorCode::Io, err.to_string()))?;
+                uow.record_change("ai_settings", "default", ChangeOp::Upsert, rev, &payload)
+            })
+            .map_err(|err| AiError::StorageFailed {
+                target: "ai_settings".to_owned(),
                 reason: err.to_string(),
-            })?;
-        write_atomic(&path, payload.as_bytes()).map_err(|err| AiError::StorageFailed {
-            target: path.display().to_string(),
-            reason: err.to_string(),
-        })
+            })
     }
 
     /// 从 OS Keyring 读取指定供应商的 API Key。
@@ -306,15 +310,13 @@ mod settings_tests {
     }
 
     #[test]
-    fn rejects_oversized_config_before_parsing() {
+    fn rejects_oversized_config_before_saving() {
         let dir = tempfile::tempdir().expect("创建临时目录失败");
         let store = AiStore::with_root(dir.path().to_path_buf());
-        std::fs::create_dir_all(store.root()).expect("创建配置目录失败");
-        let payload =
-            vec![b' '; usize::try_from(MAX_AI_CONFIG_BYTES + 1).expect("测试上限应可转换")];
-        std::fs::write(store.root().join("config.json"), payload).expect("写入超限配置失败");
+        let mut settings = transom_ai_contracts::AiSettings::default();
+        settings.disabled_skills.push("x".repeat(usize::try_from(MAX_AI_CONFIG_BYTES + 1).expect("上限可转换")));
 
-        let error = store.load_settings().expect_err("超限配置必须失败");
+        let error = store.save_settings(&settings).expect_err("超限配置必须失败");
         assert!(error.to_string().contains("体积上限"));
     }
 }

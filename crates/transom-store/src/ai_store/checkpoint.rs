@@ -8,8 +8,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rusqlite::{OptionalExtension, params};
 use transom_ai_contracts::{AiError, CheckpointManifest, FileBackupRecord};
-use transom_core::AppError;
+use transom_core::{AppError, ErrorCode};
 
 use super::{AiStore, resolve_id_file_path};
 use crate::file_io::write_atomic;
@@ -115,33 +116,38 @@ impl AiStore {
         &self,
         conversation_id: &str,
     ) -> Result<CheckpointManifest, AiError> {
-        let path = self.checkpoint_manifest_path(conversation_id)?;
-        if !path.exists() {
+        let raw: Option<String> = self
+            .db
+            .read(|conn| {
+                conn.query_row(
+                    "SELECT manifest_json FROM ai_checkpoints WHERE conversation_id = ?1",
+                    [conversation_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))
+            })
+            .map_err(|err| AiError::StorageFailed {
+                target: "ai_checkpoints".to_owned(),
+                reason: err.to_string(),
+            })?;
+        let Some(raw) = raw else {
             return Ok(CheckpointManifest {
                 conversation_id: conversation_id.to_owned(),
                 turns: Vec::new(),
             });
-        }
-        let metadata = fs::metadata(&path).map_err(|err| AiError::StorageFailed {
-            target: path.display().to_string(),
-            reason: err.to_string(),
-        })?;
-        if metadata.len() > MAX_CHECKPOINT_MANIFEST_BYTES {
+        };
+        if raw.len() as u64 > MAX_CHECKPOINT_MANIFEST_BYTES {
             return Err(AiError::StorageFailed {
-                target: path.display().to_string(),
+                target: "ai_checkpoints".to_owned(),
                 reason: format!(
-                    "检查点清单超过体积上限（实际 {} 字节，上限 {} 字节）",
-                    metadata.len(),
-                    MAX_CHECKPOINT_MANIFEST_BYTES
+                    "检查点清单超过体积上限（实际 {} 字节，上限 {MAX_CHECKPOINT_MANIFEST_BYTES} 字节）",
+                    raw.len()
                 ),
             });
         }
-        let raw = fs::read_to_string(&path).map_err(|err| AiError::StorageFailed {
-            target: path.display().to_string(),
-            reason: err.to_string(),
-        })?;
         serde_json::from_str(&raw).map_err(|err| AiError::StorageFailed {
-            target: path.display().to_string(),
+            target: "ai_checkpoints".to_owned(),
             reason: err.to_string(),
         })
     }
@@ -150,18 +156,28 @@ impl AiStore {
         &self,
         manifest: &CheckpointManifest,
     ) -> Result<(), AiError> {
-        let path = self.checkpoint_manifest_path(&manifest.conversation_id)?;
         let payload =
-            serde_json::to_vec_pretty(manifest).map_err(|err| AiError::StorageFailed {
-                target: path.display().to_string(),
+            serde_json::to_string(manifest).map_err(|err| AiError::StorageFailed {
+                target: "ai_checkpoints".to_owned(),
                 reason: err.to_string(),
             })?;
-        write_atomic(&path, &payload).map_err(|err| map_storage_error(&path, err))
-    }
-
-    fn checkpoint_manifest_path(&self, conversation_id: &str) -> Result<PathBuf, AiError> {
-        let checkpoint_dir = self.root.join("checkpoints");
-        resolve_id_file_path(&checkpoint_dir, conversation_id, "json")
+        self.db
+            .write(|uow| {
+                uow.execute(
+                    "INSERT INTO ai_checkpoints (conversation_id, manifest_json, updated_at_ms)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(conversation_id) DO UPDATE SET
+                       manifest_json = excluded.manifest_json,
+                       updated_at_ms = excluded.updated_at_ms",
+                    params![manifest.conversation_id, payload, uow.now_ms()],
+                )
+                .map_err(|err| AppError::with_detail(ErrorCode::Io, err.to_string()))?;
+                Ok(())
+            })
+            .map_err(|err| AiError::StorageFailed {
+                target: "ai_checkpoints".to_owned(),
+                reason: err.to_string(),
+            })
     }
 }
 
