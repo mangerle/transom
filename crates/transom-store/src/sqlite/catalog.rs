@@ -171,42 +171,52 @@ fn save_folders(
     let existing = load_active_map(uow, "session_folders")?;
     let mut active_ids = HashSet::with_capacity(folders.len());
 
-    for (idx, (folder, json)) in folders.iter().zip(jsons.iter()).enumerate() {
-        let id = folder.id.to_string();
-        active_ids.insert(id.clone());
-        if existing.get(&id).is_some_and(|(old_json, old_order)| {
-            old_json == json && *old_order == idx as i64
-        }) {
-            continue;
+    {
+        let mut upsert_stmt = uow
+            .prepare_cached(
+                "INSERT INTO session_folders
+                 (id, parent_id, name, sort_order, data_json, revision, updated_at_ms, deleted_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
+                 ON CONFLICT(id) DO UPDATE SET
+                   parent_id = excluded.parent_id,
+                   name = excluded.name,
+                   sort_order = excluded.sort_order,
+                   data_json = excluded.data_json,
+                   revision = excluded.revision,
+                   updated_at_ms = excluded.updated_at_ms,
+                   deleted_at_ms = NULL",
+            )
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+        for (idx, (folder, json)) in folders.iter().zip(jsons.iter()).enumerate() {
+            let id = folder.id.to_string();
+            active_ids.insert(id.clone());
+            if existing.get(&id).is_some_and(|(old_json, old_order)| {
+                old_json == json && *old_order == idx as i64
+            }) {
+                continue;
+            }
+            let rev = uow.next_revision()?;
+            let parent_id = folder.parent.map(|p| p.to_string());
+            upsert_stmt
+                .execute(params![id, parent_id, folder.name, idx as i64, json, rev, now_ms])
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            uow.record_change("session_folder", &id, ChangeOp::Upsert, rev, json)?;
         }
-        let rev = uow.next_revision()?;
-        let parent_id = folder.parent.map(|p| p.to_string());
-        uow.execute(
-            "INSERT INTO session_folders
-             (id, parent_id, name, sort_order, data_json, revision, updated_at_ms, deleted_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)
-             ON CONFLICT(id) DO UPDATE SET
-               parent_id = excluded.parent_id,
-               name = excluded.name,
-               sort_order = excluded.sort_order,
-               data_json = excluded.data_json,
-               revision = excluded.revision,
-               updated_at_ms = excluded.updated_at_ms,
-               deleted_at_ms = NULL",
-            params![id, parent_id, folder.name, idx as i64, json, rev, now_ms],
-        )
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-        uow.record_change("session_folder", &id, ChangeOp::Upsert, rev, json)?;
     }
 
-    for deleted_id in existing.keys().filter(|id| !active_ids.contains(*id)) {
-        let rev = uow.next_revision()?;
-        uow.execute(
-            "UPDATE session_folders SET deleted_at_ms = ?1, updated_at_ms = ?1, revision = ?2 WHERE id = ?3",
-            params![now_ms, rev, deleted_id],
-        )
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-        uow.record_change("session_folder", deleted_id, ChangeOp::Delete, rev, "")?;
+    {
+        let mut delete_stmt = uow
+            .prepare_cached(
+                "UPDATE session_folders SET deleted_at_ms = ?1, updated_at_ms = ?1, revision = ?2 WHERE id = ?3",
+            )
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+        for deleted_id in existing.keys().filter(|id| !active_ids.contains(*id)) {
+            let rev = uow.next_revision()?;
+            delete_stmt
+                .execute(params![now_ms, rev, deleted_id])
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            uow.record_change("session_folder", deleted_id, ChangeOp::Delete, rev, "")?;
+        }
     }
     Ok(())
 }
@@ -220,57 +230,67 @@ fn save_sessions(
     let existing = load_active_map(uow, "sessions")?;
     let mut active_ids = HashSet::with_capacity(sessions.len());
 
-    for (idx, (session, json)) in sessions.iter().zip(jsons.iter()).enumerate() {
-        let id = session.id.to_string();
-        active_ids.insert(id.clone());
-        if existing.get(&id).is_some_and(|(old_json, old_order)| {
-            old_json == json && *old_order == idx as i64
-        }) {
-            continue;
+    {
+        let mut upsert_stmt = uow
+            .prepare_cached(
+                "INSERT INTO sessions
+                 (id, folder_id, name, protocol, host, port, sort_order, data_json, revision, updated_at_ms, deleted_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL)
+                 ON CONFLICT(id) DO UPDATE SET
+                   folder_id = excluded.folder_id,
+                   name = excluded.name,
+                   protocol = excluded.protocol,
+                   host = excluded.host,
+                   port = excluded.port,
+                   sort_order = excluded.sort_order,
+                   data_json = excluded.data_json,
+                   revision = excluded.revision,
+                   updated_at_ms = excluded.updated_at_ms,
+                   deleted_at_ms = NULL",
+            )
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+        for (idx, (session, json)) in sessions.iter().zip(jsons.iter()).enumerate() {
+            let id = session.id.to_string();
+            active_ids.insert(id.clone());
+            if existing.get(&id).is_some_and(|(old_json, old_order)| {
+                old_json == json && *old_order == idx as i64
+            }) {
+                continue;
+            }
+            let rev = uow.next_revision()?;
+            let folder_id = session.folder_id.map(|f| f.to_string());
+            let (protocol, host, port) = connection_summary(&session.connection);
+            upsert_stmt
+                .execute(params![
+                    id,
+                    folder_id,
+                    session.name,
+                    protocol,
+                    host,
+                    i64::from(port),
+                    idx as i64,
+                    json,
+                    rev,
+                    now_ms
+                ])
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            uow.record_change("session", &id, ChangeOp::Upsert, rev, json)?;
         }
-        let rev = uow.next_revision()?;
-        let folder_id = session.folder_id.map(|f| f.to_string());
-        let (protocol, host, port) = connection_summary(&session.connection);
-        uow.execute(
-            "INSERT INTO sessions
-             (id, folder_id, name, protocol, host, port, sort_order, data_json, revision, updated_at_ms, deleted_at_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, NULL)
-             ON CONFLICT(id) DO UPDATE SET
-               folder_id = excluded.folder_id,
-               name = excluded.name,
-               protocol = excluded.protocol,
-               host = excluded.host,
-               port = excluded.port,
-               sort_order = excluded.sort_order,
-               data_json = excluded.data_json,
-               revision = excluded.revision,
-               updated_at_ms = excluded.updated_at_ms,
-               deleted_at_ms = NULL",
-            params![
-                id,
-                folder_id,
-                session.name,
-                protocol,
-                host,
-                i64::from(port),
-                idx as i64,
-                json,
-                rev,
-                now_ms
-            ],
-        )
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-        uow.record_change("session", &id, ChangeOp::Upsert, rev, json)?;
     }
 
-    for deleted_id in existing.keys().filter(|id| !active_ids.contains(*id)) {
-        let rev = uow.next_revision()?;
-        uow.execute(
-            "UPDATE sessions SET deleted_at_ms = ?1, updated_at_ms = ?1, revision = ?2 WHERE id = ?3",
-            params![now_ms, rev, deleted_id],
-        )
-        .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
-        uow.record_change("session", deleted_id, ChangeOp::Delete, rev, "")?;
+    {
+        let mut delete_stmt = uow
+            .prepare_cached(
+                "UPDATE sessions SET deleted_at_ms = ?1, updated_at_ms = ?1, revision = ?2 WHERE id = ?3",
+            )
+            .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+        for deleted_id in existing.keys().filter(|id| !active_ids.contains(*id)) {
+            let rev = uow.next_revision()?;
+            delete_stmt
+                .execute(params![now_ms, rev, deleted_id])
+                .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
+            uow.record_change("session", deleted_id, ChangeOp::Delete, rev, "")?;
+        }
     }
     Ok(())
 }

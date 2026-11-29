@@ -220,19 +220,27 @@ mod tests {
         let db = DbHandle::open(dir.path().join("transom.db")).expect("打开数据库失败");
 
         db.write(|uow| {
-            let rev = uow.next_revision()?;
-            assert_eq!(rev, 1);
-            uow.record_change("session", "s-1", ChangeOp::Upsert, rev, "{\"name\":\"test\"}")
+            let rev1 = uow.next_revision()?;
+            let rev2 = uow.next_revision()?;
+            let rev3 = uow.next_revision()?;
+            assert_eq!((rev1, rev2, rev3), (1, 2, 3));
+            uow.record_change("session", "s-1", ChangeOp::Upsert, rev1, "{\"name\":\"test\"}")
         })
         .expect("执行写事务失败");
 
-        let count: i64 = db
+        let (count, persisted_rev): (i64, i64) = db
             .read(|conn| {
-                conn.query_row("SELECT COUNT(*) FROM change_log", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+                let c = conn
+                    .query_row("SELECT COUNT(*) FROM change_log", [], |r| r.get(0))
+                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+                let r = conn
+                    .query_row("SELECT local_revision FROM sync_meta WHERE id = 1", [], |r| r.get(0))
+                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+                Ok((c, r))
             })
             .expect("读取 change_log 失败");
         assert_eq!(count, 1);
+        assert_eq!(persisted_rev, 3);
         db.shutdown();
     }
 }
