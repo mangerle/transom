@@ -107,6 +107,17 @@ pub fn instance_socket_path() -> PathBuf {
     runtime_dir().join(socket_name)
 }
 
+/// 本地反向 MCP 服务套接字路径；位于运行期私有目录（`XDG_RUNTIME_DIR`），
+/// 避免被配置备份与云同步波及。
+pub fn mcp_socket_path() -> PathBuf {
+    let socket_name = if is_current_exe_dev() {
+        "mcp-dev.sock"
+    } else {
+        "mcp.sock"
+    };
+    runtime_dir().join(socket_name)
+}
+
 /// 用户自定义 UI 主题目录；放入 gpui-kit ThemeConfig 格式的 JSON 即可在设置
 /// 页选用。内置主题也以此目录下的受管文件形式存在（应用启动时维护，顶层
 /// author 为 "transom"），热重载时与用户主题走同一套目录重建语义；自定义
