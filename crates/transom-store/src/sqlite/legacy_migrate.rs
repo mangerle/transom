@@ -4,7 +4,9 @@ use std::fs;
 use std::path::Path;
 
 use serde::Deserialize;
-use transom_ai_contracts::{AiSettings, CheckpointManifest, ConversationSummary, SessionTree};
+use transom_ai_contracts::{
+    AiAuditEntry, AiSettings, CheckpointManifest, ConversationSummary, SessionTree,
+};
 use transom_api::ApiProjectStore as _;
 use transom_core::{
     GitProjectStore as _, HistoryStore as _, HostKeyInfo, KnownHostsStore as _, SessionStore as _,
@@ -342,5 +344,118 @@ fn migrate_ai_data(config_root: &Path, db: &DbHandle, ai_store: &AiStore) {
                 }
             }
         }
+    }
+
+    migrate_ai_audit(&ai_root, db);
+}
+
+/// 历史 `ai/audit.jsonl` 最大保留导入条数，与 `ai_store::audit` 保持一致。
+const MAX_LEGACY_AUDIT_ROWS: usize = 20_000;
+
+fn migrate_ai_audit(ai_root: &Path, db: &DbHandle) {
+    let audit_path = ai_root.join("audit.jsonl");
+    if !audit_path.is_file() || !table_is_empty(db, "ai_audit_logs") {
+        return;
+    }
+    let Ok(raw) = fs::read_to_string(&audit_path) else {
+        return;
+    };
+    let mut entries: Vec<AiAuditEntry> = raw
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| serde_json::from_str::<AiAuditEntry>(line).ok())
+        .collect();
+    if entries.len() > MAX_LEGACY_AUDIT_ROWS {
+        let start = entries.len() - MAX_LEGACY_AUDIT_ROWS;
+        entries.drain(..start);
+    }
+    let count = entries.len();
+    let res = db.write(|uow| {
+        let now_ms = uow.now_ms();
+        let mut stmt = uow
+            .prepare(
+                "INSERT INTO ai_audit_logs (conversation_id, tool_name, summary, ok, duration_ms, created_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+        for entry in &entries {
+            stmt.execute(rusqlite::params![
+                entry.conversation_id,
+                entry.tool_name,
+                entry.summary,
+                i64::from(entry.ok),
+                entry.duration_ms as i64,
+                now_ms,
+            ])
+            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+        }
+        Ok(())
+    });
+    match res {
+        Ok(()) => {
+            mark_migrated(&audit_path);
+            log::info!("已将 ai/audit.jsonl 迁移至 SQLite（共 {count} 条）");
+        }
+        Err(err) => {
+            log::warn!("迁移 ai/audit.jsonl 至 SQLite 失败: {err}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use transom_core::{GitProject, GitProjectId, GitRegistry, SessionColor, SessionIcon};
+
+    #[test]
+    fn migrates_git_project_without_label_and_ai_audit_jsonl() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let root = dir.path();
+
+        let git_store = JsonGitProjectStore::new(root.join("git_projects.json"));
+        let registry = GitRegistry {
+            projects: vec![GitProject {
+                id: GitProjectId::new(),
+                path: std::path::PathBuf::from("/tmp/demo-repo"),
+                label: None,
+                folder_id: None,
+                icon: SessionIcon::Auto,
+                color: SessionColor::default(),
+                added_at: 1_700_000_000,
+            }],
+            folders: Vec::new(),
+        };
+        git_store.save(&registry).expect("写入旧 git_projects.json 失败");
+
+        let ai_dir = root.join("ai");
+        fs::create_dir_all(&ai_dir).expect("创建 ai 目录失败");
+        fs::write(
+            ai_dir.join("audit.jsonl"),
+            "{\"timestamp\":\"2026-11-28T00:00:00Z\",\"conversation_id\":\"c1\",\"host_label\":\"h1\",\"tool_name\":\"remote_exec\",\"risk\":\"safe_read\",\"summary\":\"uptime\",\"approved\":true,\"ok\":true,\"duration_ms\":5}\n",
+        )
+        .expect("写入旧 audit.jsonl 失败");
+
+        let db = DbHandle::open(root.join("transom.db")).expect("打开数据库失败");
+        let ai_store = AiStore::with_root_and_db(ai_dir.clone(), db.clone());
+        migrate_legacy_files_if_needed(root, &db, &ai_store);
+
+        assert!(!root.join("git_projects.json").exists());
+        assert!(root.join("git_projects.json.migrated").is_file());
+        assert!(!ai_dir.join("audit.jsonl").exists());
+        assert!(ai_dir.join("audit.jsonl.migrated").is_file());
+
+        let loaded_git = SqliteGitProjectStore::new(db.clone())
+            .load()
+            .expect("读取 SQLite git_projects 失败");
+        assert_eq!(loaded_git.projects.len(), 1);
+        assert_eq!(loaded_git.projects[0].label, None);
+
+        let audit_count: i64 = db
+            .read(|c| {
+                c.query_row("SELECT COUNT(*) FROM ai_audit_logs", [], |r| r.get(0))
+                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+            })
+            .expect("查询审计计数失败");
+        assert_eq!(audit_count, 1);
     }
 }

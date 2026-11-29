@@ -68,7 +68,19 @@ impl GitProjectStore for SqliteGitProjectStore {
                 let json = serde_json::to_string(project)
                     .map_err(|e| AppError::with_detail(ErrorCode::Configuration, e.to_string()))?;
                 let path_str = project.path.display().to_string();
-                stmt.execute(params![id, path_str, project.label, json, now_ms])
+                let name = project
+                    .label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| {
+                        project
+                            .path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(path_str.as_str())
+                    });
+                stmt.execute(params![id, path_str, name, json, now_ms])
                     .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
             }
             Ok(())
