@@ -51,6 +51,13 @@
     <keyword>remote</keyword>
   </keywords>
   <releases>
+    <release version="1.11.2" date="2026-11-29"/>
+    <release version="1.11.1" date="2026-11-29"/>
+    <release version="1.11.0" date="2026-11-29"/>
+    <release version="1.10.3" date="2026-11-29"/>
+    <release version="1.10.2" date="2026-11-28"/>
+    <release version="1.10.1" date="2026-11-28"/>
+    <release version="1.10.0" date="2026-11-27"/>
     <release version="1.9.0" date="2026-11-24"/>
     <release version="1.8.5" date="2026-11-23"/>
     <release version="1.8.4" date="2026-11-19"/>
