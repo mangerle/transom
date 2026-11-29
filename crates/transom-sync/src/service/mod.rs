@@ -13,32 +13,54 @@ use std::time::Instant;
 use transom_core::{
     AppError, CloudPushMode, CloudSyncTarget, ErrorCode, GitSyncResult, MergePreference, SecretKey,
     SecretStore, SessionCatalog, SyncCheckReport, SyncDocumentSummary, SyncEndpoint,
-    SyncPullReport, SyncPushReport, SyncSettings, SyncTestReport, is_sync_conflict, merge_catalogs,
-    sync_catalog_hash,
+    SyncPullReport, SyncPushReport, SyncRelation, SyncSettings, SyncTestReport, is_sync_conflict,
+    merge_catalogs, sync_catalog_hash,
 };
 use transom_crypto::backup::decrypt_document;
+use transom_store::SyncStateRepository;
 use zeroize::Zeroizing;
 
 use super::git::{GitAuth, sync_git_blocking};
+use delta::apply_pending_tombstones;
 use helpers::{
     build_envelope, build_target, bytes_hash, elapsed_ms, passphrase_from, required_endpoint,
     resolve_relation, run_blocking,
 };
 
+mod delta;
 mod helpers;
 
-/// 云同步服务：持有全局唯一的 HTTP 客户端（连接池复用）与钥匙串访问。
+/// 云同步服务：持有全局唯一的 HTTP 客户端（连接池复用）、钥匙串访问与同步状态仓储。
 pub struct CloudSyncService {
     http: reqwest::Client,
     secrets: Arc<dyn SecretStore>,
+    sync_state: Option<Arc<dyn SyncStateRepository>>,
 }
 
 impl CloudSyncService {
-    /// 构造服务；HTTP 客户端随服务生存，长生命周期复用连接池。
+    /// 构造服务（不挂载增量状态仓储，供独立测试或离线备份复用）。
     ///
     /// # Errors
     /// TLS 后端初始化失败时返回 `AppError`。
     pub fn new(secrets: Arc<dyn SecretStore>) -> Result<Self, AppError> {
+        Self::build(secrets, None)
+    }
+
+    /// 构造挂载 SQLite 同步状态仓储的云同步服务（支持增量变更感知、墓碑过滤与冲突登记）。
+    ///
+    /// # Errors
+    /// TLS 后端初始化失败时返回 `AppError`。
+    pub fn with_sync_state(
+        secrets: Arc<dyn SecretStore>,
+        sync_state: Arc<dyn SyncStateRepository>,
+    ) -> Result<Self, AppError> {
+        Self::build(secrets, Some(sync_state))
+    }
+
+    fn build(
+        secrets: Arc<dyn SecretStore>,
+        sync_state: Option<Arc<dyn SyncStateRepository>>,
+    ) -> Result<Self, AppError> {
         let http = reqwest::Client::builder()
             .connect_timeout(std::time::Duration::from_secs(15))
             // 16 MiB 信封在家庭宽带上行下的最坏耗时预留，含目录创建与认证挑战。
@@ -50,7 +72,11 @@ impl CloudSyncService {
                     format!("初始化同步传输层失败: {error}"),
                 )
             })?;
-        Ok(Self { http, secrets })
+        Ok(Self {
+            http,
+            secrets,
+            sync_state,
+        })
     }
 
     /// 把目录快照加密上传到配置的端点。
@@ -73,6 +99,7 @@ impl CloudSyncService {
         let include_secrets = settings.include_secrets;
         let secrets = self.secrets.clone();
 
+        let pending_delta = self.load_pending_delta_async().await;
         // 乐观锁：先读远端版本并合并，再带 If-Match 上传；并发设备抢先时
         // 重新拉取合并，最多三次。远端缺失按空目录处理，首次推送不受阻。
         let mut last_conflict = None;
@@ -98,7 +125,11 @@ impl CloudSyncService {
                 })??
                 .into_parts()
                 .0;
-                merge_catalogs(None, catalog, &remote_catalog, MergePreference::Local).0
+                let mut merged =
+                    merge_catalogs(None, catalog, &remote_catalog, MergePreference::Local).0;
+                // 应用本机尚未推送的软删除墓碑，防止被远端旧快照重新拉活。
+                apply_pending_tombstones(&mut merged, &pending_delta);
+                merged
             };
             let sessions = merged.sessions.len();
             let folders = merged.folders.len();
@@ -128,6 +159,8 @@ impl CloudSyncService {
                 .await
             {
                 Ok(()) => {
+                    self.finalize_push_state_async(pending_delta.max_seq, &remote_hash)
+                        .await;
                     let report = SyncPushReport {
                         catalog: merged,
                         sessions,
@@ -157,6 +190,7 @@ impl CloudSyncService {
                 Err(error) => return Err(error),
             }
         }
+        self.record_push_conflict_async(&pending_delta).await;
         Err(last_conflict.unwrap_or_else(|| {
             AppError::with_detail(
                 ErrorCode::CloudSyncConflict,
@@ -207,13 +241,21 @@ impl CloudSyncService {
             }
             None => (None, None, None),
         };
-        let (local_changed, remote_changed, relation) = resolve_relation(
+        let (mut local_changed, remote_changed, mut relation) = resolve_relation(
             settings,
             &local_hash,
             &local_summary,
             remote_hash.as_deref(),
             remote_summary.as_ref(),
         );
+        if !local_changed && self.has_unpushed_changes_async().await {
+            local_changed = true;
+            relation = match relation {
+                SyncRelation::UpToDate => SyncRelation::LocalAhead,
+                SyncRelation::RemoteAhead => SyncRelation::Diverged,
+                other => other,
+            };
+        }
         Ok(SyncCheckReport {
             provider: endpoint.provider_key().to_string(),
             at: chrono::Utc::now().timestamp(),
@@ -272,6 +314,7 @@ impl CloudSyncService {
                     format!("解密备份任务失败: {error}"),
                 )
             })??;
+        self.record_pull_divergence_if_needed(&remote_hash).await;
         Ok(SyncPullReport {
             document,
             remote_version,
