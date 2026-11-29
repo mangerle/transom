@@ -252,6 +252,30 @@ fn drag_after_sidebar_collapsed_follows_pointer() {
     );
 }
 
+/// 侧栏展开且 SFTP 停靠左侧：直接拖 SFTP 与主面板之间的分隔条必须跟随鼠标。
+///
+/// 回归：槽位同步在侧栏可见时会把 0 号槽位写回记忆宽度并"恢复"相邻固定面板，
+/// 若恢复动作发生在拖动帧内，SFTP 会被拽回原宽度，表现为分隔条拖不动。
+#[test]
+fn drag_sftp_handle_while_sidebar_visible() {
+    with_probe(
+        true,
+        true,
+        true,
+        false,
+        |cx, _probe, _visible, _sftp_open| {
+            assert!((width(cx, "sftp") - SFTP_WIDTH).abs() < 1.0);
+            drag_sftp_handle(cx, true, 120.0);
+            let sftp = width(cx, "sftp");
+            assert!(
+                (sftp - (SFTP_WIDTH + 120.0)).abs() < 2.0,
+                "侧栏可见时拖动 SFTP 分隔条应跟随鼠标：期望约 {}，实际 {sftp}",
+                SFTP_WIDTH + 120.0
+            );
+        },
+    );
+}
+
 /// 停靠左侧时展开侧栏会先挤窄紧邻的 SFTP 面板，恢复后必须保持原宽度。
 #[test]
 fn sidebar_restore_keeps_left_docked_sftp_width() {

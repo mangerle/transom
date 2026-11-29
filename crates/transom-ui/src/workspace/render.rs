@@ -4,14 +4,14 @@
 //! `build_resizable_group`，两者只依赖窗口尺寸、状态与调色板。
 
 use crate::app::*;
-use crate::monitor::MonitorPanelEvent;
+use crate::divider::h_resizable;
 use crate::palette::Palette;
 use crate::sftp::SftpPanelState;
 use crate::sidebar::{SidebarSection, SidebarSlotLayout, sync_sidebar_slot};
 use crate::theme::tokens::{rem_px, size};
 mod layout;
 
-use gpui_kit::base::{ResizablePanel, ResizablePanelGroup, h_resizable};
+use gpui_kit::base::{ResizablePanel, ResizablePanelGroup};
 use gpui_kit::component::resizable::{ResizableState, resizable_panel};
 use gpui_kit::*;
 use transom_core::Connection;
@@ -49,17 +49,11 @@ impl AppShell {
     /// 当前帧左侧槽位是否真正需要占位。
     ///
     /// API 项目切换与管理已收敛到主区域，API 入口不再占用左侧槽位。
+    /// 判定只看当前承载的视图：API 标签页激活时会把视图切到 `ApiClient`
+    /// （见 `activate_tab`），槽位随之隐藏；用户再从活动栏点开其他视图时
+    /// 必须能正常显示，因此不能按"活动标签是否为 API 项目"一刀切。
     pub(crate) fn effective_sidebar_visible(&self, cx: &App) -> bool {
         if !self.state.session.sidebar.visible() {
-            return false;
-        }
-        if self
-            .state
-            .workspace
-            .active_tab
-            .and_then(|tab_id| self.state.workspace.tab(tab_id))
-            .is_some_and(|tab| tab.api_project_id().is_some())
-        {
             return false;
         }
         let section = self
@@ -437,23 +431,39 @@ impl AppShell {
                 .then(|| sizes.last().copied())
                 .flatten()
         };
+        let monitor = self.state.features.monitor.clone();
+        // 待生效目标：面板按钮刚点下、分栏还没调整完。此时必须按目标排版并
+        // 跳过实测回写，否则同一帧就会用旧宽度把用户请求覆盖掉。
+        if let Some(target) = monitor.read(cx).pending_drawer_width() {
+            let target = target.clamp(360.0, max_drawer_width);
+            if let Some(actual_w) = measured {
+                let actual = actual_w.as_f32();
+                if (actual - target).abs() <= 1.0 {
+                    monitor.update(cx, |view, _| view.adopt_drawer_width(actual));
+                    return Some(actual);
+                }
+            }
+            return Some(target);
+        }
         if let Some(actual_w) = measured {
             let actual_f32 = actual_w.as_f32();
             if actual_f32 >= 360.0
                 && actual_f32 <= max_drawer_width
-                && (self.state.features.monitor.read(cx).drawer_width() - actual_f32).abs() > 1.0
+                && (monitor.read(cx).drawer_width() - actual_f32).abs() > 1.0
             {
-                self.state
-                    .ui
-                    .window_requests
-                    .push_monitor(MonitorPanelEvent::DrawerWidthChanged(actual_f32));
+                // 用户拖动分隔条：实测宽度已经生效，这里只同步面板状态与设置。
+                //
+                // 设计原理（Why）：绝不能在这里调用 `resize_panel` 回写实测值——
+                // 它内部的 `done_resizing` 会清掉 `resizing_panel_ix`，正在进行的
+                // 拖拽会被当场中断，表现为分隔条拖一下就停住、怎么拖都不动。
+                // 落盘也推迟到宽度稳定之后，避免拖动期间逐帧写配置。
+                monitor.update(cx, |view, _| view.mark_drawer_width_dirty(actual_f32));
+                update_app_settings(cx, |s| s.monitor.drawer_width = actual_f32);
                 return Some(actual_f32.clamp(360.0, max_drawer_width));
             }
         }
         Some(
-            self.state
-                .features
-                .monitor
+            monitor
                 .read(cx)
                 .drawer_width()
                 .clamp(360.0, max_drawer_width),
