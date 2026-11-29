@@ -167,12 +167,23 @@ mod tests {
 
         store.remove("example.com", 22).expect("删除失败");
         assert!(store.list().expect("列表失败").is_empty());
-        let log_count: i64 = db
+        let (rev, has_tombstone, log_count): (i64, bool, i64) = db
             .read(|c| {
-                c.query_row("SELECT COUNT(*) FROM change_log", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+                let (r, del): (i64, Option<i64>) = c
+                    .query_row(
+                        "SELECT revision, deleted_at_ms FROM known_hosts WHERE host_key = 'example.com:22'",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .map_err(|e| crate::db::map_sql_err("查询已知主机墓碑", e))?;
+                let logs: i64 = c
+                    .query_row("SELECT COUNT(*) FROM change_log", [], |row| row.get(0))
+                    .map_err(|e| crate::db::map_sql_err("查询 change_log", e))?;
+                Ok((r, del.is_some(), logs))
             })
-            .expect("查询 change_log 失败");
-        assert_eq!(log_count, 2);
+            .expect("查询状态失败");
+        assert_eq!(rev, 2);
+        assert!(has_tombstone);
+        assert_eq!(log_count, 0);
     }
 }

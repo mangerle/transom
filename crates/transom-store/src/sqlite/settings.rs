@@ -227,35 +227,30 @@ mod tests {
         let mut settings = AppSettings::default();
         store.save(&settings).expect("首次保存设置失败");
 
-        let count_after_init: i64 = db
-            .read(|c| {
-                c.query_row("SELECT COUNT(*) FROM change_log", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+        let read_domain_rev = |key: &str| -> i64 {
+            db.read(|c| {
+                c.query_row("SELECT revision FROM app_settings WHERE key = ?1", [key], |r| {
+                    r.get(0)
+                })
+                .map_err(|e| crate::db::map_sql_err("读取设置域 revision", e))
             })
-            .expect("读取 change_log 失败");
+            .expect("读取设置域 revision 失败")
+        };
 
-        // 仅修改本机窗口尺寸与本地 Shell：不应产生任何新的同步 change_log。
+        let init_appearance_rev = read_domain_rev("domain:appearance");
+        assert_eq!(read_domain_rev("local:device"), 0);
+
+        // 仅修改本机窗口尺寸与本地 Shell：local:device revision 保持为 0，且不触发同步域递增。
         settings.window.window_width = 1440.0;
         settings.local_shell = Some("/bin/zsh".to_owned());
         store.save(&settings).expect("保存本机设置失败");
-        let count_after_local: i64 = db
-            .read(|c| {
-                c.query_row("SELECT COUNT(*) FROM change_log", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
-            })
-            .expect("读取 change_log 失败");
-        assert_eq!(count_after_init, count_after_local);
+        assert_eq!(read_domain_rev("local:device"), 0);
+        assert_eq!(read_domain_rev("domain:appearance"), init_appearance_rev);
 
-        // 修改跨设备同步字段 language：应产生 1 条新 change_log。
+        // 修改跨设备同步字段 language：domain:appearance 的 revision 应递增（未启用同步通道时不堆积 change_log）。
         settings.language = "en-US".to_owned();
         store.save(&settings).expect("保存同步设置失败");
-        let count_after_sync: i64 = db
-            .read(|c| {
-                c.query_row("SELECT COUNT(*) FROM change_log", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
-            })
-            .expect("读取 change_log 失败");
-        assert_eq!(count_after_sync, count_after_local + 1);
+        assert!(read_domain_rev("domain:appearance") > init_appearance_rev);
         assert_eq!(store.load().expect("重读设置失败").window.window_width, 1440.0);
     }
 

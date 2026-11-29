@@ -18,7 +18,7 @@ use transom_core::{AppError, ErrorCode};
 
 pub(crate) use self::migrations::map_sql_err;
 use self::migrations::run_migrations;
-pub use self::uow::{ChangeOp, UnitOfWork};
+pub use self::uow::{ChangeOp, SYNC_ENABLED_ENTITY_TYPES, UnitOfWork};
 
 const MAX_READ_POOL_SIZE: usize = 4;
 
@@ -225,7 +225,9 @@ mod tests {
             let rev2 = uow.next_revision()?;
             let rev3 = uow.next_revision()?;
             assert_eq!((rev1, rev2, rev3), (1, 2, 3));
-            uow.record_change("session", "s-1", ChangeOp::Upsert, rev1, "{\"name\":\"test\"}")
+            uow.record_change("session", "s-1", ChangeOp::Upsert, rev1, "{\"name\":\"test\"}")?;
+            // 未启用同步通道的实体不向 change_log 写入无人消费的日志。
+            uow.record_change("known_host", "kh-1", ChangeOp::Upsert, rev2, "{}")
         })
         .expect("执行写事务失败");
 

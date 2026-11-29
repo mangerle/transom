@@ -3,16 +3,13 @@
 use rusqlite::params;
 use transom_core::AppError;
 
-use crate::db::{DbHandle, map_sql_err};
+use crate::db::{DbHandle, SYNC_ENABLED_ENTITY_TYPES, map_sql_err};
 
 /// 默认软删除墓碑与已推送变更日志保留期（30 天，毫秒）。
 pub const DEFAULT_TOMBSTONE_RETENTION_MS: i64 = 30 * 24 * 3600 * 1000;
 
-/// 当前云同步目录通道覆盖的实体类型集合。
-///
-/// 只有属于该作用域的 `change_log` 才会被目录同步通道消费并参与水位线 GC；
-/// 未接入同步的实体（如 `api_project`、`known_host`、`ai_conversation`）保留其变更日志与墓碑。
-pub const CATALOG_SYNC_ENTITY_TYPES: &[&str] = &["session", "session_folder", "catalog_extras"];
+/// 当前云同步目录通道覆盖的实体类型集合（与 [`SYNC_ENABLED_ENTITY_TYPES`] 一致）。
+pub const CATALOG_SYNC_ENTITY_TYPES: &[&str] = SYNC_ENABLED_ENTITY_TYPES;
 
 /// 增量日志与过期软删除墓碑垃圾回收报告。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -290,9 +287,28 @@ impl SyncStateRepository for SqliteSyncStateStore {
                 bind_values.push((*ty).to_owned().into());
             }
             del_sql.push(')');
-            let deleted_change_logs = uow
+            let deleted_active_logs = uow
                 .execute(&del_sql, rusqlite::params_from_iter(bind_values))
                 .map_err(|e| map_sql_err("清理过期变更日志", e))?;
+
+            // 1.5 回收未启用同步通道的遗留变更日志（超过保留期后清理，避免历史积压）。
+            let mut legacy_sql = String::from(
+                "DELETE FROM change_log WHERE created_at_ms < ?1 AND entity_type NOT IN (",
+            );
+            let mut legacy_binds: Vec<rusqlite::types::Value> = vec![cutoff_ms.into()];
+            for (idx, ty) in SYNC_ENABLED_ENTITY_TYPES.iter().enumerate() {
+                if idx > 0 {
+                    legacy_sql.push_str(", ");
+                }
+                let param_idx = legacy_binds.len() + 1;
+                legacy_sql.push_str(&format!("?{param_idx}"));
+                legacy_binds.push((*ty).to_owned().into());
+            }
+            legacy_sql.push(')');
+            let deleted_legacy_logs = uow
+                .execute(&legacy_sql, rusqlite::params_from_iter(legacy_binds))
+                .map_err(|e| map_sql_err("清理未启用同步通道的历史变更日志", e))?;
+            let deleted_change_logs = deleted_active_logs.saturating_add(deleted_legacy_logs);
 
             // 2. 物理清除作用域内对应表的过期软删除墓碑（前提：不存在尚未推送的对应实体变更）。
             let mut purged_tombstones = 0usize;
@@ -443,7 +459,9 @@ mod tests {
         let report = repo
             .run_gc(1_000, CATALOG_SYNC_ENTITY_TYPES)
             .expect("执行 GC 失败");
-        assert_eq!(report.deleted_change_logs, 1);
+        // 已推送的 s-old 日志 + 过期的未启用同步通道历史 known_host 日志均应被清理；
+        // 但 known_hosts 实体墓碑与未推送的 s-unpushed 必须保留。
+        assert_eq!(report.deleted_change_logs, 2);
         assert_eq!(report.purged_tombstones, 1);
 
         // 未推送的 s-unpushed 与未纳入目录作用域的 known_hosts 必须完整保留。

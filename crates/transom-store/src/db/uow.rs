@@ -10,6 +10,18 @@ use transom_core::AppError;
 
 use super::migrations::map_sql_err;
 
+/// 当前已接入云同步消费通道的实体类型集合。
+///
+/// 未接入云同步的实体（如 `api_project`、`known_host`、`ai_conversation`、
+/// `app_settings_domain`、`ai_settings`）仍维护表内 `revision` 与软删除墓碑，
+/// 但不向 `change_log` 写入无人消费的日志，彻底杜绝日志无限积压。
+pub const SYNC_ENABLED_ENTITY_TYPES: &[&str] = &["session", "session_folder", "catalog_extras"];
+
+/// 判断指定实体类型是否已启用增量变更日志。
+pub fn is_sync_channel_enabled(entity_type: &str) -> bool {
+    SYNC_ENABLED_ENTITY_TYPES.contains(&entity_type)
+}
+
 /// 同步变更操作类型。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeOp {
@@ -73,6 +85,8 @@ impl<'conn> UnitOfWork<'conn> {
     }
 
     /// 登记一条增量同步变更日志（须传入当次写入分配的 `revision` 与序列化载荷）。
+    ///
+    /// 仅对已启用同步通道（[`is_sync_channel_enabled`]）的实体写入 `change_log`。
     pub fn record_change(
         &self,
         entity_type: &str,
@@ -81,6 +95,9 @@ impl<'conn> UnitOfWork<'conn> {
         revision: i64,
         payload_for_hash: &str,
     ) -> Result<(), AppError> {
+        if !is_sync_channel_enabled(entity_type) {
+            return Ok(());
+        }
         use std::fmt::Write as _;
         let mut hasher = Sha256::new();
         hasher.update(payload_for_hash.as_bytes());
