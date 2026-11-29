@@ -119,9 +119,9 @@ fn build_log_list(context: LogListContext) -> AnyElement {
         context.workspace.clone(),
         ElementId::Name("git-log-virtual-list".into()),
         item_sizes,
-        move |_app, range, _window, cx| {
+        move |app, range, _window, _cx| {
             range
-                .filter_map(|index| render_log_list_item(&context, index, cx))
+                .filter_map(|index| render_log_list_item(&context, app, index))
                 .collect()
         },
     )
@@ -138,7 +138,15 @@ fn build_log_list(context: LogListContext) -> AnyElement {
 }
 
 /// 渲染虚拟列表中的一个提交行或“加载更多”入口。
-fn render_log_list_item(context: &LogListContext, index: usize, cx: &App) -> Option<AnyElement> {
+///
+/// `workspace` 由虚拟列表回调直接传入：回调执行时 `GitWorkspace` 已被
+/// `update` 借用，此处再 `context.workspace.read(cx)` 会触发 GPUI 的双重租借
+/// panic（cannot read ... while it is already being updated）。
+fn render_log_list_item(
+    context: &LogListContext,
+    workspace: &GitWorkspace,
+    index: usize,
+) -> Option<AnyElement> {
     if index >= context.entries_len {
         if !context.has_more {
             return None;
@@ -161,7 +169,6 @@ fn render_log_list_item(context: &LogListContext, index: usize, cx: &App) -> Opt
         );
     }
 
-    let workspace = context.workspace.read(cx);
     let state = &workspace.state;
     let entry = state.log.entries.get(index)?;
     let shape = RowShape {
