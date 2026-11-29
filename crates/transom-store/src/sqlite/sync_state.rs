@@ -8,6 +8,12 @@ use crate::db::DbHandle;
 /// 默认软删除墓碑与已推送变更日志保留期（30 天，毫秒）。
 pub const DEFAULT_TOMBSTONE_RETENTION_MS: i64 = 30 * 24 * 3600 * 1000;
 
+/// 当前云同步目录通道覆盖的实体类型集合。
+///
+/// 只有属于该作用域的 `change_log` 才会被目录同步通道消费并参与水位线 GC；
+/// 未接入同步的实体（如 `api_project`、`known_host`、`ai_conversation`）保留其变更日志与墓碑。
+pub const CATALOG_SYNC_ENTITY_TYPES: &[&str] = &["session", "session_folder", "catalog_extras"];
+
 /// 增量日志与过期软删除墓碑垃圾回收报告。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GcReport {
@@ -68,6 +74,13 @@ pub trait SyncStateRepository: Send + Sync {
     fn meta(&self) -> Result<SyncMetaRecord, AppError>;
     /// 查询序号严格大于 `after_seq` 的增量变更记录（按 `seq` 升序）。
     fn list_changes_since(&self, after_seq: i64, limit: usize) -> Result<Vec<ChangeLogRecord>, AppError>;
+    /// 查询序号严格大于 `after_seq` 且属于指定实体类型集合的增量变更记录（按 `seq` 升序）。
+    fn list_changes_since_scoped(
+        &self,
+        after_seq: i64,
+        entity_types: &[&str],
+        limit: usize,
+    ) -> Result<Vec<ChangeLogRecord>, AppError>;
     /// 推进已推送的变更日志序号与远端游标。
     fn advance_pushed_seq(&self, seq: i64, remote_cursor: &str) -> Result<(), AppError>;
     /// 登记一条同步冲突记录。
@@ -76,8 +89,8 @@ pub trait SyncStateRepository: Send + Sync {
     fn list_pending_conflicts(&self) -> Result<Vec<SyncConflictRecord>, AppError>;
     /// 标记指定冲突已解决（如 `'resolved_local'` / `'resolved_remote'`）。
     fn resolve_conflict(&self, id: &str, resolution: &str) -> Result<(), AppError>;
-    /// 按已推送水位线（`seq <= last_pushed_seq`）与时间窗口清理过期变更日志和软删除墓碑。
-    fn run_gc(&self, retention_ms: i64) -> Result<GcReport, AppError>;
+    /// 按已推送水位线（`seq <= last_pushed_seq`）、时间窗口与同步实体作用域清理过期变更日志和软删除墓碑。
+    fn run_gc(&self, retention_ms: i64, entity_types: &[&str]) -> Result<GcReport, AppError>;
 }
 
 /// SQLite 实现的同步状态与变更日志消费仓储。
@@ -116,18 +129,43 @@ impl SyncStateRepository for SqliteSyncStateStore {
         after_seq: i64,
         limit: usize,
     ) -> Result<Vec<ChangeLogRecord>, AppError> {
+        self.list_changes_since_scoped(after_seq, &[], limit)
+    }
+
+    fn list_changes_since_scoped(
+        &self,
+        after_seq: i64,
+        entity_types: &[&str],
+        limit: usize,
+    ) -> Result<Vec<ChangeLogRecord>, AppError> {
         self.db.read(|conn| {
+            let mut sql = String::from(
+                "SELECT seq, entity_type, entity_id, op, revision, payload_hash, created_at_ms
+                 FROM change_log
+                 WHERE seq > ?1",
+            );
+            let mut bind_values: Vec<rusqlite::types::Value> = vec![after_seq.into()];
+            if !entity_types.is_empty() {
+                sql.push_str(" AND entity_type IN (");
+                for (idx, ty) in entity_types.iter().enumerate() {
+                    if idx > 0 {
+                        sql.push_str(", ");
+                    }
+                    let param_idx = bind_values.len() + 1;
+                    sql.push_str(&format!("?{param_idx}"));
+                    bind_values.push((*ty).to_owned().into());
+                }
+                sql.push(')');
+            }
+            let limit_idx = bind_values.len() + 1;
+            sql.push_str(&format!(" ORDER BY seq ASC LIMIT ?{limit_idx}"));
+            bind_values.push((limit as i64).into());
+
             let mut stmt = conn
-                .prepare(
-                    "SELECT seq, entity_type, entity_id, op, revision, payload_hash, created_at_ms
-                     FROM change_log
-                     WHERE seq > ?1
-                     ORDER BY seq ASC
-                     LIMIT ?2",
-                )
+                .prepare(&sql)
                 .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
             let rows = stmt
-                .query_map(params![after_seq, limit as i64], |row| {
+                .query_map(rusqlite::params_from_iter(bind_values), |row| {
                     Ok(ChangeLogRecord {
                         seq: row.get(0)?,
                         entity_type: row.get(1)?,
@@ -224,7 +262,10 @@ impl SyncStateRepository for SqliteSyncStateStore {
         })
     }
 
-    fn run_gc(&self, retention_ms: i64) -> Result<GcReport, AppError> {
+    fn run_gc(&self, retention_ms: i64, entity_types: &[&str]) -> Result<GcReport, AppError> {
+        if entity_types.is_empty() {
+            return Ok(GcReport::default());
+        }
         self.db.write(|uow| {
             let last_pushed_seq: i64 = uow
                 .query_row(
@@ -235,35 +276,41 @@ impl SyncStateRepository for SqliteSyncStateStore {
                 .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
             let cutoff_ms = uow.now_ms().saturating_sub(retention_ms.max(0));
 
-            // 1. 仅清理已推送到远端且超过保留期的 change_log 记录。
+            // 1. 仅清理属于当前同步作用域、已推送到远端且超过保留期的 change_log 记录。
+            let mut del_sql =
+                String::from("DELETE FROM change_log WHERE seq <= ?1 AND created_at_ms < ?2 AND entity_type IN (");
+            let mut bind_values: Vec<rusqlite::types::Value> =
+                vec![last_pushed_seq.into(), cutoff_ms.into()];
+            for (idx, ty) in entity_types.iter().enumerate() {
+                if idx > 0 {
+                    del_sql.push_str(", ");
+                }
+                let param_idx = bind_values.len() + 1;
+                del_sql.push_str(&format!("?{param_idx}"));
+                bind_values.push((*ty).to_owned().into());
+            }
+            del_sql.push(')');
             let deleted_change_logs = uow
-                .execute(
-                    "DELETE FROM change_log WHERE seq <= ?1 AND created_at_ms < ?2",
-                    params![last_pushed_seq, cutoff_ms],
-                )
+                .execute(&del_sql, rusqlite::params_from_iter(bind_values))
                 .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
 
-            // 2. 物理清除过期软删除墓碑（前提：不存在尚未推送的对应实体变更）。
-            let tables = [
-                ("sessions", "id"),
-                ("session_folders", "id"),
-                ("known_hosts", "host_key"),
-                ("api_projects", "id"),
-                ("ai_conversations", "id"),
-            ];
+            // 2. 物理清除作用域内对应表的过期软删除墓碑（前提：不存在尚未推送的对应实体变更）。
             let mut purged_tombstones = 0usize;
-            for (table, id_col) in tables {
+            for ty in entity_types {
+                let Some((table, id_col)) = tombstone_table_for_entity(ty) else {
+                    continue;
+                };
                 let sql = format!(
                     "DELETE FROM {table}
                      WHERE deleted_at_ms IS NOT NULL
                        AND deleted_at_ms < ?1
                        AND NOT EXISTS (
                            SELECT 1 FROM change_log
-                           WHERE seq > ?2 AND entity_id = {table}.{id_col}
+                           WHERE seq > ?2 AND entity_type = ?3 AND entity_id = {table}.{id_col}
                        )"
                 );
                 let removed = uow
-                    .execute(&sql, params![cutoff_ms, last_pushed_seq])
+                    .execute(&sql, params![cutoff_ms, last_pushed_seq, ty])
                     .map_err(|e| AppError::with_detail(ErrorCode::Io, e.to_string()))?;
                 purged_tombstones = purged_tombstones.saturating_add(removed);
             }
@@ -276,9 +323,22 @@ impl SyncStateRepository for SqliteSyncStateStore {
     }
 }
 
+fn tombstone_table_for_entity(entity_type: &str) -> Option<(&'static str, &'static str)> {
+    match entity_type {
+        "session" => Some(("sessions", "id")),
+        "session_folder" => Some(("session_folders", "id")),
+        "known_host" => Some(("known_hosts", "host_key")),
+        "api_project" => Some(("api_projects", "id")),
+        "ai_conversation" => Some(("ai_conversations", "id")),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{SqliteSyncStateStore, SyncConflictInput, SyncStateRepository};
+    use super::{
+        CATALOG_SYNC_ENTITY_TYPES, SqliteSyncStateStore, SyncConflictInput, SyncStateRepository,
+    };
     use crate::db::{ChangeOp, DbHandle};
 
     #[test]
@@ -357,6 +417,21 @@ mod tests {
                 [r2],
             )
             .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+
+            // 未接入目录同步的 known_hosts 变更与墓碑不应被目录作用域 GC 误删。
+            let r3 = uow.next_revision()?;
+            uow.execute(
+                "INSERT INTO known_hosts (host_key, host, port, key_type, fingerprint, first_seen_ms, last_seen_ms, revision, updated_at_ms, deleted_at_ms)
+                 VALUES ('kh-1', 'example.com', 22, 'ssh-ed25519', 'fp', 100, 100, ?1, 100, 100)",
+                [r3],
+            )
+            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+            uow.execute(
+                "INSERT INTO change_log (entity_type, entity_id, op, revision, payload_hash, created_at_ms)
+                 VALUES ('known_host', 'kh-1', 'delete', ?1, 'h3', 100)",
+                [r3],
+            )
+            .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
             Ok(())
         })
         .expect("构造测试数据失败");
@@ -365,17 +440,25 @@ mod tests {
         // 仅推进第一条已推送，第二条未推送。
         repo.advance_pushed_seq(1, "c1").expect("推进游标失败");
 
-        let report = repo.run_gc(1_000).expect("执行 GC 失败");
+        let report = repo
+            .run_gc(1_000, CATALOG_SYNC_ENTITY_TYPES)
+            .expect("执行 GC 失败");
         assert_eq!(report.deleted_change_logs, 1);
         assert_eq!(report.purged_tombstones, 1);
 
-        // 未推送的 s-unpushed 墓碑和变更日志必须保留。
-        let remaining_sessions: i64 = db
+        // 未推送的 s-unpushed 与未纳入目录作用域的 known_hosts 必须完整保留。
+        let (remaining_sessions, remaining_kh): (i64, i64) = db
             .read(|c| {
-                c.query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
-                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))
+                let s = c
+                    .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+                let k = c
+                    .query_row("SELECT COUNT(*) FROM known_hosts", [], |r| r.get(0))
+                    .map_err(|e| transom_core::AppError::with_detail(transom_core::ErrorCode::Io, e.to_string()))?;
+                Ok((s, k))
             })
-            .expect("查剩余会话失败");
+            .expect("查剩余记录失败");
         assert_eq!(remaining_sessions, 1);
+        assert_eq!(remaining_kh, 1);
     }
 }

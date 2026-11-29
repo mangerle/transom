@@ -30,10 +30,10 @@ pub use registry_secrets::hydrate_registry_passwords;
 pub use secrets::KeyringSecretStore;
 pub use shelf::{ShelfAssetStore, ShelfRepository};
 pub use sqlite::{
-    ChangeLogRecord, DEFAULT_TOMBSTONE_RETENTION_MS, GcReport, SqliteApiProjectStore,
-    SqliteGitProjectStore, SqliteHistoryStore, SqliteKnownHostsStore, SqliteSessionStore,
-    SqliteSettingsStore, SqliteSyncHistoryStore, SqliteSyncStateStore, SyncConflictInput,
-    SyncConflictRecord, SyncMetaRecord, SyncStateRepository,
+    CATALOG_SYNC_ENTITY_TYPES, ChangeLogRecord, DEFAULT_TOMBSTONE_RETENTION_MS, GcReport,
+    SqliteApiProjectStore, SqliteGitProjectStore, SqliteHistoryStore, SqliteKnownHostsStore,
+    SqliteSessionStore, SqliteSettingsStore, SqliteSyncHistoryStore, SqliteSyncStateStore,
+    SyncConflictInput, SyncConflictRecord, SyncMetaRecord, SyncStateRepository,
 };
 pub use storage_service::{RuntimePaths, StorageService};
 pub use sync_history::{

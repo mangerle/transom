@@ -15,6 +15,7 @@ pub use projects::{SqliteApiProjectStore, SqliteGitProjectStore};
 pub use settings::SqliteSettingsStore;
 pub use sync_history::SqliteSyncHistoryStore;
 pub use sync_state::{
-    ChangeLogRecord, DEFAULT_TOMBSTONE_RETENTION_MS, GcReport, SqliteSyncStateStore,
-    SyncConflictInput, SyncConflictRecord, SyncMetaRecord, SyncStateRepository,
+    CATALOG_SYNC_ENTITY_TYPES, ChangeLogRecord, DEFAULT_TOMBSTONE_RETENTION_MS, GcReport,
+    SqliteSyncStateStore, SyncConflictInput, SyncConflictRecord, SyncMetaRecord,
+    SyncStateRepository,
 };

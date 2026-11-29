@@ -19,9 +19,9 @@ use transom_core::{
 
 use crate::db::DbHandle;
 use crate::sqlite::{
-    DEFAULT_TOMBSTONE_RETENTION_MS, SqliteApiProjectStore, SqliteGitProjectStore,
-    SqliteHistoryStore, SqliteKnownHostsStore, SqliteSessionStore, SqliteSettingsStore,
-    SqliteSyncHistoryStore, SqliteSyncStateStore, SyncStateRepository,
+    CATALOG_SYNC_ENTITY_TYPES, DEFAULT_TOMBSTONE_RETENTION_MS, SqliteApiProjectStore,
+    SqliteGitProjectStore, SqliteHistoryStore, SqliteKnownHostsStore, SqliteSessionStore,
+    SqliteSettingsStore, SqliteSyncHistoryStore, SqliteSyncStateStore, SyncStateRepository,
 };
 use crate::{
     AiStore, AuditAssetStore, AuditRepository, CatalogBackupService, ComposeAssetStore,
@@ -231,7 +231,10 @@ impl StorageService {
     /// 统一停机收尾入口：排空后台存储写线程，清理过期同步墓碑，并执行 SQLite WAL checkpoint。
     pub fn shutdown(&self) {
         self.sync_history.shutdown();
-        if let Err(err) = self.sync_state.run_gc(DEFAULT_TOMBSTONE_RETENTION_MS) {
+        if let Err(err) = self
+            .sync_state
+            .run_gc(DEFAULT_TOMBSTONE_RETENTION_MS, CATALOG_SYNC_ENTITY_TYPES)
+        {
             log::warn!("停机执行同步变更日志与墓碑 GC 失败: {err}");
         }
         self.db.shutdown();
