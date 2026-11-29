@@ -5,7 +5,10 @@ use rusqlite::Connection;
 use transom_core::{AppError, ErrorCode};
 use uuid::Uuid;
 
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("0001_init.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[
+    (1, include_str!("0001_init.sql")),
+    (2, include_str!("0002_git_folders.sql")),
+];
 
 /// 在写连接上按序执行尚未应用的数据库迁移，并确保 `sync_meta` 初始化行存在。
 ///
