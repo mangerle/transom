@@ -50,7 +50,7 @@ pub use hooks::{
 };
 pub use ids::{ApprovalRequestId, ConversationId, RunId, ToolCallId};
 pub use memory::{
-    MemoryProposal, MemorySnapshot, append_host_fact, read_memory_file_limited,
+    MAX_MEMORY_BYTES, MemoryProposal, MemorySnapshot, append_host_fact, read_memory_file_limited,
     resolve_sandbox_path,
 };
 pub use policy::{

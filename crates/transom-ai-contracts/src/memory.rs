@@ -5,7 +5,8 @@
 //! - 严格区分“全局用户偏好（`global.md`）”与“主机环境画像（`hosts/<id>.md`）”，按主机隔离防止串台；
 //! - 所有文件系统读写均校验沙箱根路径与单文件大小上限，杜绝目录穿越与大文件 OOM。
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -106,22 +107,35 @@ pub fn resolve_sandbox_path(root: &Path, relative: &Path) -> Result<PathBuf, AiE
 
 /// 安全读取有限大小的记忆文件；不存在时返回空字符串。
 pub fn read_memory_file_limited(path: &Path) -> Result<String, AiError> {
-    if !path.exists() {
-        return Ok(String::new());
-    }
-    let meta = fs::metadata(path).map_err(|err| AiError::StorageFailed {
-        target: path.display().to_string(),
-        reason: err.to_string(),
-    })?;
-    if meta.len() > MAX_MEMORY_BYTES as u64 {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(err) => {
+            return Err(AiError::StorageFailed {
+                target: path.display().to_string(),
+                reason: err.to_string(),
+            });
+        }
+    };
+    let mut bytes = Vec::with_capacity(MAX_MEMORY_BYTES.min(4096));
+    file.take(MAX_MEMORY_BYTES.saturating_add(1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|err| AiError::StorageFailed {
+            target: path.display().to_string(),
+            reason: err.to_string(),
+        })?;
+    if bytes.len() > MAX_MEMORY_BYTES {
         return Err(AiError::StorageFailed {
             target: path.display().to_string(),
-            reason: format!("记忆文件超过体积上限（最大 {MAX_MEMORY_BYTES} 字节）"),
+            reason: format!(
+                "记忆文件超过体积上限（实际 {} 字节，最大 {MAX_MEMORY_BYTES} 字节）",
+                bytes.len()
+            ),
         });
     }
-    fs::read_to_string(path).map_err(|err| AiError::StorageFailed {
+    String::from_utf8(bytes).map_err(|err| AiError::StorageFailed {
         target: path.display().to_string(),
-        reason: err.to_string(),
+        reason: format!("记忆文件不是有效 UTF-8: {err}"),
     })
 }
 
@@ -146,7 +160,9 @@ pub fn append_host_fact(existing: &str, fact: &str, category: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{append_host_fact, resolve_sandbox_path};
+    use super::{
+        MAX_MEMORY_BYTES, append_host_fact, read_memory_file_limited, resolve_sandbox_path,
+    };
 
     use crate::error::AiError;
     use std::path::Path;
@@ -208,5 +224,14 @@ mod tests {
         assert!(initial.contains("- [路径] Nginx 配置位于 /etc/nginx/conf.d"));
         let second = append_host_fact(&initial, "禁止重启数据库", "");
         assert!(second.contains("- 禁止重启数据库"));
+    }
+
+    #[test]
+    fn memory_reader_rejects_file_over_limit() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let path = dir.path().join("global.md");
+        std::fs::write(&path, vec![b'x'; MAX_MEMORY_BYTES + 1]).expect("写入超限记忆失败");
+        let error = read_memory_file_limited(&path).expect_err("超限记忆必须被拒绝");
+        assert!(matches!(error, AiError::StorageFailed { .. }));
     }
 }

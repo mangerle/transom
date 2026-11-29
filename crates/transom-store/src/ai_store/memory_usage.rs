@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use transom_ai_contracts::{
-    AiError, MemorySnapshot, read_memory_file_limited, resolve_sandbox_path,
+    AiError, MAX_MEMORY_BYTES, MemorySnapshot, read_memory_file_limited, resolve_sandbox_path,
 };
 
 use super::{AiStore, resolve_id_file_path};
@@ -36,6 +36,7 @@ impl AiStore {
     pub fn save_global_memory(&self, markdown: &str) -> Result<(), AiError> {
         let mem_root = self.root.join("memory");
         let path = resolve_sandbox_path(&mem_root, Path::new("global.md"))?;
+        ensure_memory_size(&path, markdown)?;
         write_atomic(&path, markdown.as_bytes()).map_err(|err| AiError::StorageFailed {
             target: path.display().to_string(),
             reason: err.to_string(),
@@ -46,6 +47,7 @@ impl AiStore {
     pub fn save_host_memory(&self, host_id: &str, markdown: &str) -> Result<(), AiError> {
         let host_dir = self.root.join("memory").join("hosts");
         let path = resolve_id_file_path(&host_dir, host_id, "md")?;
+        ensure_memory_size(&path, markdown)?;
         write_atomic(&path, markdown.as_bytes()).map_err(|err| AiError::StorageFailed {
             target: path.display().to_string(),
             reason: err.to_string(),
@@ -149,6 +151,19 @@ impl AiStore {
     }
 }
 
+fn ensure_memory_size(path: &Path, markdown: &str) -> Result<(), AiError> {
+    if markdown.len() > MAX_MEMORY_BYTES {
+        return Err(AiError::StorageFailed {
+            target: path.display().to_string(),
+            reason: format!(
+                "记忆内容超过体积上限（实际 {} 字节，最大 {MAX_MEMORY_BYTES} 字节）",
+                markdown.len()
+            ),
+        });
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct AiUsageTotals {
     #[serde(default)]
@@ -214,6 +229,15 @@ mod tests {
             .load_memory(Some("host-2"))
             .expect("读取空主机记忆失败");
         assert!(other.host_markdown.is_empty());
+    }
+
+    #[test]
+    fn memory_save_rejects_content_over_limit() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let store = AiStore::with_root(dir.path().to_path_buf());
+        let oversized = "x".repeat(transom_ai_contracts::MAX_MEMORY_BYTES + 1);
+        assert!(store.save_global_memory(&oversized).is_err());
+        assert!(store.save_host_memory("host-1", &oversized).is_err());
     }
 
     #[cfg(unix)]
