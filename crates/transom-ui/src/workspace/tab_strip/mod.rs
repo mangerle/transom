@@ -85,7 +85,6 @@ impl AppShell {
                         )
                         .size(IconButtonSize::Compact)
                         .render()
-                        .hover(|s| s.bg(p.list_hover))
                         .on_click(cx.listener(|this, _, window, cx| {
                             crate::connection::open_local_terminal(&mut this.state, window, cx);
                         }));
@@ -98,7 +97,6 @@ impl AppShell {
                             .accessibility_label(
                                 rust_i18n::t!("app.local_shell_choose").to_string(),
                             )
-                            .hover(|s| s.bg(p.list_hover))
                             .dropdown_menu_with_anchor(
                                 Anchor::TopRight,
                                 move |menu, window, cx| {
@@ -111,8 +109,16 @@ impl AppShell {
                                     )
                                 },
                             );
+                        // 两个按钮共用一块悬浮底色：新增与选择 Shell 原本是
+                        // `DropdownButton` 的一体两半，悬停时整块变灰。底色只能挂在
+                        // 共同容器上——`Button` 的 variant 自带 hover 样式，再对按钮
+                        // 本身调用样式版 hover 会在同一条链设置两次，触发 GPUI 的
+                        // "hover style already set" 断言（启动即 panic）；分别包裹
+                        // 每个按钮则会让一块底色裂成互不相连的两块。
                         h_flex()
                             .items_center()
+                            .rounded(p.radius.sm)
+                            .hover(|s| s.bg(p.list_hover))
                             .child(new_btn)
                             .child(menu_btn)
                             .into_any_element()
