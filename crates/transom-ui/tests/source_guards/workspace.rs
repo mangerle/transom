@@ -475,3 +475,111 @@ fn ui_search_uses_shared_matcher() {
         offenders.join("\n")
     );
 }
+
+/// 按钮链上不得再追加样式版 `hover`，返回违规行号。
+///
+/// 从 `.hover(|` 所在行向上回溯同一条语句：以 `;` 结尾或空行即视为跨过语句
+/// 边界，遇到 `let` 声明则取该行作为链首。链首是 `Button::new` /
+/// `IconButton::new` 即为违规。
+fn style_hover_on_button_lines(source: &str) -> Vec<usize> {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut hits = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !line.contains(".hover(|") {
+            continue;
+        }
+        // 单行写法：构造与 hover 在同一行。
+        if line.contains("Button::new(") || line.contains("IconButton::new(") {
+            hits.push(index + 1);
+            continue;
+        }
+        let mut cursor = index;
+        let mut head = None;
+        while cursor > 0 {
+            cursor -= 1;
+            let text = lines[cursor].trim();
+            if text.is_empty() || text.ends_with(';') {
+                break;
+            }
+            head = Some(cursor);
+            if text.starts_with("let ") {
+                break;
+            }
+        }
+        let Some(head) = head else {
+            continue;
+        };
+        let text = lines[head].trim();
+        if text.contains("Button::new(") || text.contains("IconButton::new(") {
+            hits.push(index + 1);
+        }
+    }
+    hits
+}
+
+/// 按钮不得在同一条链上叠加样式版 hover。
+///
+/// 回归：`Button` 的 variant 自带 hover 样式（`self.hover_style`），
+/// 调用方再用样式版 `.hover(..)` 会让 base 按钮的渲染路径设置两次 hover，
+/// 命中 GPUI 的 `hover style already set` 断言，表现为启动即 panic。
+#[test]
+fn buttons_do_not_set_style_hover() {
+    let mut offenders = Vec::new();
+    for (path, content) in workspace_source_files() {
+        if !path.contains("/crates/transom-ui/src/") {
+            continue;
+        }
+        let production = blank_test_modules(&content);
+        for line in style_hover_on_button_lines(&production) {
+            offenders.push(format!("{path}:{line}"));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "按钮自带 hover 样式，不得再叠加样式版 .hover(..)；请把悬停底色挂到外层容器：\n{}",
+        offenders.join("\n")
+    );
+}
+
+/// 守卫自检：多行参数链与被外层容器接管的写法都必须判对，避免扫描形同虚设。
+#[test]
+fn button_style_hover_scan_recognises_chain_shapes() {
+    // 多行参数的按钮链：hover 在链尾，链首隔了若干参数行。
+    let bad_multiline = r#"
+let new_btn = IconButton::new(
+    "tab-strip-quick-new",
+    AppIcon::Ui(UiIcon::ADD),
+)
+.render()
+.hover(|s| s.bg(p.list_hover))
+.on_click(handler);
+"#;
+    assert_eq!(style_hover_on_button_lines(bad_multiline), vec![7]);
+
+    // 单行按钮链。
+    let bad_inline = "let b = Button::new(\"x\").ghost().hover(|s| s.bg(c));";
+    assert_eq!(style_hover_on_button_lines(bad_inline), vec![1]);
+
+    // 悬停底色挂在外层容器上：链首是 div，不含按钮构造。
+    let good_wrapped = r#"
+h_flex()
+    .items_center()
+    .child(
+        div()
+            .rounded(radius)
+            .hover(|s| s.bg(p.list_hover))
+            .child(new_btn),
+    )
+    .into_any_element()
+"#;
+    assert!(style_hover_on_button_lines(good_wrapped).is_empty());
+
+    // 普通 div 行的悬停不受影响。
+    let good_div = r#"
+let card = v_flex()
+    .w_full()
+    .rounded_md()
+    .hover(|s| s.bg(p.surface.pressed));
+"#;
+    assert!(style_hover_on_button_lines(good_div).is_empty());
+}

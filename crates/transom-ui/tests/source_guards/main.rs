@@ -17,4 +17,5 @@ mod icons_a11y;
 mod storage;
 mod tab_model;
 mod tokens;
+mod virtual_list;
 mod workspace;
