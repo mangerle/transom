@@ -10,13 +10,12 @@ use crate::app::AppShell;
 use crate::divider::{DividerEdge, DividerStyled};
 use crate::palette::Palette;
 use crate::theme::tokens::{control, size};
-use crate::widgets::{IconButton, IconButtonSize};
 use gpui_kit::base::{Tabs, h_flex};
 use gpui_kit::component::Sizable;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::menu::DropdownMenu;
+use gpui_kit::component::button::{Button, ButtonVariants, DropdownButton};
 use gpui_kit::*;
 use transom_ui_icons::AppIcon;
+use transom_ui_icons::AppIconElement;
 use transom_ui_icons::UiIcon;
 
 impl AppShell {
@@ -78,49 +77,46 @@ impl AppShell {
                     .child({
                         let menu_app = cx.entity().clone();
                         let shells = (*self.state.session.local_shells).clone();
-                        let new_btn = IconButton::new(
-                            "tab-strip-quick-new",
-                            AppIcon::Ui(UiIcon::ADD),
-                            rust_i18n::t!("app.new_local").to_string(),
-                        )
-                        .size(IconButtonSize::Compact)
-                        .render()
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            crate::connection::open_local_terminal(&mut this.state, window, cx);
-                        }));
-                        let menu_btn = Button::new("tab-strip-quick-new-shells")
+                        // 恢复一体的分裂按钮：`DropdownButton` 把主按钮与下拉箭头
+                        // 拼成整体一块（外侧圆角、中间无缝），悬停时两半由内部
+                        // group hover 同步变灰。图标用 IntelliJ 资产的 ADD。
+                        let action = Button::new("tab-strip-quick-new")
                             .ghost()
                             .xsmall()
-                            .compact()
-                            .h(rems(control::COMPACT_ICON_BUTTON))
-                            .dropdown_caret(true)
-                            .accessibility_label(
-                                rust_i18n::t!("app.local_shell_choose").to_string(),
+                            .child(
+                                AppIconElement::new(AppIcon::Ui(UiIcon::ADD))
+                                    .with_rems(rems(control::COMPACT_ICON)),
                             )
-                            .dropdown_menu_with_anchor(
-                                Anchor::TopRight,
-                                move |menu, window, cx| {
-                                    crate::connection::build_local_terminal_menu(
-                                        menu,
-                                        &menu_app,
-                                        shells.clone(),
-                                        window,
-                                        cx,
-                                    )
-                                },
-                            );
-                        // 两个按钮共用一块悬浮底色：新增与选择 Shell 原本是
-                        // `DropdownButton` 的一体两半，悬停时整块变灰。底色只能挂在
-                        // 共同容器上——`Button` 的 variant 自带 hover 样式，再对按钮
-                        // 本身调用样式版 hover 会在同一条链设置两次，触发 GPUI 的
-                        // "hover style already set" 断言（启动即 panic）；分别包裹
-                        // 每个按钮则会让一块底色裂成互不相连的两块。
-                        h_flex()
-                            .items_center()
+                            .accessibility_label(rust_i18n::t!("app.new_local").to_string())
+                            .tooltip(rust_i18n::t!("app.new_local").to_string())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                crate::connection::open_local_terminal(&mut this.state, window, cx);
+                            }));
+                        // 悬浮底色仍挂外层容器：`DropdownButton` 内部的 gost 悬停
+                        // 只有一半强度，单靠它看不出高亮；容器只设一次背景，也不会
+                        // 触发按钮自身的 "hover style already set" 断言。
+                        div()
                             .rounded(p.radius.sm)
                             .hover(|s| s.bg(p.list_hover))
-                            .child(new_btn)
-                            .child(menu_btn)
+                            .child(
+                                DropdownButton::new("tab-strip-quick-new-shells")
+                                    .button(action)
+                                    .menu_accessibility_label(
+                                        rust_i18n::t!("app.local_shell_choose").to_string(),
+                                    )
+                                    .dropdown_menu_with_anchor(
+                                        Anchor::TopRight,
+                                        move |menu, window, cx| {
+                                            crate::connection::build_local_terminal_menu(
+                                                menu,
+                                                &menu_app,
+                                                shells.clone(),
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    ),
+                            )
                             .into_any_element()
                     }),
             )
