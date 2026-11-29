@@ -340,6 +340,70 @@ impl AppState {
         }
     }
 
+    /// O(1) 增量持久化单个会话（新增或更新），跳过全量目录序列化。
+    pub(crate) fn persist_session_upsert(&mut self, session_id: transom_core::SessionId) -> bool {
+        let Some((idx, session)) = self
+            .session
+            .catalog
+            .sessions
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.id == session_id)
+            .map(|(i, s)| (i, s.clone()))
+        else {
+            return true;
+        };
+        match self.runtime.persistence.upsert_session(session, idx) {
+            Ok(()) => {
+                self.session.catalog_revision = self.session.catalog_revision.wrapping_add(1);
+                true
+            }
+            Err(error) => {
+                self.set_error(localized_error(&error));
+                false
+            }
+        }
+    }
+
+    /// O(1) 增量持久化单个会话的软删除。
+    pub(crate) fn persist_session_delete(&mut self, session_id: transom_core::SessionId) -> bool {
+        match self.runtime.persistence.delete_session(session_id) {
+            Ok(()) => {
+                self.session.catalog_revision = self.session.catalog_revision.wrapping_add(1);
+                true
+            }
+            Err(error) => {
+                self.set_error(localized_error(&error));
+                false
+            }
+        }
+    }
+
+    /// O(1) 增量持久化单个文件夹（新增、重命名或折叠状态变更）。
+    pub(crate) fn persist_folder_upsert(&mut self, folder_id: transom_core::FolderId) -> bool {
+        let Some((idx, folder)) = self
+            .session
+            .catalog
+            .folders
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.id == folder_id)
+            .map(|(i, f)| (i, f.clone()))
+        else {
+            return true;
+        };
+        match self.runtime.persistence.upsert_folder(folder, idx) {
+            Ok(()) => {
+                self.session.catalog_revision = self.session.catalog_revision.wrapping_add(1);
+                true
+            }
+            Err(error) => {
+                self.set_error(localized_error(&error));
+                false
+            }
+        }
+    }
+
     /// 设置快照入队异步落盘。
     ///
     /// 高频开关（监控板块折叠、窗口外观等）走这条路径，UI 不做同步 `fsync`；

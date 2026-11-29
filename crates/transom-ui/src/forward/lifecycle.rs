@@ -31,7 +31,7 @@ pub(crate) fn submit_forward_rule(
     {
         session.forwards.push(rule.clone());
     }
-    app_state.persist_catalog();
+    app_state.persist_session_upsert(session_id);
 
     // 公网监听必须二次确认：不能因为点了一次「添加」就把端口开到公网。
     if is_public_bind_address(forward_bind_host(&rule)) {

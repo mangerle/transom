@@ -122,7 +122,7 @@ fn toggle_folder_collapsed(app_state: &mut AppState, id: FolderId, cx: &mut Cont
             cx.notify();
             return;
         }
-        app_state.persist_catalog();
+        app_state.persist_folder_upsert(id);
     }
     cx.notify();
 }

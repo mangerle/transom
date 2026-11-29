@@ -353,11 +353,13 @@ impl AppShell {
             .sessions
             .iter()
             .any(|session| session.id == built.session.id);
+        let folder_count_before = self.state.session.catalog.folders.len();
         let mut built = built.clone();
         built.session.folder_id = built
             .folder_path
             .as_deref()
             .and_then(|path| self.state.session.catalog.ensure_folder_path(path));
+        let folder_created = self.state.session.catalog.folders.len() != folder_count_before;
         let password_key = SecretKey::new(built.session.id, SecretKind::Password);
         let passphrase_key = SecretKey::new(built.session.id, SecretKind::KeyPassphrase);
 
@@ -406,7 +408,11 @@ impl AppShell {
         } else {
             self.state.session.catalog.sessions.push(built.session);
         }
-        self.state.persist_catalog();
+        if folder_created {
+            self.state.persist_catalog();
+        } else {
+            self.state.persist_session_upsert(session_id);
+        }
         cx.notify();
     }
 

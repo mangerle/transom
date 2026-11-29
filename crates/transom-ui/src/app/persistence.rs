@@ -14,10 +14,135 @@
 //! 保存窗口状态）仍走同步写。
 
 use parking_lot::{Condvar, Mutex};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use transom_api::{ApiProjectStore, ApiRegistry};
-use transom_core::{AppError, AppSettings, ErrorCode, SessionCatalog};
+use transom_core::{
+    AppError, AppSettings, ErrorCode, Session, SessionCatalog, SessionFolder, SessionId,
+};
+
+/// 会话目录异步增量队列上限，满载时退回同步兜底以保证有界背压。
+const MAX_CATALOG_OP_QUEUE: usize = 64;
+
+/// 会话目录写盘操作（支持全量快照覆盖与 O(1) 增量单条更新/软删除）。
+enum CatalogWriteOp {
+    Full(SessionCatalog),
+    UpsertSession(Session, usize),
+    DeleteSession(SessionId),
+    UpsertFolder(SessionFolder, usize),
+}
+
+struct CatalogWriter {
+    worker: Arc<CatalogWorkerState>,
+    handle: Option<JoinHandle<()>>,
+}
+
+struct CatalogWorkerState {
+    queue: Mutex<CatalogQueue>,
+    wake: Condvar,
+    store: Arc<dyn transom_core::SessionStore>,
+    error: Arc<Mutex<Option<AppError>>>,
+}
+
+struct CatalogQueue {
+    ops: VecDeque<CatalogWriteOp>,
+    shutdown: bool,
+}
+
+impl CatalogWriter {
+    fn spawn(
+        store: Arc<dyn transom_core::SessionStore>,
+        error: Arc<Mutex<Option<AppError>>>,
+    ) -> Option<Self> {
+        let worker = Arc::new(CatalogWorkerState {
+            queue: Mutex::new(CatalogQueue {
+                ops: VecDeque::with_capacity(16),
+                shutdown: false,
+            }),
+            wake: Condvar::new(),
+            store,
+            error,
+        });
+        let thread_worker = Arc::clone(&worker);
+        let handle = std::thread::Builder::new()
+            .name("transom-catalog".to_owned())
+            .spawn(move || run_catalog_writer(thread_worker))
+            .map_err(|err| log::error!("启动 catalog 写盘线程失败，原因: {err}"))
+            .ok()?;
+        Some(Self {
+            worker,
+            handle: Some(handle),
+        })
+    }
+
+    fn enqueue(&self, op: CatalogWriteOp) -> bool {
+        let mut queue = self.worker.queue.lock();
+        if queue.shutdown {
+            return false;
+        }
+        if matches!(op, CatalogWriteOp::Full(_)) {
+            // 全量快照天然覆盖此前的待写增量/旧快照，直接折叠队列。
+            queue.ops.clear();
+            queue.ops.push_back(op);
+            self.worker.wake.notify_one();
+            return true;
+        }
+        if queue.ops.len() >= MAX_CATALOG_OP_QUEUE {
+            return false;
+        }
+        queue.ops.push_back(op);
+        self.worker.wake.notify_one();
+        true
+    }
+}
+
+impl Drop for CatalogWriter {
+    fn drop(&mut self) {
+        {
+            let mut queue = self.worker.queue.lock();
+            queue.shutdown = true;
+            self.worker.wake.notify_all();
+        }
+        if let Some(handle) = self.handle.take()
+            && handle.join().is_err()
+        {
+            log::error!("catalog 写盘线程异常退出，最后一批目录变更可能未落盘");
+        }
+    }
+}
+
+fn run_catalog_writer(worker: Arc<CatalogWorkerState>) {
+    loop {
+        let op = {
+            let mut queue = worker.queue.lock();
+            while queue.ops.is_empty() && !queue.shutdown {
+                worker.wake.wait(&mut queue);
+            }
+            let op = queue.ops.pop_front();
+            if op.is_none() && queue.shutdown {
+                return;
+            }
+            op
+        };
+        if let Some(op) = op {
+            let res = match &op {
+                CatalogWriteOp::Full(catalog) => worker.store.save(catalog),
+                CatalogWriteOp::UpsertSession(session, order) => {
+                    worker.store.upsert_session(session, *order)
+                }
+                CatalogWriteOp::DeleteSession(id) => worker.store.delete_session(*id),
+                CatalogWriteOp::UpsertFolder(folder, order) => {
+                    worker.store.upsert_folder(folder, *order)
+                }
+            };
+            if let Err(err) = res {
+                log::error!("会话目录异步落盘失败，原因: {err}");
+                *worker.error.lock() = Some(err);
+            }
+        }
+    }
+}
 
 /// 覆盖式快照写盘器。
 pub(crate) struct SnapshotWriter<T: Send + 'static> {
@@ -134,7 +259,7 @@ pub(crate) struct Persistence {
 }
 
 struct PersistenceInner {
-    catalog: Option<SnapshotWriter<SessionCatalog>>,
+    catalog: Option<CatalogWriter>,
     settings: Option<SnapshotWriter<AppSettings>>,
     api_projects: Option<SnapshotWriter<ApiRegistry>>,
     /// 后台写盘失败的单槽通知：由渲染帧取走并转成应用内提示。
@@ -156,12 +281,7 @@ impl Persistence {
         let error = Arc::new(Mutex::new(None));
         let catalog_error = Arc::clone(&error);
         let catalog_store = Arc::clone(&session_store);
-        let catalog = SnapshotWriter::spawn("catalog", move |catalog| {
-            if let Err(error) = catalog_store.save(catalog) {
-                log::error!("会话目录异步落盘失败，原因: {error}");
-                *catalog_error.lock() = Some(error);
-            }
-        });
+        let catalog = CatalogWriter::spawn(catalog_store, catalog_error);
         let settings_error = Arc::clone(&error);
         let settings_store_writer = Arc::clone(&settings_store);
         let settings = SnapshotWriter::spawn("settings", move |settings| {
@@ -196,7 +316,7 @@ impl Persistence {
         self.inner
             .catalog
             .as_ref()
-            .is_some_and(|writer| writer.enqueue(catalog).is_ok())
+            .is_some_and(|writer| writer.enqueue(CatalogWriteOp::Full(catalog)))
     }
 
     /// 入队设置；通道不可用时返回 false，由调用方同步兜底。
@@ -232,6 +352,53 @@ impl Persistence {
             return Ok(());
         }
         self.inner.session_store.save(catalog)
+    }
+
+    /// O(1) 增量保存单个会话。
+    pub(crate) fn upsert_session(
+        &self,
+        session: Session,
+        sort_order: usize,
+    ) -> Result<(), AppError> {
+        if self
+            .inner
+            .catalog
+            .as_ref()
+            .is_some_and(|w| w.enqueue(CatalogWriteOp::UpsertSession(session.clone(), sort_order)))
+        {
+            return Ok(());
+        }
+        self.inner.session_store.upsert_session(&session, sort_order)
+    }
+
+    /// O(1) 增量软删除单个会话。
+    pub(crate) fn delete_session(&self, id: SessionId) -> Result<(), AppError> {
+        if self
+            .inner
+            .catalog
+            .as_ref()
+            .is_some_and(|w| w.enqueue(CatalogWriteOp::DeleteSession(id)))
+        {
+            return Ok(());
+        }
+        self.inner.session_store.delete_session(id)
+    }
+
+    /// O(1) 增量保存单个文件夹。
+    pub(crate) fn upsert_folder(
+        &self,
+        folder: SessionFolder,
+        sort_order: usize,
+    ) -> Result<(), AppError> {
+        if self
+            .inner
+            .catalog
+            .as_ref()
+            .is_some_and(|w| w.enqueue(CatalogWriteOp::UpsertFolder(folder.clone(), sort_order)))
+        {
+            return Ok(());
+        }
+        self.inner.session_store.upsert_folder(&folder, sort_order)
     }
 
     /// 保存 API 项目登记表：优先异步入队，写盘线程不可用时同步兜底。

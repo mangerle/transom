@@ -97,7 +97,7 @@ impl AppState {
         session.name = self.unique_duplicate_name(&name);
         self.session.catalog.sessions.push(session);
         self.copy_secrets(session_id, new_id);
-        self.persist_catalog();
+        self.persist_session_upsert(new_id);
         cx.notify();
     }
 }
@@ -172,7 +172,7 @@ impl AppState {
                 );
             }
         }
-        self.persist_catalog();
+        self.persist_session_delete(session_id);
         cx.notify();
     }
 }
