@@ -291,6 +291,43 @@ fn builtin_themes_load_into_registry() {
     }
 }
 
+/// 出厂默认主题：用户从未选过主题（`ui_theme` 为空）时按明暗落到
+/// JetBrains Islands 主题对的对应成员，且这对主题自带 `is_default`，
+/// 让设置页把默认项排在各分组首位、目录热重载后接管注册表默认槽位。
+#[test]
+fn factory_default_ui_theme_is_jetbrains_islands_pair() {
+    assert_eq!(
+        default_ui_theme_name(ThemeMode::Dark),
+        "JetBrains Islands Dark"
+    );
+    assert_eq!(
+        default_ui_theme_name(ThemeMode::Light),
+        "JetBrains Islands Light"
+    );
+
+    let mut registry = ThemeRegistry::default();
+    for content in builtin::ALL {
+        registry
+            .load_themes_from_str(content)
+            .expect("内置主题注册失败");
+    }
+    for (mode, name) in [
+        (ThemeMode::Dark, DEFAULT_UI_THEME_DARK),
+        (ThemeMode::Light, DEFAULT_UI_THEME_LIGHT),
+    ] {
+        let config = registry
+            .themes()
+            .values()
+            .find(|config| config.name.as_ref() == name)
+            .unwrap_or_else(|| panic!("出厂默认主题未注册: {name}"));
+        assert_eq!(config.mode, mode, "{name} 的明暗属性不对");
+        assert!(
+            config.is_default,
+            "{name} 必须标记 is_default，否则设置页不置顶、注册表默认槽位也不指向它"
+        );
+    }
+}
+
 /// 受管内置文件三态：不存在则写入、author 是 transom 则随版本覆盖、
 /// author 被用户改过则永不覆盖。
 #[test]
