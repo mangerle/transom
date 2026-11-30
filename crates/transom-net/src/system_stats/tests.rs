@@ -161,10 +161,55 @@ fn test_parse_swap_and_loadavg() {
     assert_eq!(swap_used, 3000000 * 1024);
 
     let load_str = "0.45 0.55 0.65 2/300 9999\n";
-    let (l1, l2, l3) = parse_loadavg(load_str);
+    let (l1, l2, l3) = parse_loadavg(load_str).expect("内核 loadavg 格式应可解析");
     assert!((l1 - 0.45).abs() < 0.001);
     assert!((l2 - 0.55).abs() < 0.001);
     assert!((l3 - 0.65).abs() < 0.001);
+
+    // uptime 的 `load average:` 段同样可用。
+    let uptime = " 10:00:00 up 3 days,  2:03,  1 user,  load average: 1.25, 0.80, 0.42\n";
+    let (l1, l2, l3) = parse_loadavg(uptime).expect("uptime 的负载段应可解析");
+    assert!((l1 - 1.25).abs() < 0.001);
+    assert!((l2 - 0.80).abs() < 0.001);
+    assert!((l3 - 0.42).abs() < 0.001);
+}
+
+/// 负载必须“解析到才承认”：远程 Windows 主机既没有 /proc/loadavg 也没有
+/// uptime 的 load average 段，解析应返回 None，能力位随之为 false。
+#[test]
+fn parse_loadavg_reports_absence_instead_of_zero() {
+    // 典型 Windows 侧输出：只有盘符、服务列表这类带冒号/不含内核负载格式的行。
+    let windows = "Volume C: 120 GB\nStatus: Running\n0.00 0.00 0.00\n";
+    assert!(
+        parse_loadavg(windows).is_none(),
+        "Windows 输出不得解析出负载"
+    );
+    assert!(parse_loadavg("").is_none());
+
+    // 三段数字但没有 `running/total` 段，不是内核 loadavg 格式，不能当真。
+    assert!(parse_loadavg("0.10 0.20 0.30\n").is_none());
+
+    // 整段采样输出里缺 __UPTIME__ 之后的负载行时，能力位应为 false。
+    let without_load = "cpu  1000 200 300 8000 100 50 20 0\nMemTotal: 1000 kB\n__UPTIME__\n3600.25 1200.00\n__DF__\n";
+    let mut state = StatsSamplerState::default();
+    let stats = state.ingest(without_load, Instant::now());
+    assert!(
+        !stats.capabilities.load_average,
+        "无负载行时不得声称支持负载"
+    );
+    assert_eq!(stats.load_avg, (0.0, 0.0, 0.0));
+
+    // 有负载行时能力位为 true，数值照常带出。
+    let with_load = "cpu  1000 200 300 8000 100 50 20 0\nMemTotal: 1000 kB\n__UPTIME__\n3600.25 1200.00\n0.45 0.55 0.65 2/300 9999\n__DF__\n";
+    let stats = state.ingest(with_load, Instant::now());
+    assert!(stats.capabilities.load_average);
+    assert!((stats.load_avg.0 - 0.45).abs() < 0.001);
+
+    // 组合解析入口遵循同一规则。
+    let (stats, _) = parse_combined_stats(with_load, None);
+    assert!(stats.capabilities.load_average);
+    let (stats, _) = parse_combined_stats(without_load, None);
+    assert!(!stats.capabilities.load_average);
 }
 
 #[test]
@@ -192,4 +237,59 @@ __OOM__\n\
     let oom = parse_oom_alert(ss_out).expect("应解析出 OOM 事件");
     assert_eq!(oom.pid, 8888);
     assert_eq!(oom.process_name, "python3");
+}
+
+/// 能力位必须随数据可得性置位，而不是写死。
+///
+/// 远端 macOS / Windows 上那套 `/proc` 命令全部失败，`2>/dev/null` 吞掉报错，
+/// 只剩 `echo` 出来的分段标记；此时若仍声称有指标，界面会把全 0 画成"空闲"。
+#[test]
+fn capabilities_follow_data_availability() {
+    let linux = "cpu  1000 200 300 8000 100 50 20 0\n\
+cpu0 1000 200 300 8000 100 50 20 0\n\
+MemTotal: 1000 kB\nMemFree: 400 kB\n\
+__UPTIME__\n3600.25 1200.00\n0.45 0.55 0.65 2/300 9999\n\
+__DF__\n__NET__\n__OS__\nPRETTY_NAME=\"Debian GNU/Linux 12\"\n\
+__PORTS__\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n__SERVICES__\n__OOM__\n";
+    let mut state = StatsSamplerState::default();
+    let stats = state.ingest(linux, Instant::now());
+    assert!(
+        stats.capabilities.resource_metrics,
+        "有 /proc/stat 就该有整机指标"
+    );
+    assert!(stats.capabilities.cpu_breakdown);
+    assert!(stats.capabilities.load_average);
+    assert!(stats.capabilities.linux_diagnostics);
+
+    // 只有分段标记：等价于非 Linux 主机的采样输出。
+    let markers_only = "__UPTIME__\n__DF__\n__NET__\n__OS__\n";
+    let mut state = StatsSamplerState::default();
+    let stats = state.ingest(markers_only, Instant::now());
+    assert!(
+        !stats.capabilities.resource_metrics,
+        "没有 /proc/stat 就不得声称有整机指标"
+    );
+    assert!(!stats.capabilities.cpu_breakdown);
+    assert!(
+        !stats.capabilities.linux_diagnostics,
+        "没有诊断段就不得渲染空的端口/服务列表"
+    );
+    assert!(!stats.capabilities.load_average);
+    assert_eq!(stats.cpu_percent, 0.0);
+
+    // 诊断段存在但内容为空：命令确实跑过，结果就是"零个失败服务"，
+    // 这时必须仍算可得，否则用户会把"真的没有失败服务"误读成"采集不到"。
+    let empty_diag = "cpu  1 2 3 4 5 6 7 8\n__PORTS__\n__SERVICES__\n";
+    let mut state = StatsSamplerState::default();
+    let stats = state.ingest(empty_diag, Instant::now());
+    assert!(stats.capabilities.resource_metrics);
+    assert!(stats.capabilities.linux_diagnostics);
+    assert!(stats.ports.is_empty());
+
+    // 组合解析入口遵循同一规则。
+    let (stats, _) = parse_combined_stats(markers_only, None);
+    assert!(!stats.capabilities.resource_metrics);
+    let (stats, _) = parse_combined_stats(linux, None);
+    assert!(stats.capabilities.resource_metrics);
+    assert!(stats.capabilities.linux_diagnostics);
 }

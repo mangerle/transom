@@ -136,7 +136,15 @@ pub fn parse_cpu_cores(content: &str) -> Vec<(u64, u64)> {
 }
 
 /// 解析系统平均负载 Load Average：(1m, 5m, 15m)
-pub fn parse_loadavg(content: &str) -> (f32, f32, f32) {
+///
+/// 返回 `None` 表示这份输出里根本没有负载行——远程主机是 Windows 时既没有
+/// `/proc/loadavg` 也没有 `uptime` 的 `load average:` 段，采样端据此把
+/// `capabilities.load_average` 置 false，界面隐藏负载行；绝不能返回
+/// `(0,0,0)` 让“采集不到”冒充“负载为零”。
+///
+/// 兜底分支按内核文件格式校验第 4 段 `running/total`，避免把其它段落的
+/// “三个数字”误认成负载。
+pub fn parse_loadavg(content: &str) -> Option<(f32, f32, f32)> {
     for line in content.lines() {
         let trimmed = line.trim();
         if let Some((_, rest)) = trimmed.split_once("load average:") {
@@ -148,21 +156,33 @@ pub fn parse_loadavg(content: &str) -> (f32, f32, f32) {
                     parts[2].parse::<f32>(),
                 )
             {
-                return (l1, l2, l3);
+                return Some((l1, l2, l3));
             }
         }
         let parts: Vec<&str> = trimmed.split_whitespace().collect();
-        if parts.len() >= 3
+        if parts.len() >= 4
             && !trimmed.contains(':')
             && !trimmed.starts_with("__")
+            && is_run_queue_field(parts[3])
             && let (Ok(l1), Ok(l2), Ok(l3)) = (
                 parts[0].parse::<f32>(),
                 parts[1].parse::<f32>(),
                 parts[2].parse::<f32>(),
             )
         {
-            return (l1, l2, l3);
+            return Some((l1, l2, l3));
         }
     }
-    (0.0, 0.0, 0.0)
+    None
+}
+
+/// `/proc/loadavg` 第 4 段的可运行/总进程数，形如 `2/300`。
+fn is_run_queue_field(field: &str) -> bool {
+    let Some((running, total)) = field.split_once('/') else {
+        return false;
+    };
+    !running.is_empty()
+        && !total.is_empty()
+        && running.chars().all(|c| c.is_ascii_digit())
+        && total.chars().all(|c| c.is_ascii_digit())
 }

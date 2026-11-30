@@ -15,7 +15,7 @@ use transom_core::{
     AppEvent, ConnectionId, CoreUsage, FilesystemUsage, HostAppEvent, InterfaceRate,
     NetworkTraffic, SystemStats, SystemStatsCapabilities, TabId,
 };
-use transom_platform::system::{HostSampler, NetworkTotals, SystemSnapshot};
+use transom_platform::system::{HostSampler, NetworkTotals, SystemSnapshot, supports_load_average};
 
 /// 本地宿主采样订阅表。
 pub(crate) type LocalHostTabs = Arc<parking_lot::Mutex<Vec<(TabId, ConnectionId)>>>;
@@ -185,7 +185,13 @@ fn map_system_snapshot(snapshot: SystemSnapshot) -> SystemStats {
         ports: Vec::new(),
         failed_services: Vec::new(),
         recent_oom: None,
-        capabilities: SystemStatsCapabilities::default(),
+        capabilities: SystemStatsCapabilities {
+            // 本机采样走 sysinfo：三个平台都能拿到 CPU/内存/磁盘/网络；
+            // 只有 Linux/macOS 有负载均值，Windows 没有。
+            resource_metrics: true,
+            load_average: supports_load_average(),
+            ..SystemStatsCapabilities::default()
+        },
     }
 }
 
@@ -204,7 +210,11 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(stats.cpu_cores.len(), 1);
+        // 本机 sysinfo 采样总能给出整机指标，只有 Linux 专属能力才为 false。
+        assert!(stats.capabilities.resource_metrics);
         assert!(!stats.capabilities.cpu_breakdown);
         assert!(!stats.capabilities.linux_diagnostics);
+        // 负载能力跟随宿主平台：Windows 没有 load average，因此标志必须为 false。
+        assert_eq!(stats.capabilities.load_average, !cfg!(windows));
     }
 }

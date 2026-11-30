@@ -309,6 +309,8 @@ async fn stream_stats_with_reconnect(
                     samples = samples.saturating_add(1);
                     if (samples == 1 || samples.is_multiple_of(5))
                         && local_engine
+                        // Windows 没有 load average，采到的恒为 0，不填就不会渲染该行。
+                        && transom_platform::system::supports_load_average()
                         && let Ok(Ok(load)) = tokio::time::timeout(
                             Duration::from_secs(1),
                             tokio::task::spawn_blocking(transom_platform::system::load_average),

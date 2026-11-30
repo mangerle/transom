@@ -2,15 +2,22 @@
 
 use super::common::send_overwritable;
 use transom_core::FilesystemUsage;
-use transom_core::{AppEvent, ConnectionId, HostAppEvent, TabId};
-use transom_net::{SshRemote, StatsSamplerState};
+use transom_core::{
+    AppEvent, ConnectionId, HostAppEvent, SystemStats, SystemStatsCapabilities, TabId,
+};
+use transom_net::{RemoteOs, SshRemote, StatsSamplerState};
 
 /// 最近一次 df 结果的缓存形态：(已用字节, 总字节, 挂载点明细)。
 pub(crate) type CachedDisk = (u64, u64, Vec<FilesystemUsage>);
+/// 最近一次诊断结果的缓存形态：(端口, 失败服务, OOM, 该轮诊断是否真实可得)。
+///
+/// 能力位必须和数据一起缓存：诊断段按 [`DIAG_EVERY_N_ROUNDS`] 降频，未请求
+/// 诊断的轮次解析出的 `linux_diagnostics` 是 false，不补回来卡片会随节奏闪烁。
 pub(crate) type CachedDiag = (
     Vec<transom_core::PortListeningInfo>,
     Vec<transom_core::FailedServiceInfo>,
     Option<transom_core::OomAlert>,
+    bool,
 );
 
 /// 远端统计采样的周期。
@@ -22,6 +29,12 @@ pub(crate) const DIAG_EVERY_N_ROUNDS: u64 = 3;
 
 /// 单次采样命令与信号操作共用的超时。
 pub(crate) const COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// 远端平台探测的超时。
+///
+/// 只跑一条 `uname -s`，正常在几十毫秒内返回；给 5 秒是为了容忍链路抖动，
+/// 超时按"无法判断"处理，不把网络问题误判成"平台不支持"。
+const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// 组装一轮统计采样的远端命令；OS 标识、df 与诊断段按需附带。
 pub(crate) fn stats_sample_command(
@@ -45,6 +58,32 @@ pub(crate) fn stats_sample_command(
     cmd
 }
 
+/// 探测远端平台；`None` 表示探测本身失败（通道错误或超时），无法判断。
+///
+/// 设计原理（Why）：只发一条 `uname -s`——任何 POSIX shell 都有它、输出稳定，
+/// 且不依赖 `;` 这类分隔符（`cmd.exe` 不认分号，复合命令会在那里静默失败）。
+/// Windows 上这条命令不存在，stdout 为空、报错走 stderr，正好是"非 Linux"信号。
+async fn probe_remote_os(remote: &SshRemote) -> Option<RemoteOs> {
+    let probe = tokio::time::timeout(PROBE_TIMEOUT, remote.exec_command_capture("uname -s")).await;
+    match probe {
+        Ok(Ok(output)) => Some(RemoteOs::from_uname(&output.stdout)),
+        // 通道错误或超时：不把链路问题当成平台问题，沿用原有采样路径。
+        _ => None,
+    }
+}
+
+/// 非 Linux 主机的降级快照：能力位全部关闭，界面显示"指标不可用"。
+///
+/// 数值字段保持 0，但因为 `resource_metrics` 为 false，界面不会把它们渲染成
+/// 真实占用；`os_name` 只在认得出来时填写，认不出就留空让状态栏徽章隐藏。
+fn unsupported_remote_stats(os: RemoteOs) -> SystemStats {
+    SystemStats {
+        os_name: os.display_name().unwrap_or_default().to_string(),
+        capabilities: SystemStatsCapabilities::default(),
+        ..SystemStats::default()
+    }
+}
+
 /// 远端系统统计采样：每 [`STATS_SAMPLE_INTERVAL`] exec 一组只读命令。
 pub(crate) fn spawn_remote_stats_sampler(
     remote: SshRemote,
@@ -58,6 +97,26 @@ pub(crate) fn spawn_remote_stats_sampler(
         let mut interval = tokio::time::interval(STATS_SAMPLE_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+        // 先确认对方是不是 Linux：`/proc`、`ss`、`systemctl` 只在 Linux 上存在。
+        // 非 Linux 主机继续发那套命令只会得到一份全 0 的指标，并把系统名兜底
+        // 成 "Linux"；这里发一份诚实的降级快照后结束采样任务。
+        if let Some(os) = probe_remote_os(&remote).await
+            && !os.supports_proc_metrics()
+        {
+            let _ = send_overwritable(
+                &event_tx,
+                HostAppEvent::SystemStatsUpdated {
+                    tab_id,
+                    connection_id,
+                    stats: Box::new(unsupported_remote_stats(os)),
+                }
+                .into(),
+                "系统统计",
+            );
+            return;
+        }
+
         interval.tick().await;
 
         let mut cached_os: Option<String> = None;
@@ -98,11 +157,16 @@ pub(crate) fn spawn_remote_stats_sampler(
                             stats.ports.clone(),
                             stats.failed_services.clone(),
                             stats.recent_oom.clone(),
+                            stats.capabilities.linux_diagnostics,
                         ));
-                    } else if let Some((ports, failed_services, recent_oom)) = &cached_diag {
+                    } else if let Some((ports, failed_services, recent_oom, available)) =
+                        &cached_diag
+                    {
                         stats.ports.clone_from(ports);
                         stats.failed_services.clone_from(failed_services);
                         stats.recent_oom.clone_from(recent_oom);
+                        // 能力位跟数据一起沿用，否则每个降频轮次都会把它算回 false。
+                        stats.capabilities.linux_diagnostics = *available;
                     }
                     if !send_overwritable(
                         &event_tx,

@@ -41,5 +41,5 @@ pub use sftp::check_file::{
     decode_check_file_reply,
 };
 pub use sftp::sudo_write::{SudoWriteReport, SudoWriteRequest, probe_sudo, sudo_write};
-pub use system_stats::StatsSamplerState;
+pub use system_stats::{RemoteOs, StatsSamplerState};
 pub use telnet::{TelnetSession, connect_telnet};

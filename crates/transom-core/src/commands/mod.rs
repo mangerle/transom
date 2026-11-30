@@ -219,8 +219,32 @@ pub struct SystemStats {
 /// “未采集”显示成 0 或“无数据”。
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 pub struct SystemStatsCapabilities {
+    /// 是否提供整机资源指标（CPU、内存、磁盘、网络）。
+    ///
+    /// 远端采样依赖 Linux 的 `/proc`，连到 macOS 或 Windows 主机时这些数据
+    /// 无从取得；能力位为 false 时界面显示“指标不可用”，而不是把零值当作
+    /// 真实占用。本机采样走 `sysinfo`，三个平台都为 true。
+    /// 旧版载荷没有该字段时按 false 解析：宁可显示不可用，也不伪造零值。
+    #[serde(default)]
+    pub resource_metrics: bool,
     /// 是否提供用户态、系统态与 I/O 等待拆分。
+    ///
+    /// 细分来自 `/proc/stat` 的 jiffies 累计值；解析不到时与
+    /// [`Self::resource_metrics`] 一起为 false。
     pub cpu_breakdown: bool,
+    /// 是否提供系统平均负载。
+    ///
+    /// Windows 内核没有 load average 这一指标：本机采样按平台能力位关闭；
+    /// 远端采样该指标来自 `/proc/loadavg`（或 `uptime` 的 `load average:`
+    /// 段），由解析成败决定——远程 Windows 主机没有这两个来源，能力位随之为
+    /// false。界面据此隐藏负载行，避免把“平台不支持/采集不到”显示成“负载为 0”。
+    /// 旧版载荷没有该字段时按 false 解析，宁可少显示也不要伪造零值。
+    #[serde(default)]
+    pub load_average: bool,
     /// 是否提供监听端口、systemd 失败服务与内核 OOM 诊断。
+    ///
+    /// 只有采样输出里真的出现诊断段（`__PORTS__` / `__SERVICES__`）时才为 true。
+    /// 非 Linux 主机拿不到这些数据，若仍置 true，界面会把“采集不到”渲染成
+    /// 空列表，而空列表在语义上是“零个失败服务”——那是假阴性，比不显示更糟。
     pub linux_diagnostics: bool,
 }
