@@ -5150,6 +5150,15 @@ monitor:
   waiting:
     en: Waiting for the first sample…
     zh-CN: 等待首轮采样…
+  metrics_unsupported_title:
+    en: Metrics unavailable
+    zh-CN: 指标不可用
+  metrics_unsupported:
+    en: "Machine metrics are read from Linux /proc, which %{os} does not provide."
+    zh-CN: "整机指标来自 Linux /proc 采集，%{os} 不提供这些数据。"
+  metrics_unsupported_generic:
+    en: Machine metrics are only available on Linux hosts.
+    zh-CN: 整机指标目前仅支持 Linux 主机。
   no_data:
     en: No data for this session
     zh-CN: 当前会话暂无数据

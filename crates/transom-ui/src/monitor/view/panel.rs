@@ -30,15 +30,23 @@ impl MonitorView {
 
         // 2. 各板块按需组装
         if let Some(stats) = stats {
-            body = body
-                .child(self.render_cpu_section_card(stats, cx, p))
-                .child(self.render_memory_section_card(stats, cx, p))
-                .child(self.render_disk_section_card(stats, cx, p))
-                .child(self.render_network_section_card(stats, cx, p))
-                .when(stats.capabilities.linux_diagnostics, |this| {
-                    this.child(self.render_ports_section_card(stats, cx, p, "drawer"))
-                        .child(self.render_services_section_card(stats, cx, p))
-                });
+            if stats.capabilities.resource_metrics {
+                body = body
+                    .child(self.render_cpu_section_card(stats, cx, p))
+                    .child(self.render_memory_section_card(stats, cx, p))
+                    .child(self.render_disk_section_card(stats, cx, p))
+                    .child(self.render_network_section_card(stats, cx, p))
+                    .when(stats.capabilities.linux_diagnostics, |this| {
+                        this.child(self.render_ports_section_card(stats, cx, p, "drawer"))
+                            .child(self.render_services_section_card(stats, cx, p))
+                    });
+            } else {
+                // 远端 macOS / Windows 没有 `/proc`：整块换成说明，不画零值卡，
+                // 也不画空的端口/服务卡——空列表会被读成"零个失败服务"。
+                body = body.child(crate::monitor::components::unsupported_metrics_notice(
+                    stats, p,
+                ));
+            }
         } else {
             body = body.child(
                 div()
@@ -48,8 +56,10 @@ impl MonitorView {
             );
         }
 
-        // 3. 进程管理板块
-        body = body.child(self.render_process_section_card(cx, p, "drawer"));
+        // 3. 进程管理板块：进程采样同样依赖远端 `ps`，指标不可得时不列。
+        if stats.is_some_and(|stats| stats.capabilities.resource_metrics) {
+            body = body.child(self.render_process_section_card(cx, p, "drawer"));
+        }
 
         // 抽屉容器布局：尺寸由外部 resizable_panel 统一约束，内部填满并自适应。
         let drawer_width = self.state.drawer_width.clamp(360.0, 750.0);

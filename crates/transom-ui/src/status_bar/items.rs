@@ -67,7 +67,9 @@ pub(super) fn render_status_item(
             Some(status_badge(id, tooltip, content, view, p))
         }
         StatusItemId::Cpu => {
-            let stats = data.stats?;
+            // 整机指标不可得时（远端 macOS / Windows 没有 `/proc`）不显示一个
+            // 常驻的 0%——那会被当成"机器空闲"。
+            let stats = data.stats.filter(|stats| stats.resource_metrics)?;
             let cpu_color = if stats.cpu_percent > 85.0 {
                 p.danger
             } else if stats.cpu_percent > 65.0 {
@@ -147,9 +149,9 @@ pub(super) fn render_status_item(
             Some(status_badge(id, os_name, content, view, p))
         }
         StatusItemId::Uptime => {
-            let stats = data
-                .stats
-                .filter(|stats| stats.uptime_secs > 0 || !stats.os_name.is_empty())?;
+            // 只看 uptime 本身：原先的 `|| !os_name.is_empty()` 会让拿不到
+            // uptime 的主机显示成 "<1m"，看起来像刚开机。
+            let stats = data.stats.filter(|stats| stats.uptime_secs > 0)?;
             let days = stats.uptime_secs / 86400;
             let hours = (stats.uptime_secs % 86400) / 3600;
             let mins = (stats.uptime_secs % 3600) / 60;

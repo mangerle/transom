@@ -60,7 +60,8 @@ impl MonitorView {
 }
 
 impl MonitorView {
-    /// 全屏看板主体：有样本时画双列指标 + 进程卡；无样本时显示等待态。
+    /// 全屏看板主体：有指标时画双列指标 + 进程卡；指标不可得时显示说明；
+    /// 无样本时显示等待态。
     fn render_tab_body(
         &mut self,
         stats: Option<&transom_core::SystemStats>,
@@ -69,36 +70,14 @@ impl MonitorView {
         p: &Palette,
     ) -> AnyElement {
         // 主体内容
-        let content = if let Some(stats) = stats {
-            // 四张指标卡两行两列：CPU/内存、磁盘/网络。
-            //
-            // 设计原理（Why）：此前的"左列三张、右列一张"会让右列卡片被拉成
-            // 与左列同高，卡片内留下整片空白；两两成行后每行高度由本行较高的
-            // 那张卡决定，底部不再出现无内容的伸长区域。
-            let cpu = self.render_cpu_section_card(stats, cx, p);
-            let memory = self.render_memory_section_card(stats, cx, p);
-            let disk = self.render_disk_section_card(stats, cx, p);
-            let network = self.render_network_section_card(stats, cx, p);
-            let row_top = card_row(cpu, memory);
-            let row_bottom = card_row(disk, network);
-
-            let mut grid = v_flex().w_full().gap_3().child(row_top).child(row_bottom);
-            if stats.capabilities.linux_diagnostics {
-                let ports = self.render_ports_section_card(stats, cx, p, "tab");
-                let services = self.render_services_section_card(stats, cx, p);
-                grid = grid.child(card_row(ports, services));
+        if let Some(stats) = stats {
+            // 远端 macOS / Windows 没有 `/proc`，整机指标无从取得。此时画四张
+            // 0% 会让人以为机器空闲，空的端口/服务列表更会被读成"零个失败服务"。
+            if stats.capabilities.resource_metrics {
+                self.render_metrics_grid(stats, oom_banner, cx, p)
+            } else {
+                crate::monitor::components::unsupported_metrics_notice(stats, p)
             }
-
-            let process_card = self.render_process_section_card(cx, p, "tab");
-
-            v_flex()
-                .w_full()
-                .max_w(px(1800.0))
-                .mx_auto()
-                .gap_3()
-                .children(oom_banner)
-                .child(grid)
-                .child(process_card)
         } else {
             v_flex()
                 .size_full()
@@ -112,8 +91,47 @@ impl MonitorView {
                         .text_color(p.muted_foreground)
                         .child(rust_i18n::t!("monitor.waiting").to_string()),
                 )
-        };
-        content.into_any_element()
+                .into_any_element()
+        }
+    }
+
+    /// 有指标时的主体：四张资源卡 + 诊断卡（仅 Linux）+ 进程卡。
+    ///
+    /// 设计原理（Why）：此前的"左列三张、右列一张"会让右列卡片被拉成与左列
+    /// 同高，卡片内留下整片空白；两两成行后每行高度由本行较高的那张卡决定，
+    /// 底部不再出现无内容的伸长区域。
+    fn render_metrics_grid(
+        &mut self,
+        stats: &transom_core::SystemStats,
+        oom_banner: Option<AnyElement>,
+        cx: &mut Context<Self>,
+        p: &Palette,
+    ) -> AnyElement {
+        let cpu = self.render_cpu_section_card(stats, cx, p);
+        let memory = self.render_memory_section_card(stats, cx, p);
+        let disk = self.render_disk_section_card(stats, cx, p);
+        let network = self.render_network_section_card(stats, cx, p);
+        let row_top = card_row(cpu, memory);
+        let row_bottom = card_row(disk, network);
+
+        let mut grid = v_flex().w_full().gap_3().child(row_top).child(row_bottom);
+        if stats.capabilities.linux_diagnostics {
+            let ports = self.render_ports_section_card(stats, cx, p, "tab");
+            let services = self.render_services_section_card(stats, cx, p);
+            grid = grid.child(card_row(ports, services));
+        }
+
+        let process_card = self.render_process_section_card(cx, p, "tab");
+
+        v_flex()
+            .w_full()
+            .max_w(px(1800.0))
+            .mx_auto()
+            .gap_3()
+            .children(oom_banner)
+            .child(grid)
+            .child(process_card)
+            .into_any_element()
     }
 }
 
