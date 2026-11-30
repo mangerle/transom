@@ -1,3 +1,17 @@
+transom (1.11.3) unstable; urgency=medium
+
+  * 修复 Windows 下点击文件选择按钮后整个窗口消失的崩溃：同步文件对话框会在
+    GPUI 主线程重入 Win32 模态消息循环，与已持有的 App 可变借用冲突。
+  * 修复 Windows 安装后所有图标显示为系统默认图标的问题：补齐 exe 的图标与
+    版本信息资源，并声明 GUI 子系统，双击启动不再多弹出一个黑框终端。
+  * 修复 Shell 选择器里出现多个无法区分的 Git Bash 条目，按安装根去重。
+  * 远端主机为 macOS 或 Windows 时，监控面板不再把采集不到的指标显示成零值，
+    改为展示"指标不可用"说明并隐藏对应徽标。
+  * 修复 Windows 本机监控把系统平均负载恒显示为 0.00 的问题。
+  * 出厂默认主题改为 JetBrains Islands 主题对，跟随系统明暗自动切换。
+
+ -- wangle <wangle@agree.com.cn>  Mon, 30 Nov 2026 14:15:00 +0800
+
 transom (1.11.2) unstable; urgency=medium
 
   * 修复 SSH 会话与终端共用同形图标造成的辨识问题，会话图标选择器移除重复项。
