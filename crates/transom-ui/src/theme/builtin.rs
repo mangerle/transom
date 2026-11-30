@@ -26,6 +26,11 @@ pub(crate) const TRANSMOM_DARK: &str = include_str!("themes/transom_dark.json");
 
 /// JetBrains Islands 主题对（Dark/Light），与 Zed 编辑器同名主题同源。
 ///
+/// 这是**出厂默认**主题对：外观设置为 `System` 且用户从未选过主题时，深色系统
+/// 落 Islands Dark、浅色系统落 Islands Light（解析规则见 [`super::ResolvedThemes::resolve`]）。
+/// 两个主题带 `is_default: true`，一方面让注册表目录热重载后把它们认作各明暗的
+/// 默认槽位，另一方面让设置页把它们排在各分组的首位。
+///
 /// 颜色数据自 [artemevsevev/zed-theme-jetbrains](https://github.com/artemevsevev/zed-theme-jetbrains)
 /// （Zed 主题，Apache License 2.0，Copyright Artem Evsevev）移植：Zed 的
 /// `style.colors` 语义键映射为本应用的组件级颜色 token，`style.syntax` 按

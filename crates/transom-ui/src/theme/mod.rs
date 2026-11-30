@@ -41,6 +41,25 @@ use std::rc::Rc;
 use std::time::Duration;
 use transom_core::{AppearanceSettings, FOLLOW_UI_THEME, TerminalPalette, UiThemeMode};
 
+/// 出厂默认 UI 主题对：`ui_theme` 为空（从未选过主题）时按明暗模式取用。
+///
+/// 为什么不能沿用注册表的 `default_*_theme`：gpui-component 的默认槽位在
+/// `init_default_themes` 里固定为自带的 "Default Light/Dark"，`load_themes_from_str`
+/// 不更新槽位（只有目录热重载遇到 `is_default` 才会），而热重载是异步的——
+/// 启动首帧必然落在与产品配色无关的那套主题上。因此出厂默认在这里显式点名，
+/// 注册表默认只在"内置主题因故缺失"时作为最后兜底。
+const DEFAULT_UI_THEME_DARK: &str = "JetBrains Islands Dark";
+const DEFAULT_UI_THEME_LIGHT: &str = "JetBrains Islands Light";
+
+/// 某明暗模式对应的出厂默认主题名。
+fn default_ui_theme_name(mode: ThemeMode) -> &'static str {
+    if mode.is_dark() {
+        DEFAULT_UI_THEME_DARK
+    } else {
+        DEFAULT_UI_THEME_LIGHT
+    }
+}
+
 /// 解析结果：当前生效主题与浅/深两槽位的兜底配置。
 struct ResolvedThemes {
     active: Rc<ThemeConfig>,
@@ -53,24 +72,27 @@ impl ResolvedThemes {
     ///
     /// 生效规则：用户选择的主题在名字命中且明暗属性与生效模式一致时启用；
     /// 明暗不符时先找同族伴侣主题（见 [`companion_name`]），找不到才回退到
-    /// 该模式的注册表默认主题。选择值不回写，切回匹配的明暗后自动恢复用户
-    /// 所选主题。
+    /// 该模式的出厂默认主题；从未选过主题（`ui_theme` 为空）同样取出厂默认，
+    /// 即跟随系统深浅自动落到 JetBrains Islands Dark/Light。选择值不回写，
+    /// 切回匹配的明暗后自动恢复用户所选主题。
     fn resolve(appearance: &AppearanceSettings, cx: &App) -> Self {
         let registry = ThemeRegistry::global(cx);
         let eff_mode = effective_mode(appearance.mode, cx);
-        let default_for = |mode: ThemeMode| -> Rc<ThemeConfig> {
-            if mode.is_dark() {
-                registry.default_dark_theme().clone()
-            } else {
-                registry.default_light_theme().clone()
-            }
-        };
         let find = |name: &str| -> Option<Rc<ThemeConfig>> {
             registry
                 .themes()
                 .iter()
                 .find(|(registered, _)| registered.as_ref() == name)
                 .map(|(_, config)| config.clone())
+        };
+        let default_for = |mode: ThemeMode| -> Rc<ThemeConfig> {
+            find(default_ui_theme_name(mode)).unwrap_or_else(|| {
+                if mode.is_dark() {
+                    registry.default_dark_theme().clone()
+                } else {
+                    registry.default_light_theme().clone()
+                }
+            })
         };
         let selected = (!appearance.ui_theme.is_empty())
             .then(|| find(&appearance.ui_theme))
@@ -313,7 +335,7 @@ pub(crate) fn refresh_window_appearance(cx: &mut App) {
     Theme::update(cx, |theme| apply_surface_transparency(theme, factor));
 }
 
-/// 启动时在内存中注册全部内置主题（出厂深色 + JetBrains Islands 主题对）。
+/// 启动时在内存中注册全部内置主题（出厂默认的 JetBrains Islands 主题对 + 其它配色）。
 ///
 /// 这只覆盖"热重载执行前"的窗口：注册表尚未从目录文件重建，首帧就要按
 /// `ui_theme` 解析主题，不能依赖异步 reload。目录文件由 [`ensure_builtin_theme_files`]

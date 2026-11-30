@@ -2,7 +2,7 @@
 
 Transom 的内置主题由三类来源组成：
 
-1. `Transom Dark` 与 JetBrains Islands Dark/Light 是 Transom 自有主题。JetBrains Islands 的界面令牌移植自 `artemevsevev/zed-theme-jetbrains`，原项目使用 Apache License 2.0。
+1. `Transom Dark` 与 JetBrains Islands Dark/Light 是 Transom 自有主题。JetBrains Islands 的界面令牌移植自 `artemevsevev/zed-theme-jetbrains`，原项目使用 Apache License 2.0。JetBrains Islands Dark/Light 同时是**出厂默认主题对**：外观模式默认「跟随系统」，深色系统用 Islands Dark、浅色系统用 Islands Light。
 2. `popular_themes.json` 中的 20 套主题移植自 [nyakang/nyaterm](https://github.com/nyakang/nyaterm) 的 `crates/nyaterm-core/src/themes/builtins.json`。该仓库使用 Apache License 2.0。
 3. GitHub、Catppuccin、Dracula、Nord、One Dark、Rosé Pine、Tokyo Night、Monokai、Solarized、Gruvbox 与 WindTerm 等名称和基础色值来自各自公开的上游配色规范。Transom 只做 gpui-kit 语义 token、语法高亮与终端角色的映射，不声称拥有这些品牌名称。
 

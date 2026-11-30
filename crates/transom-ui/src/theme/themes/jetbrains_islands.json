@@ -3,7 +3,7 @@
   "author": "transom",
   "themes": [
     {
-      "is_default": false,
+      "is_default": true,
       "name": "JetBrains Islands Dark",
       "mode": "dark",
       "colors": {
@@ -294,7 +294,7 @@
       }
     },
     {
-      "is_default": false,
+      "is_default": true,
       "name": "JetBrains Islands Light",
       "mode": "light",
       "colors": {
