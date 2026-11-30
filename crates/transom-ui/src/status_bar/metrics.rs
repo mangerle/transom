@@ -26,6 +26,11 @@ pub(crate) struct StatusMetricsValues {
     pub(crate) disk_total_bytes: u64,
     pub(crate) os_name: String,
     pub(crate) uptime_secs: u64,
+    /// 整机指标是否真实可得。
+    ///
+    /// 远端 macOS / Windows 没有 `/proc`，CPU 占用无从取得；为 false 时 CPU
+    /// 徽标整条隐藏，而不是常驻一个 0%。
+    pub(crate) resource_metrics: bool,
 }
 
 impl From<&SystemStats> for StatusMetricsValues {
@@ -38,6 +43,7 @@ impl From<&SystemStats> for StatusMetricsValues {
             disk_total_bytes: stats.disk_total_bytes,
             os_name: stats.os_name.clone(),
             uptime_secs: stats.uptime_secs,
+            resource_metrics: stats.capabilities.resource_metrics,
         }
     }
 }
@@ -115,6 +121,7 @@ impl StatusBarMetricsView {
                     && values.disk_total_bytes == stats.disk_total_bytes
                     && values.os_name == stats.os_name
                     && values.uptime_secs == stats.uptime_secs
+                    && values.resource_metrics == stats.capabilities.resource_metrics
             }
             _ => false,
         }

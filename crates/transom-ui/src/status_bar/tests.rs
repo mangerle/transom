@@ -54,6 +54,10 @@ fn metrics_values_keep_consumed_fields() {
         disk_total_bytes: 5,
         os_name: "Transom Linux".to_string(),
         uptime_secs: 11,
+        capabilities: transom_core::SystemStatsCapabilities {
+            resource_metrics: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let values = StatusMetricsValues::from(&stats);
@@ -64,4 +68,6 @@ fn metrics_values_keep_consumed_fields() {
     assert_eq!(values.disk_total_bytes, 5);
     assert_eq!(values.os_name, "Transom Linux");
     assert_eq!(values.uptime_secs, 11);
+    // CPU 徽标的可见性依赖这个位：远端 macOS/Windows 上必须原样带过来为 false。
+    assert!(values.resource_metrics);
 }

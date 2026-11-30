@@ -25,19 +25,21 @@ impl MonitorView {
         let colors = MonitorPalette::new(p);
         let color = colors.cpu_color(stats.cpu_percent, p);
 
-        // 折叠态紧凑摘要
+        // 折叠态紧凑摘要：负载只有采到真值时才显示（Windows 恒为 0，直接省掉）。
         let summary = h_flex()
             .gap_2()
             .text_xs()
-            .child(
-                div().text_color(p.muted_foreground).child(
-                    rust_i18n::t!(
-                        "monitor.cpu_section.load_summary",
-                        load = format!("{:.2}", stats.load_avg.0)
-                    )
-                    .to_string(),
-                ),
-            )
+            .when(stats.capabilities.load_average, |this| {
+                this.child(
+                    div().text_color(p.muted_foreground).child(
+                        rust_i18n::t!(
+                            "monitor.cpu_section.load_summary",
+                            load = format!("{:.2}", stats.load_avg.0)
+                        )
+                        .to_string(),
+                    ),
+                )
+            })
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -133,21 +135,23 @@ fn render_cpu_metrics(stats: &SystemStats, color: Hsla, p: &Palette) -> AnyEleme
         )
         .child(usage_bar(stats.cpu_percent / 100.0, color, p));
 
-    // 系统平均负载 (1m, 5m, 15m)
-    content = content.child(
-        h_flex()
-            .justify_between()
-            .text_xs()
-            .child(
-                div()
-                    .text_color(p.muted_foreground)
-                    .child(rust_i18n::t!("monitor.load_avg").to_string()),
-            )
-            .child(div().text_color(p.foreground).child(format!(
-                "{:.2}, {:.2}, {:.2}",
-                stats.load_avg.0, stats.load_avg.1, stats.load_avg.2
-            ))),
-    );
+    // 系统平均负载 (1m, 5m, 15m)：Windows 没有该指标，隐藏而不是显示零。
+    content = content.when(stats.capabilities.load_average, |this| {
+        this.child(
+            h_flex()
+                .justify_between()
+                .text_xs()
+                .child(
+                    div()
+                        .text_color(p.muted_foreground)
+                        .child(rust_i18n::t!("monitor.load_avg").to_string()),
+                )
+                .child(div().text_color(p.foreground).child(format!(
+                    "{:.2}, {:.2}, {:.2}",
+                    stats.load_avg.0, stats.load_avg.1, stats.load_avg.2
+                ))),
+        )
+    });
 
     // 细分状态 (User / System / I/O Wait)：只有数据源明确支持时才展示。
     content = content.when(stats.capabilities.cpu_breakdown, |this| {
