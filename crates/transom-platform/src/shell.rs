@@ -7,7 +7,7 @@
 //! 代价与局限：目录在应用启动时快照一次；用户在进程运行期间新安装 Shell 后，
 //! 需要重启 Transom 才能在选择器中出现。这样可以避免渲染路径同步扫描文件系统。
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -148,8 +148,21 @@ fn discover_windows_shells() -> Vec<ShellOption> {
     if let Some(path) = cmd {
         push_windows_unique(&mut candidates, "Command Prompt", path, true);
     }
-    for path in git_bash_candidates() {
-        push_windows_unique(&mut candidates, "Git Bash", path, true);
+    let git_bashes = git_bash_candidates();
+    // 只有真的装了两份及以上才需要区分；单份安装保持原有的 "Git Bash" 文案，
+    // 避免给绝大多数用户凭空增加一段路径噪声。
+    let disambiguate = git_bashes.len() > 1;
+    for path in git_bashes {
+        let label = if disambiguate {
+            let location = git_bash_root_of(&path)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            format!("Git Bash ({location})")
+        } else {
+            "Git Bash".to_string()
+        };
+        push_windows_unique(&mut candidates, &label, path, true);
     }
     for path in [find_in_path("wsl.exe"), find_in_path("wsl")]
         .into_iter()
@@ -160,29 +173,122 @@ fn discover_windows_shells() -> Vec<ShellOption> {
     candidates
 }
 
+/// 菜单中可用的 Git Bash 入口：每份安装一项。
+///
+/// 历史兼容：旧版本把 `bin\bash.exe` 与 `usr\bin\bash.exe` 都列成条目，已保存的
+/// 设置可能指向后者。这些程序文件仍然存在，因此照常启动；只是选择器会把它
+/// 显示成「自定义路径」，因为菜单里不再单独提供该入口。
 #[cfg(windows)]
 fn git_bash_candidates() -> Vec<PathBuf> {
-    let mut candidates = Vec::with_capacity(5);
+    git_bash_entries(git_bash_roots())
+}
+
+/// 候选的 Git for Windows 安装根。
+///
+/// 设计原理（Why）：一份安装里同时存在 `bin\bash.exe`（MSYS 启动器，会加载
+/// `/etc/profile`）与 `usr\bin\bash.exe`（bash 本体）。按可执行文件收集会让
+/// 同一份安装占据多个菜单项，用户看到几个一模一样的「Git Bash」却分不出区别。
+/// 因此先定位安装根，再为每个根挑选唯一入口。
+#[cfg(windows)]
+fn git_bash_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::with_capacity(9);
     if let Some(git) = find_in_path("git.exe").or_else(|| find_in_path("git"))
-        && let Some(command_dir) = git.parent()
+        && let Some(directory) = git.parent()
+        && let Some(root) = find_git_root(directory)
     {
-        candidates.push(command_dir.join("bash.exe"));
-        if let Some(git_root) = command_dir.parent() {
-            candidates.push(git_root.join("bin/bash.exe"));
-            candidates.push(git_root.join("usr/bin/bash.exe"));
+        roots.push(root.to_path_buf());
+    }
+    // `ProgramW6432` 覆盖 32 位进程读不到真实 64 位 Program Files 的情况；
+    // `LOCALAPPDATA\Programs\Git` 是 GitHub Desktop / 用户级安装的布局。
+    for variable in [
+        "ProgramFiles",
+        "ProgramW6432",
+        "ProgramFiles(x86)",
+        "LOCALAPPDATA",
+    ] {
+        let Some(base) = std::env::var_os(variable).map(PathBuf::from) else {
+            continue;
+        };
+        roots.push(base.join("Git"));
+        roots.push(base.join("Programs/Git"));
+    }
+    roots
+}
+
+/// 从 `git.exe` 所在目录向上最多三层，返回第一个具备 bash 布局的目录。
+///
+/// PATH 里的 `git.exe` 常见于 `<root>\cmd\`，也见过直接位于 `<root>\bin\` 或
+/// `<root>\mingw64\bin\`，所以不写死层级，改为按布局特征上溯。
+#[cfg(windows)]
+fn find_git_root(from: &Path) -> Option<&Path> {
+    let mut current = Some(from);
+    for _ in 0..3 {
+        let directory = current?;
+        if has_git_bash_layout(directory) {
+            return Some(directory);
+        }
+        current = directory.parent();
+    }
+    None
+}
+
+#[cfg(windows)]
+fn has_git_bash_layout(root: &Path) -> bool {
+    root.join("bin/bash.exe").is_file() || root.join("usr/bin/bash.exe").is_file()
+}
+
+/// 把候选安装根收敛为菜单条目：每个根只出一个入口，且跨来源去重。
+#[cfg(windows)]
+fn git_bash_entries(roots: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut entries = Vec::new();
+    for root in roots {
+        let Some(entry) = git_bash_entry(&root) else {
+            continue;
+        };
+        if seen.insert(path_key(&entry)) {
+            entries.push(entry);
         }
     }
-    for variable in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
-        if let Some(root) = std::env::var_os(variable) {
-            let root = PathBuf::from(root);
-            candidates.push(root.join("Git/bin/bash.exe"));
-            candidates.push(root.join("Programs/Git/bin/bash.exe"));
-        }
+    entries
+}
+
+/// 每个安装根的唯一入口：优先 `bin\bash.exe`，它和 `git-bash.exe` 快捷方式走同
+/// 一条启动路径（会加载 `/etc/profile`、做 PATH 转换）；没有才退回 `usr\bin`。
+#[cfg(windows)]
+fn git_bash_entry(root: &Path) -> Option<PathBuf> {
+    let launcher = root.join("bin/bash.exe");
+    if launcher.is_file() {
+        return Some(launcher);
     }
-    candidates
-        .into_iter()
-        .filter(|path| path.is_file())
-        .collect()
+    let native = root.join("usr/bin/bash.exe");
+    native.is_file().then_some(native)
+}
+
+/// 从入口反推它所属的安装根，用于多份安装时的菜单文案。
+#[cfg(windows)]
+fn git_bash_root_of(entry: &Path) -> Option<&Path> {
+    let directory = entry.parent()?;
+    // `usr\bin\bash.exe` 比 `bin\bash.exe` 多一层，需要再上溯一次。
+    let nested = directory.file_name()?.eq_ignore_ascii_case("bin")
+        && directory.parent()?.file_name()?.eq_ignore_ascii_case("usr");
+    if nested {
+        return directory.parent()?.parent();
+    }
+    directory.parent()
+}
+
+/// 规范化后的小写路径，用作去重键。
+///
+/// 设计原理（Why）：同一份安装可能同时被 PATH、`%ProgramFiles%` 与
+/// `%LOCALAPPDATA%` 命中，大小写与 8.3 短名也可能不同，直接比较原始字符串会
+/// 漏判。规范化结果只用作键，不用于启动，避免 `\\?\` 前缀进入 PTY 命令行。
+#[cfg(windows)]
+fn path_key(path: &Path) -> String {
+    std::fs::canonicalize(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .to_lowercase()
 }
 
 #[cfg(windows)]
@@ -254,8 +360,14 @@ mod tests {
     use super::discover_shells;
     #[cfg(unix)]
     use super::display_name;
+    #[cfg(windows)]
+    use super::{
+        git_bash_candidates, git_bash_entries, git_bash_entry, git_bash_root_of, path_key,
+    };
     #[cfg(unix)]
     use std::path::Path;
+    #[cfg(windows)]
+    use std::path::{Path, PathBuf};
 
     #[cfg(unix)]
     #[test]
@@ -284,5 +396,95 @@ mod tests {
             shells.iter().any(|shell| shell.label == "Command Prompt"),
             "Windows 至少应发现 cmd.exe"
         );
+    }
+
+    /// 独立的临时安装目录；同名目录先清空，避免上次残留干扰。
+    #[cfg(windows)]
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("transom-shell-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    /// 造一份最小安装：`usr/bin/bash.exe` 必然存在，可选 MSYS 启动器。
+    #[cfg(windows)]
+    fn fake_git_install(root: &Path, with_launcher: bool) {
+        std::fs::create_dir_all(root.join("usr/bin")).expect("创建 usr/bin");
+        std::fs::write(root.join("usr/bin/bash.exe"), b"").expect("写入 bash 本体");
+        if with_launcher {
+            std::fs::create_dir_all(root.join("bin")).expect("创建 bin");
+            std::fs::write(root.join("bin/bash.exe"), b"").expect("写入启动器");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn one_installation_collapses_to_single_entry() {
+        let root = scratch_dir("single");
+        fake_git_install(&root, true);
+
+        // 模拟同一份安装被 PATH、%ProgramFiles% 以及直接指向子目录的多种来源命中。
+        let entries = git_bash_entries(vec![
+            root.clone(),
+            root.join("bin"),
+            root.join("usr/bin"),
+            PathBuf::from(root.to_string_lossy().to_uppercase()),
+        ]);
+
+        assert_eq!(entries.len(), 1, "同一份安装只能出一个入口: {entries:?}");
+        assert_eq!(entries[0], root.join("bin").join("bash.exe"));
+        assert_eq!(git_bash_root_of(&entries[0]), Some(root.as_path()));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn two_installations_stay_two_entries() {
+        let first = scratch_dir("first");
+        let second = scratch_dir("second");
+        fake_git_install(&first, true);
+        fake_git_install(&second, false);
+
+        let entries = git_bash_entries(vec![first.clone(), second.clone()]);
+
+        assert_eq!(entries.len(), 2, "两份安装应各出一个入口: {entries:?}");
+        assert_eq!(git_bash_root_of(&entries[0]), Some(first.as_path()));
+        assert_eq!(git_bash_root_of(&entries[1]), Some(second.as_path()));
+
+        let _ = std::fs::remove_dir_all(&first);
+        let _ = std::fs::remove_dir_all(&second);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn missing_launcher_falls_back_to_native_bash() {
+        let root = scratch_dir("native");
+        fake_git_install(&root, false);
+
+        let entry = git_bash_entry(&root).expect("没有启动器时应退回 usr/bin/bash.exe");
+
+        assert_eq!(entry, root.join("usr").join("bin").join("bash.exe"));
+        assert_eq!(
+            git_bash_root_of(&entry),
+            Some(root.as_path()),
+            "usr/bin 布局必须能反推回安装根"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 真实环境下的防回潮检查：同一份安装不会出现两次（CI 的 Windows runner
+    /// 预装 Git for Windows，因此这里通常非空）。
+    #[cfg(windows)]
+    #[test]
+    fn discovered_git_bash_entries_are_unique() {
+        let entries = git_bash_candidates();
+        let mut keys = std::collections::HashSet::new();
+        for entry in &entries {
+            let display = entry.display();
+            assert!(entry.is_file(), "候选必须真实存在: {display}");
+            assert!(keys.insert(path_key(entry)), "重复入口: {display}");
+        }
     }
 }
