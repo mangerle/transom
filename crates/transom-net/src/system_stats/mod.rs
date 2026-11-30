@@ -1,6 +1,7 @@
 //! 远程与本地系统资源统计数据解析器与状态机。
 
 pub mod parser;
+mod remote_os;
 
 #[cfg(test)]
 mod tests;
@@ -12,3 +13,4 @@ pub use parser::{
     parse_meminfo, parse_meminfo_full, parse_net_dev_interfaces, parse_oom_alert, parse_os_name,
     parse_ports, parse_process_count, parse_processes, parse_uptime,
 };
+pub use remote_os::RemoteOs;

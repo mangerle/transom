@@ -58,6 +58,9 @@ pub fn parse_combined_stats(
     prev_cpu: Option<(u64, u64)>,
 ) -> (SystemStats, Option<(u64, u64)>) {
     let curr_cpu = parse_cpu_jiffies(output);
+    // 与 `StatsSamplerState::ingest` 同一判据：`/proc/stat` 的累计计数在就说明
+    // 整机指标真实可得，否则（远端 macOS / Windows）能力位必须为 false。
+    let has_resource_metrics = curr_cpu.is_some();
     let cpu_percent = match (prev_cpu, curr_cpu) {
         (Some(p), Some(c)) => calculate_cpu_percent(p, c),
         _ => 0.0,
@@ -69,6 +72,8 @@ pub fn parse_combined_stats(
     let uptime_secs = parse_uptime(output);
     let os_name = parse_os_name(output);
     let load_avg = parse_loadavg(output);
+    // 能力位由解析成败决定：没有负载行的主机（远程 Windows）不显示负载。
+    let has_load_average = load_avg.is_some();
     let ports = parse_ports(output);
     let failed_services = parse_failed_services(output);
     let recent_oom = parse_oom_alert(output);
@@ -82,7 +87,7 @@ pub fn parse_combined_stats(
             disk_total_bytes,
             uptime_secs,
             os_name,
-            load_avg,
+            load_avg: load_avg.unwrap_or_default(),
             cpu_iowait_percent: 0.0,
             cpu_system_percent: 0.0,
             cpu_user_percent: 0.0,
@@ -95,8 +100,10 @@ pub fn parse_combined_stats(
             failed_services,
             recent_oom,
             capabilities: transom_core::SystemStatsCapabilities {
-                cpu_breakdown: true,
-                linux_diagnostics: true,
+                resource_metrics: has_resource_metrics,
+                cpu_breakdown: has_resource_metrics,
+                load_average: has_load_average,
+                linux_diagnostics: output.contains("__PORTS__") || output.contains("__SERVICES__"),
             },
         },
         curr_cpu,

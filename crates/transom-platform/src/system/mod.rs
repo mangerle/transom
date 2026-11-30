@@ -373,6 +373,14 @@ pub fn load_average() -> (f32, f32, f32) {
         .unwrap_or_default()
 }
 
+/// 当前平台是否真的提供系统平均负载。
+///
+/// Windows 内核没有 load average 这一指标，`sysinfo` 在那里只会返回恒定的
+/// `(0, 0, 0)`；调用方据此跳过展示，避免把“平台不支持”画成“负载为 0”。
+pub fn supports_load_average() -> bool {
+    !cfg!(windows)
+}
+
 /// 当前操作系统的可读名称；平台 API 不提供时退回 Rust 的 OS 标识。
 pub fn os_name() -> String {
     if let Ok(name) = System::long_os_version() {
