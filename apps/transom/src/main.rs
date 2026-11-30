@@ -1,3 +1,9 @@
+// Windows 默认给二进制链接控制台子系统：双击启动时会额外弹出一个黑框终端，
+// 且该控制台窗口在应用运行期间一直挂着。这里显式声明 GUI 子系统，让入口走
+// WinMain 语义；标准句柄仍然可用（`--mcp-stdio` 由调用方以管道重定向注入），
+// 因此子命令模式不受影响。
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod controller;
 mod deep_link;
 mod local_pty;
@@ -6,6 +12,7 @@ mod mcp_stdio;
 mod pty_broker;
 
 use controller::{Controller, ControllerStores};
+use std::io::Write as _;
 use std::sync::Arc;
 use transom_core::{AppEvent, DeepLinkRequest, LogLevel, SerialPortProvider};
 use transom_net::SystemSerialPortProvider;
@@ -19,8 +26,14 @@ fn main() -> anyhow::Result<()> {
     //
     // 装配失败只可能是重复装 logger（本进程不会发生），此时降级为"没有日志"继续启动，
     // 绝不能因为日志把应用关在外面。
+    //
+    // 这里用 `writeln!` 而不是 `eprintln!`：GUI 子系统进程从资源管理器启动时没有
+    // 有效的标准错误句柄，`eprintln!` 写入失败会 panic，反而把应用关在门外。
     if let Err(error) = logging::init(logging::resolve_level(LogLevel::default())) {
-        eprintln!("日志系统装配失败，本次运行只有标准错误输出，原因: {error}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "日志系统装配失败，本次运行只有标准错误输出，原因: {error}"
+        );
     }
     if pty_broker::run_if_requested()? {
         return Ok(());

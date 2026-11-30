@@ -10388,6 +10388,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "chrono",
+ "embed-resource",
  "fern",
  "flume",
  "futures",

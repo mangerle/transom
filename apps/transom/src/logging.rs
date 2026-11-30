@@ -136,8 +136,10 @@ fn file_chain(path: &Path) -> fern::Dispatch {
     match RotatingLogFile::open(path, MAX_FILE_BYTES, KEEP_BACKUPS) {
         Ok(writer) => fern::Dispatch::new().chain(fern::Output::writer(Box::new(writer), "\n")),
         Err(error) => {
-            // 此刻 logger 还没装上，只能用 eprintln 留一次痕。
-            eprintln!(
+            // 此刻 logger 还没装上，只能用 stderr 留一次痕；GUI 子系统从资源管理器
+            // 启动时标准错误句柄无效，`eprintln!` 会因写入失败 panic，故忽略写入结果。
+            let _ = writeln!(
+                io::stderr(),
                 "打开日志文件失败，本次运行只输出到标准错误输出，路径: {}，原因: {error}",
                 path.display()
             );
