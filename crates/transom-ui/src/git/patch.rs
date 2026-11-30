@@ -58,21 +58,27 @@ impl GitWorkspace {
             .find(|entry| entry.oid == oid)
             .map(|entry| (entry.short_oid().to_string(), entry.subject.clone()))
             .unwrap_or_else(|| (oid.get(..8).unwrap_or(oid).to_string(), String::new()));
-        let Some(path) = rfd::FileDialog::new()
+        // 保存对话框走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new()
             .set_title(rust_i18n::t!("git.menu.create_patch").to_string())
             .set_file_name(patch_file_name(&short_oid, &subject))
-            .add_filter("Patch", &["patch", "mbox"])
-            .save_file()
-        else {
-            return;
-        };
-        self.state.patch_target = Some(path.clone());
-        self.send(GitCommand::CreatePatch {
-            project: self.state.project.clone(),
-            oid: oid.to_string(),
-            path,
-        });
-        cx.notify();
+            .add_filter("Patch", &["patch", "mbox"]);
+        let oid = oid.to_string();
+        cx.spawn(async move |this, cx| {
+            let Some(path) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.state.patch_target = Some(path.clone());
+                this.send(GitCommand::CreatePatch {
+                    project: this.state.project.clone(),
+                    oid,
+                    path,
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// 补丁写成功后取出落盘路径提示；没有待定路径时返回 `None` 让通用文案兜底。

@@ -124,16 +124,15 @@ impl ContainerWorkspace {
         }
 
         let default_name = format!("{name}.log");
-        let Some(local_path) = rfd::FileDialog::new()
+        // 保存对话框走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new()
             .set_file_name(&default_name)
-            .add_filter("Log", &["log", "txt"])
-            .save_file()
-        else {
-            return;
-        };
-
-        let write_path = local_path.clone();
+            .add_filter("Log", &["log", "txt"]);
         cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
+            let write_path = local_path.clone();
             let outcome = spawn_blocking_local(move || {
                 std::fs::write(&write_path, text.as_bytes()).map_err(|error| error.to_string())
             })

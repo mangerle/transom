@@ -114,21 +114,20 @@ impl SettingsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let picked = rfd::FileDialog::new()
+        // 选择器走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new()
             .set_title(rust_i18n::t!("settings.pick_font_title").to_string())
             .add_filter(
                 rust_i18n::t!("settings.font_file_filter").to_string(),
                 &["ttf", "otf", "ttc", "woff2"],
-            )
-            .pick_file();
+            );
 
-        let Some(path) = picked else {
-            return;
-        };
-
-        let read_path = path.clone();
         let select = select.clone();
         cx.spawn_in(window, async move |this, cx| {
+            let Some(path) = crate::file_dialog::pick_file(dialog).await else {
+                return;
+            };
+            let read_path = path.clone();
             let Some(result) = spawn_blocking_local(move || std::fs::read(&read_path)).await else {
                 log::error!("读取本地字体文件的线程创建失败");
                 let _ = this.update(cx, |this, cx| {

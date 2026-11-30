@@ -92,30 +92,36 @@ impl ContainerWorkspace {
 
     /// 浏览并选取本地构建上下文目录。
     ///
-    /// 文件选择器是阻塞式系统调用，但只在用户点击时触发一次，与迁移前一致；
-    /// 选中后直接写入上下文输入框。
+    /// 选择器是系统模态对话框，走异步封装避免在 UI 线程重入消息循环；
+    /// 选中后回到 UI 线程写入上下文输入框。
     pub(crate) fn browse_build_context_path(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(folder) = rfd::FileDialog::new().pick_folder() else {
-            return;
-        };
-        let path_str = folder.display().to_string();
-        let Some(input) = self
-            .state
-            .modals
-            .build_dialog
-            .as_ref()
-            .map(|build| build.context_path.clone())
-        else {
-            return;
-        };
-        input.update(cx, |input, cx| {
-            input.set_value(path_str, window, cx);
-        });
-        cx.notify();
+        let dialog = rfd::AsyncFileDialog::new();
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(folder) = crate::file_dialog::pick_folder(dialog).await else {
+                return;
+            };
+            let path_str = folder.display().to_string();
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(input) = this
+                    .state
+                    .modals
+                    .build_dialog
+                    .as_ref()
+                    .map(|build| build.context_path.clone())
+                else {
+                    return;
+                };
+                input.update(cx, |input, cx| {
+                    input.set_value(path_str, window, cx);
+                });
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// 关闭构建弹窗。

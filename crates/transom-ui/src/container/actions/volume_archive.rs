@@ -30,50 +30,57 @@ impl ContainerWorkspace {
     /// 备份指定数据卷为本地 Tar 压缩包。
     pub(crate) fn backup_volume(&mut self, volume: String, cx: &mut Context<Self>) {
         let default_name = format!("{}.tar", volume.replace(['/', ':'], "_"));
-        let Some(local_path) = rfd::FileDialog::new()
+        // 保存对话框走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new()
             .set_file_name(&default_name)
-            .add_filter("Tar Archive", &["tar"])
-            .save_file()
-        else {
-            return;
-        };
-
-        let request_id = ContainerRequestId::new();
-        self.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
-        self.send_tracked(
-            request_id,
-            ContainerCommand::BackupVolume {
-                tab_id: self.tab_id,
-                request_id,
-                volume,
-                local_path,
-            },
-        );
-        cx.notify();
+            .add_filter("Tar Archive", &["tar"]);
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let request_id = ContainerRequestId::new();
+                this.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
+                this.send_tracked(
+                    request_id,
+                    ContainerCommand::BackupVolume {
+                        tab_id: this.tab_id,
+                        request_id,
+                        volume,
+                        local_path,
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// 从本地 Tar 压缩包还原到数据卷中（若目标卷未指定，默认采用文件名作为卷名）。
     pub(crate) fn restore_volume(&mut self, target_volume: Option<String>, cx: &mut Context<Self>) {
-        let Some(local_path) = rfd::FileDialog::new()
-            .add_filter("Tar Archive", &["tar", "tar.gz", "tgz"])
-            .pick_file()
-        else {
-            return;
-        };
-
-        let volume = target_volume.unwrap_or_else(|| volume_name_from_path(&local_path));
-        let request_id = ContainerRequestId::new();
-        self.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
-        self.send_tracked(
-            request_id,
-            ContainerCommand::RestoreVolume {
-                tab_id: self.tab_id,
-                request_id,
-                volume,
-                local_path,
-            },
-        );
-        cx.notify();
+        let dialog =
+            rfd::AsyncFileDialog::new().add_filter("Tar Archive", &["tar", "tar.gz", "tgz"]);
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::pick_file(dialog).await else {
+                return;
+            };
+            let volume = target_volume.unwrap_or_else(|| volume_name_from_path(&local_path));
+            let _ = this.update(cx, |this, cx| {
+                let request_id = ContainerRequestId::new();
+                this.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
+                this.send_tracked(
+                    request_id,
+                    ContainerCommand::RestoreVolume {
+                        tab_id: this.tab_id,
+                        request_id,
+                        volume,
+                        local_path,
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 

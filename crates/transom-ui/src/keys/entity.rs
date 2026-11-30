@@ -252,7 +252,7 @@ impl KeyWizardView {
         cx.emit(KeyWizardEvent::Status(message));
     }
 
-    /// 导出选中的公钥，文件选择对话框仍在 UI 线程同步弹出。
+    /// 导出选中的公钥；保存对话框走异步封装，避免在 UI 线程重入系统消息循环。
     pub(crate) fn export_selected_key(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.selected_key() else {
             self.set_error(rust_i18n::t!("keys.error_select_first").as_ref(), cx);
@@ -263,29 +263,38 @@ impl KeyWizardView {
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_else(|| "public_key.pub".to_string());
-        let mut dialog = rfd::FileDialog::new()
+        let parent = key.path.parent().map(|parent| parent.to_path_buf());
+        let openssh = key.openssh.clone();
+        let mut dialog = rfd::AsyncFileDialog::new()
             .set_title(rust_i18n::t!("keys.export_title").to_string())
             .set_file_name(&file_name)
             .add_filter(rust_i18n::t!("keys.openssh_filter").to_string(), &["pub"]);
-        if let Some(parent) = key.path.parent() {
+        if let Some(parent) = parent {
             dialog = dialog.set_directory(parent);
         }
-        let Some(target) = dialog.save_file() else {
-            return;
-        };
-        match std::fs::write(&target, format!("{}\n", key.openssh)) {
-            Ok(()) => {
-                let message =
-                    rust_i18n::t!("keys.exported", path = target.display().to_string()).to_string();
-                self.set_notice(&message, cx);
-                cx.emit(KeyWizardEvent::Status(message));
-            }
-            Err(error) => {
-                let message =
-                    rust_i18n::t!("keys.export_failed", error = error.to_string()).to_string();
-                self.set_error(&message, cx);
-            }
-        }
+        cx.spawn(async move |this, cx| {
+            let Some(target) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                match std::fs::write(&target, format!("{openssh}\n")) {
+                    Ok(()) => {
+                        let message =
+                            rust_i18n::t!("keys.exported", path = target.display().to_string())
+                                .to_string();
+                        this.set_notice(&message, cx);
+                        cx.emit(KeyWizardEvent::Status(message));
+                    }
+                    Err(error) => {
+                        let message =
+                            rust_i18n::t!("keys.export_failed", error = error.to_string())
+                                .to_string();
+                        this.set_error(&message, cx);
+                    }
+                }
+            });
+        })
+        .detach();
     }
 
     /// 把选中的公钥部署到指定的已连接 SSH 会话。

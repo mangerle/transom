@@ -34,6 +34,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::{App, Context, Entity, Window};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use transom_core::PanelSide;
@@ -252,14 +253,33 @@ impl AppState {
     }
 
     /// 先让用户选文件，再打开备份导入弹窗。
+    ///
+    /// 文件对话框必须走异步版本：rfd 的同步接口会在 GPUI 主线程上再跑一段 Win32
+    /// 模态循环，把消息重入到正持有 `App` 可变借用的点击处理里，直接 panic 退出。
+    /// 选文件期间主线程继续渲染，选中后再回到外壳打开口令弹窗。
     pub(crate) fn open_backup_import(&mut self, window: &mut Window, cx: &mut Context<AppShell>) {
-        let Some(path) = rfd::FileDialog::new()
-            .set_title(rust_i18n::t!("backup.import_title").to_string())
-            .add_filter("Transom Backup", &["json", "yaml", "yml"])
-            .pick_file()
-        else {
-            return;
-        };
+        let title = rust_i18n::t!("backup.import_title").to_string();
+        cx.spawn_in(window, async move |this, cx| {
+            let dialog = rfd::AsyncFileDialog::new()
+                .set_title(title)
+                .add_filter("Transom Backup", &["json", "yaml", "yml"]);
+            let Some(path) = crate::file_dialog::pick_file(dialog).await else {
+                return;
+            };
+            let _ = this.update_in(cx, |shell, window, cx| {
+                shell.state.begin_backup_import(path, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// 备份文件已选定：注入当前目录快照并打开口令弹窗。
+    fn begin_backup_import(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<AppShell>,
+    ) {
         let catalog = self.session.catalog.clone();
         let view = self.ui.modals.tools.backup_prompt.clone();
         view.update(cx, |view, cx| {

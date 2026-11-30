@@ -169,10 +169,18 @@ impl SettingsView {
                 resolved.display()
             ),
         };
-        let browse = cx.listener(|_this, _, _, cx| {
-            if let Some(dir) = rfd::FileDialog::new().pick_folder() {
-                update_app_settings(cx, |s| s.zmodem.download_dir = Some(dir));
-            }
+        // 目录选择走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let browse = cx.listener(|_this, _, window, cx| {
+            let dialog = rfd::AsyncFileDialog::new();
+            cx.spawn_in(window, async move |this, cx| {
+                let Some(dir) = crate::file_dialog::pick_folder(dialog).await else {
+                    return;
+                };
+                let _ = this.update_in(cx, |_this, _window, cx| {
+                    update_app_settings(cx, |s| s.zmodem.download_dir = Some(dir));
+                });
+            })
+            .detach();
         });
         v_flex()
             .gap_2()

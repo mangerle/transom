@@ -23,14 +23,13 @@ impl ContainerWorkspace {
             cx.notify();
             return;
         }
-        let Some(local_path) = rfd::FileDialog::new()
-            .set_file_name(format!("{container}-stats.csv"))
-            .save_file()
-        else {
-            return;
-        };
-        let write_path = local_path.clone();
+        // 保存对话框走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new().set_file_name(format!("{container}-stats.csv"));
         cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
+            let write_path = local_path.clone();
             let outcome = spawn_blocking_local(move || {
                 let csv = stats_history_csv(&container, &history, interval);
                 std::fs::write(&write_path, csv)
