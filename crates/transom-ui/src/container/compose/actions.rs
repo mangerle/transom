@@ -98,22 +98,21 @@ impl ContainerWorkspace {
 
     /// 导入外部 YAML 到托管目录，再启动为独立项目。
     pub(crate) fn import_local_compose(&mut self, cx: &mut Context<Self>) {
-        let Some(source) = rfd::FileDialog::new()
-            .add_filter("Compose YAML", &["yaml", "yml"])
-            .pick_file()
-        else {
-            return;
-        };
-        let name = source
-            .file_name()
-            .and_then(|name| name.to_str())
-            .map(paths::sanitize_audit_label)
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| "compose.yaml".to_string());
-        let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-        let filename = format!("{stamp}-{name}");
+        // 选择器走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new().add_filter("Compose YAML", &["yaml", "yml"]);
         let compose_assets = self.compose_assets.clone();
         cx.spawn(async move |this, cx| {
+            let Some(source) = crate::file_dialog::pick_file(dialog).await else {
+                return;
+            };
+            let name = source
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(paths::sanitize_audit_label)
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| "compose.yaml".to_string());
+            let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+            let filename = format!("{stamp}-{name}");
             let import_message = rust_i18n::t!(
                 "container.compose.import_failed",
                 path = format!("{source:?}")

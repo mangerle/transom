@@ -5,36 +5,41 @@ use super::super::*;
 impl ContainerWorkspace {
     /// 下载容器或数据卷内文件。
     pub(crate) fn download_container_file(&mut self, path: String, cx: &mut Context<Self>) {
-        let Some(local_path) = rfd::FileDialog::new()
-            .set_file_name(path.rsplit('/').next().unwrap_or("download"))
-            .save_file()
-        else {
-            return;
-        };
-        let Some((is_volume, target)) = self.file_target() else {
-            return;
-        };
-        let request_id = ContainerRequestId::new();
-        self.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
-        let command = if is_volume {
-            ContainerCommand::DownloadVolumeFile {
-                tab_id: self.tab_id,
-                request_id,
-                volume: target,
-                path,
-                local_path,
-            }
-        } else {
-            ContainerCommand::Download {
-                tab_id: self.tab_id,
-                request_id,
-                container: target,
-                path,
-                local_path,
-            }
-        };
-        self.send_tracked(request_id, command);
-        cx.notify();
+        let default_name = path.rsplit('/').next().unwrap_or("download").to_string();
+        // 保存对话框走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new().set_file_name(default_name);
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let Some((is_volume, target)) = this.file_target() else {
+                    return;
+                };
+                let request_id = ContainerRequestId::new();
+                this.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
+                let command = if is_volume {
+                    ContainerCommand::DownloadVolumeFile {
+                        tab_id: this.tab_id,
+                        request_id,
+                        volume: target,
+                        path,
+                        local_path,
+                    }
+                } else {
+                    ContainerCommand::Download {
+                        tab_id: this.tab_id,
+                        request_id,
+                        container: target,
+                        path,
+                        local_path,
+                    }
+                };
+                this.send_tracked(request_id, command);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// 把容器内目录导出为本地 tar 归档。
@@ -46,29 +51,32 @@ impl ContainerWorkspace {
             cx.notify();
             return;
         }
-        let name = path.rsplit('/').next().unwrap_or("directory");
-        let Some(local_path) = rfd::FileDialog::new()
-            .set_file_name(format!("{name}.tar"))
-            .save_file()
-        else {
-            return;
-        };
-        let Some(target) = self.state.selected_container_name() else {
-            return;
-        };
-        let request_id = ContainerRequestId::new();
-        self.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
-        self.send_tracked(
-            request_id,
-            ContainerCommand::DownloadDirectory {
-                tab_id: self.tab_id,
-                request_id,
-                container: target,
-                path,
-                local_path,
-            },
-        );
-        cx.notify();
+        let name = path.rsplit('/').next().unwrap_or("directory").to_string();
+        let dialog = rfd::AsyncFileDialog::new().set_file_name(format!("{name}.tar"));
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let Some(target) = this.state.selected_container_name() else {
+                    return;
+                };
+                let request_id = ContainerRequestId::new();
+                this.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
+                this.send_tracked(
+                    request_id,
+                    ContainerCommand::DownloadDirectory {
+                        tab_id: this.tab_id,
+                        request_id,
+                        container: target,
+                        path,
+                        local_path,
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// 上传指定本地路径的文件到容器当前目录；目标已存在时先确认覆盖。
@@ -137,17 +145,25 @@ impl ContainerWorkspace {
 
     /// 上传本地文件到当前目录。
     pub(crate) fn upload_container_file(&mut self, cx: &mut Context<Self>) {
-        let Some(local_path) = rfd::FileDialog::new().pick_file() else {
-            return;
-        };
-        self.upload_container_path(local_path, cx);
+        let dialog = rfd::AsyncFileDialog::new();
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::pick_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| this.upload_container_path(local_path, cx));
+        })
+        .detach();
     }
 
     /// 上传本地目录到当前目录，目录层级原样保留。
     pub(crate) fn upload_container_directory(&mut self, cx: &mut Context<Self>) {
-        let Some(local_path) = rfd::FileDialog::new().pick_folder() else {
-            return;
-        };
-        self.upload_container_path(local_path, cx);
+        let dialog = rfd::AsyncFileDialog::new();
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::pick_folder(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| this.upload_container_path(local_path, cx));
+        })
+        .detach();
     }
 }

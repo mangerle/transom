@@ -19,47 +19,54 @@ impl ContainerWorkspace {
             .unwrap_or(id);
 
         let default_name = format!("{}.tar", reference.replace(['/', ':'], "_"));
-        let Some(local_path) = rfd::FileDialog::new()
+        // 保存对话框走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new()
             .set_file_name(&default_name)
-            .add_filter("Tar Archive", &["tar"])
-            .save_file()
-        else {
-            return;
-        };
-
-        let request_id = ContainerRequestId::new();
-        self.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
-        self.send_tracked(
-            request_id,
-            ContainerCommand::SaveImage {
-                tab_id: self.tab_id,
-                request_id,
-                image: reference,
-                local_path,
-            },
-        );
-        cx.notify();
+            .add_filter("Tar Archive", &["tar"]);
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let request_id = ContainerRequestId::new();
+                this.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
+                this.send_tracked(
+                    request_id,
+                    ContainerCommand::SaveImage {
+                        tab_id: this.tab_id,
+                        request_id,
+                        image: reference,
+                        local_path,
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// 从本地 Tar 归档文件导入镜像（Load）。
     pub(crate) fn load_image(&mut self, cx: &mut Context<Self>) {
-        let Some(local_path) = rfd::FileDialog::new()
-            .add_filter("Docker Image", &["tar", "tar.gz", "tgz"])
-            .pick_file()
-        else {
-            return;
-        };
-
-        let request_id = ContainerRequestId::new();
-        self.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
-        self.send_tracked(
-            request_id,
-            ContainerCommand::LoadImage {
-                tab_id: self.tab_id,
-                request_id,
-                local_path,
-            },
-        );
-        cx.notify();
+        let dialog =
+            rfd::AsyncFileDialog::new().add_filter("Docker Image", &["tar", "tar.gz", "tgz"]);
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::pick_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let request_id = ContainerRequestId::new();
+                this.state.notice = Some(rust_i18n::t!("container.transfer.start").to_string());
+                this.send_tracked(
+                    request_id,
+                    ContainerCommand::LoadImage {
+                        tab_id: this.tab_id,
+                        request_id,
+                        local_path,
+                    },
+                );
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }

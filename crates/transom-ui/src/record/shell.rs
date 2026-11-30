@@ -30,48 +30,48 @@ pub(crate) fn on_replay_event(
             execute_replay_file(app_state, *tab_id, path, cx);
         }
         ReplayEvent::PickExternalPlayer => {
-            pick_and_play_external_cast(app_state, window, cx);
+            pick_and_play_external_cast(window, cx);
         }
         ReplayEvent::PickExternalReplay { tab_id } => {
-            pick_and_replay_external_cast(app_state, *tab_id, window, cx);
+            pick_and_replay_external_cast(*tab_id, window, cx);
         }
     }
     cx.notify();
 }
 
 /// 打开外部 `.cast` 文件并在独立播放器中打开。
-fn pick_and_play_external_cast(
-    app_state: &mut AppState,
-    window: &mut Window,
-    cx: &mut Context<AppShell>,
-) {
-    let Some(path) = rfd::FileDialog::new()
+///
+/// 选择器走 [`crate::file_dialog`] 的异步封装：同步 rfd 会在 UI 线程重入
+/// 消息循环并触发 GPUI 借用冲突（Windows 上直接闪退）。
+fn pick_and_play_external_cast(window: &mut Window, cx: &mut Context<AppShell>) {
+    let dialog = rfd::AsyncFileDialog::new()
         .set_title(rust_i18n::t!("recorder.pick_replay_file").to_string())
-        .add_filter("asciinema cast (*.cast)", &["cast"])
-        .pick_file()
-    else {
-        return;
-    };
-
-    crate::record::open_cast_player(app_state, path, None, window, cx);
+        .add_filter("asciinema cast (*.cast)", &["cast"]);
+    cx.spawn_in(window, async move |this, cx| {
+        let Some(path) = crate::file_dialog::pick_file(dialog).await else {
+            return;
+        };
+        let _ = this.update_in(cx, |shell, window, cx| {
+            crate::record::open_cast_player(&mut shell.state, path, None, window, cx);
+        });
+    })
+    .detach();
 }
 
 /// 打开外部 `.cast` 文件并立即向当前终端重放。
-fn pick_and_replay_external_cast(
-    app_state: &mut AppState,
-    tab_id: TabId,
-    _window: &mut Window,
-    cx: &mut Context<AppShell>,
-) {
-    let Some(path) = rfd::FileDialog::new()
+fn pick_and_replay_external_cast(tab_id: TabId, window: &mut Window, cx: &mut Context<AppShell>) {
+    let dialog = rfd::AsyncFileDialog::new()
         .set_title(rust_i18n::t!("recorder.pick_replay_file").to_string())
-        .add_filter("asciinema cast (*.cast)", &["cast"])
-        .pick_file()
-    else {
-        return;
-    };
-
-    execute_replay_file(app_state, tab_id, &path, cx);
+        .add_filter("asciinema cast (*.cast)", &["cast"]);
+    cx.spawn_in(window, async move |this, cx| {
+        let Some(path) = crate::file_dialog::pick_file(dialog).await else {
+            return;
+        };
+        let _ = this.update_in(cx, |shell, _window, cx| {
+            execute_replay_file(&mut shell.state, tab_id, &path, cx);
+        });
+    })
+    .detach();
 }
 
 /// 执行指定文件的重放。

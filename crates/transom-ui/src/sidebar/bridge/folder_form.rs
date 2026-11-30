@@ -97,21 +97,32 @@ fn pick_folder_default_key_path(
     window: &mut Window,
     cx: &mut Context<AppShell>,
 ) {
-    let Some(form) = app_state.ui.modals.session.folder_form.as_mut() else {
-        return;
-    };
-    let title = rust_i18n::t!("form.pick_key").to_string();
-    let Some(path) = rfd::FileDialog::new()
-        .set_title(&title)
-        .set_directory(crate::keys::default_ssh_dir())
-        .pick_file()
+    let Some(input) = app_state
+        .ui
+        .modals
+        .session
+        .folder_form
+        .as_ref()
+        .map(|form| form.default_key_path.clone())
     else {
         return;
     };
-    let text = path.to_string_lossy().to_string();
-    form.default_key_path
-        .update(cx, |state, cx| state.set_value(&text, window, cx));
-    cx.notify();
+    // 选择器走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+    let title = rust_i18n::t!("form.pick_key").to_string();
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title(&title)
+        .set_directory(crate::keys::default_ssh_dir());
+    cx.spawn_in(window, async move |this, cx| {
+        let Some(path) = crate::file_dialog::pick_file(dialog).await else {
+            return;
+        };
+        let text = path.to_string_lossy().to_string();
+        let _ = this.update_in(cx, |_shell, window, cx| {
+            input.update(cx, |state, cx| state.set_value(&text, window, cx));
+            cx.notify();
+        });
+    })
+    .detach();
 }
 
 pub(crate) fn save_folder_form(app_state: &mut AppState, cx: &mut Context<AppShell>) {

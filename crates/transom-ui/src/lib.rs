@@ -22,6 +22,8 @@ pub(crate) mod format {
     pub(crate) use transom_ui_kit::format::*;
 }
 
+pub(crate) mod file_dialog;
+
 mod i18n;
 mod keymap;
 mod palette;

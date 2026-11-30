@@ -229,21 +229,19 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// 从磁盘导入单主题 JSON。文件选择器同步弹出，实际读取走阻塞线程池。
+    /// 从磁盘导入单主题 JSON。选择器走异步封装，实际读取走阻塞线程池。
     pub(crate) fn import_theme_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = rfd::FileDialog::new()
+        let dialog = rfd::AsyncFileDialog::new()
             .set_title(rust_i18n::t!("settings.theme_editor_import").to_string())
             .add_filter(
                 rust_i18n::t!("settings.theme_editor_json_filter").to_string(),
                 &["json"],
-            )
-            .pick_file()
-        else {
-            return;
-        };
+            );
         let task = cx.spawn_in(window, async move |this, cx| {
-            let read_path = path.clone();
-            let result = spawn_blocking_local(move || read_theme_file(&read_path)).await;
+            let Some(path) = crate::file_dialog::pick_file(dialog).await else {
+                return;
+            };
+            let result = spawn_blocking_local(move || read_theme_file(&path)).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.finish_theme_editor_import(result, window, cx);
             });
@@ -292,18 +290,18 @@ impl SettingsView {
             cx.notify();
             return;
         }
-        let Some(path) = rfd::FileDialog::new()
+        // 保存对话框走异步封装：同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突。
+        let dialog = rfd::AsyncFileDialog::new()
             .set_title(rust_i18n::t!("settings.theme_editor_export").to_string())
             .set_file_name("transom-theme.json")
             .add_filter(
                 rust_i18n::t!("settings.theme_editor_json_filter").to_string(),
                 &["json"],
-            )
-            .save_file()
-        else {
-            return;
-        };
+            );
         let task = cx.spawn(async move |this, cx| {
+            let Some(path) = crate::file_dialog::save_file(dialog).await else {
+                return;
+            };
             let write_path = path.clone();
             let result = spawn_blocking_local(move || {
                 transom_store::write_atomic(&write_path, content.as_bytes())

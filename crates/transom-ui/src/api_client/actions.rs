@@ -254,24 +254,24 @@ fn update_open_project(state: &mut AppState, project: &ApiProject, cx: &mut Cont
 }
 
 fn start_import(state: &mut AppState, window: &mut Window, cx: &mut Context<AppShell>) {
-    let Some(path) = rfd::FileDialog::new()
+    // 文件对话框走异步封装：同步 rfd 会在 UI 线程重入消息循环，触发 GPUI 借用冲突。
+    let dialog = rfd::AsyncFileDialog::new()
         .set_title(rust_i18n::t!("api.project.import_title").to_string())
-        .add_filter("API project", &["json", "yaml", "yml", "sh", "curl", "txt"])
-        .pick_file()
-    else {
-        return;
-    };
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("API project")
-        .to_string();
+        .add_filter("API project", &["json", "yaml", "yml", "sh", "curl", "txt"]);
     let sidebar = state.features.api_sidebar.clone();
-    sidebar.update(cx, |view, cx| {
-        view.begin_import(file_name.clone(), cx);
-    });
 
     let task = cx.spawn_in(window, async move |this, cx| {
+        let Some(path) = crate::file_dialog::pick_file(dialog).await else {
+            return;
+        };
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("API project")
+            .to_string();
+        sidebar.update(cx, |view, cx| {
+            view.begin_import(file_name.clone(), cx);
+        });
         let parsed = crate::app::spawn_blocking_local(move || read_import_file(&path)).await;
         let _ = this.update_in(cx, |shell, _window, cx| match parsed {
             Some(Ok(parsed)) => {
@@ -394,15 +394,15 @@ fn start_export(
             "yaml",
         ),
     };
-    let Some(path) = rfd::FileDialog::new()
+    // 保存对话框同样走异步封装；路径确定后才开始写盘。
+    let dialog = rfd::AsyncFileDialog::new()
         .set_title(rust_i18n::t!("api.project.export_title").to_string())
         .set_file_name(format!("{}.{}", project.display_name(), extension))
-        .add_filter(title, &[extension])
-        .save_file()
-    else {
-        return;
-    };
+        .add_filter(title, &[extension]);
     let task = cx.spawn_in(window, async move |this, cx| {
+        let Some(path) = crate::file_dialog::save_file(dialog).await else {
+            return;
+        };
         let result = crate::app::spawn_blocking_local(move || {
             let content = export_project(&project, format)?;
             std::fs::write(&path, content).map_err(|error| {

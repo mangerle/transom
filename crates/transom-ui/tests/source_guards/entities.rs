@@ -11,6 +11,7 @@ fn feature_modules_are_nested_under_app() {
         "app_assets",
         "brand",
         "bundled_fonts",
+        "file_dialog",
         "i18n",
         "keymap",
         "palette",

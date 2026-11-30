@@ -11,7 +11,8 @@
 //!
 //! # 代价与局限
 //! 事件只携带结果，外壳不再能通过读实体补数据；所有跨域信息必须在事件里带全。
-//! 文件对话框仍在 UI 线程同步弹出（与迁移前一致），这是 `rfd` 的平台约束。
+//! 导出的保存对话框是异步的（见 [`crate::file_dialog`]），路径确定后才进入
+//! [`BackupPromptView::start_job`]；选路径期间弹窗被关闭时任务直接丢弃。
 use super::ensure_backup_extension;
 use super::{BackupAction, BackupPromptState};
 use crate::palette::localized_error;
@@ -104,22 +105,6 @@ impl BackupRequest {
             return Some(rust_i18n::t!("backup.error_empty").to_string());
         }
         None
-    }
-
-    /// 选择写入路径：导出弹保存对话框，导入复用打开时选中的文件。
-    fn target_path(&self) -> Option<PathBuf> {
-        match &self.action {
-            BackupAction::Export => {
-                let path = rfd::FileDialog::new()
-                    .set_title(rust_i18n::t!("backup.export_title").to_string())
-                    .set_file_name("transom-backup.json")
-                    .add_filter("Transom Backup (JSON)", &["json"])
-                    .add_filter("Transom Backup (YAML)", &["yaml", "yml"])
-                    .save_file()?;
-                Some(ensure_backup_extension(path))
-            }
-            BackupAction::Import(path) => Some(path.clone()),
-        }
     }
 }
 
@@ -262,6 +247,8 @@ impl BackupPromptView {
 
     /// 校验口令后在后台执行导出或导入。
     ///
+    /// 导出需要先问用户写到哪里，保存对话框走 [`crate::file_dialog`] 的异步封装：
+    /// 同步 rfd 会在 UI 线程重入消息循环并触发 GPUI 借用冲突（Windows 上直接闪退）。
     /// Argon2 使用 64 MiB 内存，属于明显的阻塞计算；放到后台执行器避免
     /// 冻结窗口。任务句柄由实体持有，窗口关闭时随实体一起取消。
     pub(crate) fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -272,9 +259,43 @@ impl BackupPromptView {
             self.set_error(message, cx);
             return;
         }
-        let Some(path) = request.target_path() else {
+        if request.is_export {
+            let dialog = rfd::AsyncFileDialog::new()
+                .set_title(rust_i18n::t!("backup.export_title").to_string())
+                .set_file_name("transom-backup.json")
+                .add_filter("Transom Backup (JSON)", &["json"])
+                .add_filter("Transom Backup (YAML)", &["yaml", "yml"]);
+            // 选路径期间弹窗可能被关掉：回调里由 [`Self::start_job`] 复查状态。
+            cx.spawn_in(window, async move |this, cx| {
+                let Some(path) = crate::file_dialog::save_file(dialog).await else {
+                    return;
+                };
+                let path = ensure_backup_extension(path);
+                let _ = this.update_in(cx, |view, window, cx| {
+                    view.start_job(request, path, window, cx);
+                });
+            })
+            .detach();
+            return;
+        }
+        let BackupAction::Import(path) = &request.action else {
             return;
         };
+        let path = path.clone();
+        self.start_job(request, path, window, cx);
+    }
+
+    /// 用已确定的路径启动后台任务；弹窗已关闭时直接丢弃。
+    fn start_job(
+        &mut self,
+        request: BackupRequest,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.is_none() {
+            return;
+        }
         let BackupRequest {
             is_export,
             include_secrets,

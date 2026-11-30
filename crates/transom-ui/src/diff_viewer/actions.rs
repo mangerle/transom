@@ -8,7 +8,7 @@ use crate::app::{AppState, PendingNotices};
 use crate::editor::EditorPanels;
 use crate::workspace::WorkspaceState;
 use gpui_kit::{Context, Entity, Subscription, Window};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use transom_core::{AppCommand, TransferId};
 
 /// 对比面板协调所需的窄上下文。
@@ -20,6 +20,20 @@ pub(crate) struct DiffViewerOps<'a> {
     workspace: &'a WorkspaceState,
     pending_notices: &'a mut PendingNotices,
     status: &'a mut Option<String>,
+}
+
+/// 安装本地对比面板所需的参数集合。
+///
+/// 设计原理（Why）：文件选择器改成异步后，选中的路径要跨任务边界回传，
+/// 若继续平铺参数，入参数量会超过工程规范的上限。这里把一次对比所需的
+/// 上下文收拢成结构体，既满足参数收敛要求，也让"装面板需要什么"一目了然。
+struct LocalDiffRequest {
+    connection_id: ConnectionId,
+    tab_id: TabId,
+    local_path: PathBuf,
+    remote_path: String,
+    remote_text: String,
+    remote_meta: Option<RemoteTextMeta>,
 }
 
 impl<'a> DiffViewerOps<'a> {
@@ -81,6 +95,9 @@ impl<'a> DiffViewerOps<'a> {
     }
 
     /// 从编辑器当前基线与选中的本地文件打开对比面板。
+    ///
+    /// 选择器走 [`crate::file_dialog`] 的异步封装：同步 rfd 会在 UI 线程重入
+    /// 消息循环并触发 GPUI 借用冲突（Windows 上直接闪退）。
     pub(crate) fn open_editor_local_diff(
         &mut self,
         source: EditorDiffSource,
@@ -102,16 +119,27 @@ impl<'a> DiffViewerOps<'a> {
             cx.notify();
             return;
         };
-        let Some(local_path) = self.pick_local_diff_file(&file_name, cx) else {
-            return;
-        };
-        let mut viewer =
-            DiffViewerState::new(tab_id, Some(connection_id), local_path, remote_path, None);
-        viewer.remote_text = Some(remote_text);
-        viewer.remote_meta = remote_meta;
-        let view = self.install(viewer, cx);
-        view.update(cx, |view, cx| view.spawn_local_read(cx));
-        cx.notify();
+        let dialog = rfd::AsyncFileDialog::new()
+            .set_title(rust_i18n::t!("diff.pick_local_title", name = file_name).to_string());
+        cx.spawn(async move |this, cx| {
+            let Some(local_path) = crate::file_dialog::pick_file(dialog).await else {
+                return;
+            };
+            let _ = this.update(cx, |shell, cx| {
+                crate::diff_viewer::DiffViewerOps::new(&mut shell.state).install_local_diff(
+                    LocalDiffRequest {
+                        connection_id,
+                        tab_id,
+                        local_path,
+                        remote_path,
+                        remote_text,
+                        remote_meta,
+                    },
+                    cx,
+                );
+            });
+        })
+        .detach();
     }
 
     /// 关闭对比面板并回收事件订阅。
@@ -183,16 +211,31 @@ impl<'a> DiffViewerOps<'a> {
         self.with_view(cx, |view, cx| view.confirm_diff_merge(cx));
     }
 
-    /// 选择参与对比的本地文件；取消或校验失败时写状态栏并返回 `None`。
-    fn pick_local_diff_file(
-        &mut self,
-        remote_name: &str,
-        cx: &mut Context<AppShell>,
-    ) -> Option<PathBuf> {
-        let local_path = rfd::FileDialog::new()
-            .set_title(rust_i18n::t!("diff.pick_local_title", name = remote_name).to_string())
-            .pick_file()?;
-        match std::fs::metadata(&local_path) {
+    /// 用已选定的本地文件安装对比面板：先校验大小与类型，通过后再请求远端文本。
+    fn install_local_diff(&mut self, request: LocalDiffRequest, cx: &mut Context<AppShell>) {
+        let LocalDiffRequest {
+            connection_id,
+            tab_id,
+            local_path,
+            remote_path,
+            remote_text,
+            remote_meta,
+        } = request;
+        if !self.accept_local_diff_file(&local_path, cx) {
+            return;
+        }
+        let mut viewer =
+            DiffViewerState::new(tab_id, Some(connection_id), local_path, remote_path, None);
+        viewer.remote_text = Some(remote_text);
+        viewer.remote_meta = remote_meta;
+        let view = self.install(viewer, cx);
+        view.update(cx, |view, cx| view.spawn_local_read(cx));
+        cx.notify();
+    }
+
+    /// 校验本地对比文件：超过大小上限或不是常规文件时写状态栏并返回 `false`。
+    fn accept_local_diff_file(&mut self, local_path: &Path, cx: &mut Context<AppShell>) -> bool {
+        match std::fs::metadata(local_path) {
             Ok(meta) if meta.len() > MAX_DIFF_BYTES => {
                 *self.status = Some(
                     rust_i18n::t!(
@@ -222,10 +265,10 @@ impl<'a> DiffViewerOps<'a> {
                     .to_string(),
                 );
             }
-            Ok(_) => return Some(local_path),
+            Ok(_) => return true,
         }
         cx.notify();
-        None
+        false
     }
 
     /// 创建对比实体并订阅其状态事件；同一时刻只保留一个对比面板。

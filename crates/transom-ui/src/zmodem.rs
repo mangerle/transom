@@ -64,11 +64,22 @@ pub(crate) fn handle_zmodem_event(
         }
         ZmodemEvent::AwaitUpload => {
             // 用户取消文件选择视同放弃上传：让对端 rz 尽快退出轮询。
-            let Some(files) = rfd::FileDialog::new().pick_files() else {
-                app_state.send_zmodem_cancel(tab_id);
-                return;
-            };
-            app_state.send_zmodem_upload(tab_id, files);
+            // 选择器走异步封装，选完（或取消）再回 UI 线程发命令。
+            let dialog = rfd::AsyncFileDialog::new();
+            cx.spawn(
+                async move |this, cx| match crate::file_dialog::pick_files(dialog).await {
+                    Some(files) => {
+                        let _ = this.update(cx, |shell, _cx| {
+                            shell.state.send_zmodem_upload(tab_id, files)
+                        });
+                    }
+                    None => {
+                        let _ =
+                            this.update(cx, |shell, _cx| shell.state.send_zmodem_cancel(tab_id));
+                    }
+                },
+            )
+            .detach();
             return;
         }
         ZmodemEvent::Finished(outcome) => {
