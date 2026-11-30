@@ -154,5 +154,10 @@ minimum-system-version = "11.0"
 installMode = "currentUser"
 installer-icon = "../../packaging/icons/icon.ico"
 
+# 构建期资源嵌入：把 ICO 与版本信息写进 Windows 可执行文件（见 build.rs）。
+# 只在 Windows 目标上真正执行，其他平台构建脚本直接跳过，不引入额外工具链要求。
+[build-dependencies]
+embed-resource = "3.0.12"
+
 [dev-dependencies]
 tempfile.workspace = true
