@@ -102,36 +102,25 @@ impl AppShell {
         // 新建会话永远追加在卡片列表的最后一个；无最近记录时自然处于第二位
         cards.push(self.render_empty_new_session_card(p, cx));
 
-        let (first_row, second_row) = if cards.len() <= ROW_CAPACITY {
-            (cards, Vec::new())
-        } else {
-            let second = cards.split_off(ROW_CAPACITY);
-            (cards, second)
-        };
-
-        let mut grid = v_flex().gap_3().items_center();
-        if second_row.is_empty() {
-            // 只有单行时，自然居中展示
-            grid = grid.child(h_flex().gap_3().justify_center().children(first_row));
-        } else {
-            // 跨到第二行时，两行定宽并严格按列左对齐，避免第二行出现突兀居中错位
-            grid = grid.child(
+        let grid = div()
+            .w_full()
+            .min_w_0()
+            .px_4()
+            .flex()
+            .justify_center()
+            .child(
                 h_flex()
-                    .w(px(GRID_WIDTH))
+                    .w_full()
+                    .max_w(px(GRID_WIDTH))
+                    .flex_wrap()
                     .gap_3()
-                    .justify_start()
-                    .children(first_row),
+                    .justify_center()
+                    .children(cards),
             );
-            grid = grid.child(
-                h_flex()
-                    .w(px(GRID_WIDTH))
-                    .gap_3()
-                    .justify_start()
-                    .children(second_row),
-            );
-        }
 
         Empty::new()
+            .w_full()
+            .min_w_0()
             .border_0()
             .header(empty_header)
             .child(grid)
