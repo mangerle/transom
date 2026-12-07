@@ -14,8 +14,8 @@ use crate::theme::tokens::rem_px;
 use gpui_kit::base::v_flex;
 use gpui_kit::component::resizable::resizable_panel;
 use gpui_kit::*;
-use transom_ui_icons::{AppIcon, CustomIcon};
 use transom_api::{ApiEnvironmentId, ApiMethod, ApiProject, ApiProtocol, ApiRequest, ApiRequestId};
+use transom_ui_icons::{AppIcon, CustomIcon};
 
 /// API 工作区渲染参数；所有跨实体数据由外壳在本帧读取后传入。
 pub(crate) struct ApiWorkspaceParams<'a> {

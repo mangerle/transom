@@ -179,7 +179,9 @@ impl AiPanelState {
                     self.run_event_is_visible(&dto.run_id, &dto.conversation_id)
                 }
             }
-            AiAppEvent::FocusUpdated { run_id, .. } => self.current_run_id() == Some(run_id.as_str()),
+            AiAppEvent::FocusUpdated { run_id, .. } => {
+                self.current_run_id() == Some(run_id.as_str())
+            }
             _ => true,
         }
     }

@@ -132,17 +132,29 @@ pub(super) fn render_mode_row(
     row.into_any_element()
 }
 
+/// 「已连接 SSH 会话」列表行的只读展示状态。
+pub(super) struct ConnectedRowParams<'a> {
+    pub(super) idx: usize,
+    pub(super) session: &'a ActiveAiSessionInfo,
+    pub(super) is_pinned: bool,
+    pub(super) is_primary: bool,
+    pub(super) is_coop: bool,
+}
+
 /// 渲染「已连接 SSH 会话」列表行。
 pub(super) fn render_connected_row(
-    idx: usize,
-    sess: &ActiveAiSessionInfo,
-    is_pinned: bool,
-    is_primary: bool,
-    is_coop: bool,
+    params: ConnectedRowParams<'_>,
     p: &Palette,
     on_pin: impl Fn(TabId, &mut Window, &mut App) + 'static,
     on_toggle_coop: impl Fn(TabId, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
+    let ConnectedRowParams {
+        idx,
+        session: sess,
+        is_pinned,
+        is_primary,
+        is_coop,
+    } = params;
     let tid = sess.tab_id;
     let mut row = h_flex()
         .id(("ai-target-ssh", idx))

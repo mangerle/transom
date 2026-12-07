@@ -65,7 +65,10 @@ impl ConfigFormState {
         let default_target_scope_select = cx.new(|cx| {
             let items = vec![
                 ConfigChoice::new("follow", rust_i18n::t!("ai.target_follow_tab").to_string()),
-                ConfigChoice::new("global", rust_i18n::t!("ai.target_global_short").to_string()),
+                ConfigChoice::new(
+                    "global",
+                    rust_i18n::t!("ai.target_global_short").to_string(),
+                ),
             ];
             SelectState::new(SearchableVec::new(items), None, window, cx).searchable(false)
         });

@@ -257,9 +257,7 @@ impl AiPanelState {
                     self.bind_run(&run_id, &conversation_id);
                 }
                 self.run.background_run_errors.remove(&conversation_id);
-                let visible = self
-                    .run_by_id(&run_id)
-                    .is_some_and(|run| !run.detached)
+                let visible = self.run_by_id(&run_id).is_some_and(|run| !run.detached)
                     && self
                         .conversation
                         .active_conversation_id
@@ -316,9 +314,9 @@ impl AiPanelState {
                     || self.conversation_is_current(&conversation_id);
                 self.finish_run(&run_id);
                 self.run.background_streams.remove(&run_id);
-                self.run
-                    .pending_approvals
-                    .retain(|approval| approval.run_id != run_id && approval.owner_run_id != run_id);
+                self.run.pending_approvals.retain(|approval| {
+                    approval.run_id != run_id && approval.owner_run_id != run_id
+                });
                 if self
                     .run
                     .handoff_pending

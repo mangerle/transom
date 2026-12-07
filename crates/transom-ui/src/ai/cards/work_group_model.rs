@@ -92,9 +92,7 @@ pub(in crate::app::ai) fn chat_item_id(item: &UiChatItem) -> &str {
 fn is_work_group_item(item: &UiChatItem) -> bool {
     matches!(
         item,
-        UiChatItem::Reasoning { .. }
-            | UiChatItem::ToolCard { .. }
-            | UiChatItem::AuditNotice { .. }
+        UiChatItem::Reasoning { .. } | UiChatItem::ToolCard { .. } | UiChatItem::AuditNotice { .. }
     )
 }
 

@@ -15,7 +15,9 @@ use gpui_kit::*;
 use transom_core::{SessionId, TabId};
 use transom_ui_icons::{AppIcon, AppIconElement, DomainIcon, UiIcon};
 
-use self::rows::{render_connected_row, render_mode_row, render_other_row, section_title};
+use self::rows::{
+    ConnectedRowParams, render_connected_row, render_mode_row, render_other_row, section_title,
+};
 use crate::app::ai::mention_menu::{AiMentionCandidate, AiMentionKind};
 use crate::app::ai::state::{ActiveAiSessionInfo, AiTargetMode};
 use crate::app::ai::view::AiAssistantView;
@@ -196,11 +198,13 @@ pub(in crate::app::ai) fn render_target_session_popup(
             let pick_pin = on_select_mode.clone();
             let toggle_coop = on_toggle_coop.clone();
             scroll_list = scroll_list.child(render_connected_row(
-                idx,
-                sess,
-                params.target_mode == AiTargetMode::PinnedTab(tid),
-                primary_tab == Some(tid),
-                params.extra_scope_tabs.contains(&tid),
+                ConnectedRowParams {
+                    idx,
+                    session: sess,
+                    is_pinned: params.target_mode == AiTargetMode::PinnedTab(tid),
+                    is_primary: primary_tab == Some(tid),
+                    is_coop: params.extra_scope_tabs.contains(&tid),
+                },
                 p,
                 move |tab_id, w, cx| pick_pin(AiTargetMode::PinnedTab(tab_id), w, cx),
                 move |tab_id, w, cx| toggle_coop(tab_id, w, cx),

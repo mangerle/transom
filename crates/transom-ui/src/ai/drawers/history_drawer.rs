@@ -4,10 +4,10 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::base::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use transom_ai_contracts::ConversationSummary;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
@@ -211,7 +211,14 @@ pub(in crate::app::ai) fn render_history_drawer(
                     )
                     .when(is_running || needs_approval, |d| {
                         let dot_color = if needs_approval { p.warning } else { p.success };
-                        d.child(div().w(px(6.0)).h(px(6.0)).rounded_full().flex_shrink_0().bg(dot_color))
+                        d.child(
+                            div()
+                                .w(px(6.0))
+                                .h(px(6.0))
+                                .rounded_full()
+                                .flex_shrink_0()
+                                .bg(dot_color),
+                        )
                     })
                     .child(
                         v_flex()

@@ -321,7 +321,15 @@ impl AiAssistantView {
             },
         );
 
-        let mut subscriptions = vec![sub, key_sub, choice_sub, title_sub, target_search_sub, skills_sub, stream_sub];
+        let mut subscriptions = vec![
+            sub,
+            key_sub,
+            choice_sub,
+            title_sub,
+            target_search_sub,
+            skills_sub,
+            stream_sub,
+        ];
         subscriptions.extend(form_subs);
 
         Self {
