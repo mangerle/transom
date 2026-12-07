@@ -10940,6 +10940,12 @@ ai:
   target_connecting_toast:
     en: "Connecting and pinning session…"
     zh-CN: "正在连接并锁定会话…"
+  target_search_placeholder:
+    en: "Filter hosts, @local, or containers…"
+    zh-CN: "搜索主机名、地址、@local 或容器…"
+  target_search_empty:
+    en: "No matching sessions or targets"
+    zh-CN: "没有匹配的会话或目标"
   mention_trigger_tip:
     en: "Mention host, container, or local (@)"
     zh-CN: "提及主机、容器或本机 (@)"

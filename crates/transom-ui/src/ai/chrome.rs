@@ -119,6 +119,7 @@ impl AiAssistantView {
         let v_coop_saved = view.clone();
         let v_mention = view.clone();
         let v_connect = view.clone();
+        let search_query = self.target_search_input.read(cx).value().to_string();
         Some(render_target_session_popup(
             TargetSessionPopupParams {
                 target_mode: self.state.conversation.target_mode,
@@ -128,6 +129,8 @@ impl AiAssistantView {
                 extra_scope_tabs: &self.state.conversation.extra_scope_tabs,
                 extra_scope_sessions: &self.state.conversation.extra_scope_sessions,
                 mention_candidates: &self.state.composer.mention_candidates,
+                search_input: &self.target_search_input,
+                search_query: &search_query,
                 p,
             },
             TargetSessionPopupActions {

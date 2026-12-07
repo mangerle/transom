@@ -50,6 +50,7 @@ pub(crate) struct AiAssistantView {
     pub(super) model_picker: super::model_picker::ModelPickerState,
     pub(super) editing_title: bool,
     pub(super) title_input: Entity<InputState>,
+    pub(super) target_search_input: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -188,6 +189,9 @@ impl AiAssistantView {
             },
         );
 
+        let (target_search_input, target_search_sub) =
+            super::composer::target_popup::init_target_search_input(window, cx);
+
         let init_store = ai_store.clone();
         let init_load_task = cx.spawn_in(window, async move |this, cx| {
             let loaded = spawn_blocking_local(move || {
@@ -317,7 +321,7 @@ impl AiAssistantView {
             },
         );
 
-        let mut subscriptions = vec![sub, key_sub, choice_sub, title_sub, skills_sub, stream_sub];
+        let mut subscriptions = vec![sub, key_sub, choice_sub, title_sub, target_search_sub, skills_sub, stream_sub];
         subscriptions.extend(form_subs);
 
         Self {
@@ -346,6 +350,7 @@ impl AiAssistantView {
             model_picker,
             editing_title: false,
             title_input,
+            target_search_input,
             _subscriptions: subscriptions,
         }
     }
