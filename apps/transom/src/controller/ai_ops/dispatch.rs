@@ -206,7 +206,8 @@ pub(super) async fn start_ai_run(
     mut req: AiPromptRequest,
 ) {
     let settings = ctx.ai_config.snapshot();
-    let execution_mode = Arc::new(parking_lot::RwLock::new(settings.execution_mode));
+    *state.ai.execution_mode.write() = settings.execution_mode;
+    let execution_mode = state.ai.execution_mode.clone();
 
     let acp_agent: Option<AcpAgentConfig> = req.acp_agent_id.as_deref().and_then(|wanted| {
         settings

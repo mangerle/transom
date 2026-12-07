@@ -1,6 +1,5 @@
 //! 控制平面 ACP 外部 Agent 独立调度与模型探测辅助。
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::process::Command;
@@ -206,7 +205,8 @@ pub(super) async fn start_acp_only_run(
     } else {
         effective_model.clone()
     };
-    let execution_mode = Arc::new(parking_lot::RwLock::new(settings.execution_mode));
+    *state.ai.execution_mode.write() = settings.execution_mode;
+    let execution_mode = state.ai.execution_mode.clone();
     let prompt_for_record = effective_prompt.clone();
     if let Some(instruction) = language_instruction(&settings.response_language) {
         effective_prompt = format!("[语言要求] {instruction}\n\n{effective_prompt}");

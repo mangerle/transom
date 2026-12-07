@@ -133,6 +133,14 @@ fn bulk_policy_denies_readonly_and_forces_fresh_approval_on_write() {
             ExecutionMode::AllowAll,
             ToolRisk::Destructive,
         ),
+        (PolicyDecision::Allow, false)
+    );
+    assert_eq!(
+        evaluate_bulk_policy(
+            &[HostProtection::Normal],
+            ExecutionMode::Auto,
+            ToolRisk::Destructive,
+        ),
         (PolicyDecision::RequireApproval, true)
     );
     assert_eq!(
@@ -210,7 +218,20 @@ fn approval_grants_are_scoped_and_ask_rules_win() {
         note: "生产服务重启需要人工确认".to_owned(),
         enabled: true,
     }];
-    let ask_wins = evaluate_command_policy(&CommandPolicyContext {
+    let ask_wins_in_auto = evaluate_command_policy(&CommandPolicyContext {
+        protection: HostProtection::Normal,
+        mode: ExecutionMode::Auto,
+        plan_mode: false,
+        base_risk: ToolRisk::Write,
+        force_confirm: false,
+        command: Some("systemctl restart nginx"),
+        exec_policy_rules: &ask_rules,
+        approval_scope: &normal_scope,
+        approval_grants: &grants,
+    });
+    assert_eq!(ask_wins_in_auto, PolicyDecision::RequireApproval);
+
+    let allow_all_skips_ask = evaluate_command_policy(&CommandPolicyContext {
         protection: HostProtection::Normal,
         mode: ExecutionMode::AllowAll,
         plan_mode: false,
@@ -221,7 +242,7 @@ fn approval_grants_are_scoped_and_ask_rules_win() {
         approval_scope: &normal_scope,
         approval_grants: &grants,
     });
-    assert_eq!(ask_wins, PolicyDecision::RequireApproval);
+    assert_eq!(allow_all_skips_ask, PolicyDecision::Allow);
 }
 
 #[test]

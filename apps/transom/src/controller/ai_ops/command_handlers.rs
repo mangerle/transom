@@ -135,7 +135,10 @@ pub(super) async fn handle_config_and_probe(
                 )
                 .await;
             let (revision, error) = match result {
-                Ok(revision) => (revision, None),
+                Ok(revision) => {
+                    *state.ai.execution_mode.write() = ctx.ai_config.snapshot().execution_mode;
+                    (revision, None)
+                }
                 Err(err) => (ctx.ai_config.revision(), Some(err.to_string())),
             };
             send_ai_event(

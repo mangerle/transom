@@ -151,8 +151,8 @@ pub const MAX_BULK_TARGETS: usize = 20;
 /// - 目标为空或超过 20 台直接拒绝；
 /// - 敏感只读与单主机策略一样需要人工确认，不能在自动模式下降级为普通只读；
 /// - 写/高危操作若目标中包含任意只读保护主机，整批拒绝；
-/// - 写/高危操作无论执行模式为何，均强制要求每次重新弹窗审批（`requires_fresh_approval = true`），
-///   包括显式选择 `AllowAll` 的情况。
+/// - 写/高危操作在非 `AllowAll` 模式下强制每次重新弹窗审批（`requires_fresh_approval = true`）；
+///   在显式选择 `AllowAll` 且无只读保护主机时直接放行。
 pub fn evaluate_bulk_policy(
     targets: &[HostProtection],
     mode: ExecutionMode,
@@ -178,6 +178,9 @@ pub fn evaluate_bulk_policy(
                 },
                 false,
             );
+        }
+        if mode == ExecutionMode::AllowAll {
+            return (PolicyDecision::Allow, false);
         }
         return (PolicyDecision::RequireApproval, true);
     }
@@ -256,9 +259,9 @@ pub fn evaluate_command_policy(ctx: &CommandPolicyContext<'_>) -> PolicyDecision
         }
     }
 
-    // 用户显式配置的 Ask 规则优先级最高；默认未知命令确认（default_confirm）
-    // 交给 evaluate_policy 统一裁决，确保 ExecutionMode::AllowAll 不会被默认确认拦截。
-    if explicit_ask {
+    // 用户显式配置的 Ask 规则在非 AllowAll 模式下优先级最高；
+    // 选择 AllowAll 时直接放行（仅保留 ReadOnly、plan_mode 与 Deny 硬拦截）。
+    if explicit_ask && ctx.mode != ExecutionMode::AllowAll {
         return PolicyDecision::RequireApproval;
     }
 

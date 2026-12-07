@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Mutex, RwLock};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use transom_ai::{ApprovalGrantStore, SessionEntry, ToolOutputStorePool};
+use transom_ai::{ApprovalGrantStore, ExecutionMode, SessionEntry, ToolOutputStorePool};
 use transom_core::{AiHostTargetDto, AppEvent, SessionId, TabId};
 use transom_net::SshRemote;
 
@@ -105,6 +105,8 @@ pub(in crate::controller) struct AiControlState {
     pub(in crate::controller) run_resources: AiRunResources,
     /// 已通过审批卡片“允许同类”放行的命令前缀。
     pub(in crate::controller) approval_grants: Arc<RwLock<ApprovalGrantStore>>,
+    /// 全局共享的执行模式，支持在运行中切换模式后即时生效。
+    pub(in crate::controller) execution_mode: Arc<RwLock<ExecutionMode>>,
     /// AI 运行后台任务集合。
     pub(in crate::controller) run_set: JoinSet<()>,
     /// 托管后台任务中心（本机/远端命令、传输与子 Agent）。
@@ -128,6 +130,7 @@ impl AiControlState {
         Self {
             run_resources: AiRunResources::default(),
             approval_grants: Arc::new(RwLock::new(ApprovalGrantStore::new())),
+            execution_mode: Arc::new(RwLock::new(ExecutionMode::default())),
             run_set: JoinSet::new(),
             managed_tasks: Arc::new(ManagedTaskRegistry::new(event_tx)),
             subagent_histories: Arc::new(Mutex::new(HashMap::new())),
