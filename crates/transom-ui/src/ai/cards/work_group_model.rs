@@ -89,7 +89,18 @@ pub(in crate::app::ai) fn chat_item_id(item: &UiChatItem) -> &str {
     }
 }
 
-/// 将扁平的消息流按对话轮次自动聚合为“中间工作块 + 最终输出”。
+fn is_work_group_item(item: &UiChatItem) -> bool {
+    matches!(
+        item,
+        UiChatItem::Reasoning { .. }
+            | UiChatItem::ToolCard { .. }
+            | UiChatItem::AuditNotice { .. }
+    )
+}
+
+/// 将扁平的消息流按分段规则聚合：
+/// - 用户消息与模型播报/最终回复（`UserText` / `AssistantText`）直接作为独立块展示；
+/// - 连续的思考过程、工具调用与审计提示（`Reasoning` / `ToolCard` / `AuditNotice`）聚合为 `WorkGroup` 折叠组。
 pub(in crate::app::ai) fn group_chat_items(
     items: &[UiChatItem],
     is_running: bool,
@@ -97,63 +108,22 @@ pub(in crate::app::ai) fn group_chat_items(
     let mut blocks = Vec::new();
     let mut idx = 0;
     while idx < items.len() {
-        if matches!(items[idx], UiChatItem::UserText { .. }) {
+        if !is_work_group_item(&items[idx]) {
             blocks.push(DisplayBlock::Single(idx));
             idx += 1;
             continue;
         }
         let start = idx;
-        while idx < items.len() && !matches!(items[idx], UiChatItem::UserText { .. }) {
+        while idx < items.len() && is_work_group_item(&items[idx]) {
             idx += 1;
         }
-        let slice = &items[start..idx];
-        let at_tail = idx == items.len();
-        let has_work = slice.iter().any(|item| {
-            matches!(
-                item,
-                UiChatItem::Reasoning { .. }
-                    | UiChatItem::ToolCard { .. }
-                    | UiChatItem::AuditNotice { .. }
-            )
+        let first_id = chat_item_id(&items[start]);
+        blocks.push(DisplayBlock::WorkGroup {
+            id: format!("work-group-{first_id}"),
+            start,
+            end: idx,
+            in_progress: is_running && idx == items.len(),
         });
-        if !has_work {
-            blocks.extend((start..idx).map(DisplayBlock::Single));
-            continue;
-        }
-        let final_pos = slice
-            .iter()
-            .rposition(|item| {
-                matches!(
-                    item,
-                    UiChatItem::AssistantText {
-                        streaming: false,
-                        ..
-                    }
-                )
-            })
-            .filter(|&pos| {
-                !slice[pos + 1..].iter().any(|item| {
-                    matches!(
-                        item,
-                        UiChatItem::Reasoning { .. }
-                            | UiChatItem::ToolCard { .. }
-                            | UiChatItem::AuditNotice { .. }
-                    )
-                })
-            });
-        let split_at = final_pos.unwrap_or(slice.len());
-        if split_at > 0 {
-            let first_id = chat_item_id(&items[start]);
-            blocks.push(DisplayBlock::WorkGroup {
-                id: format!("work-group-{first_id}"),
-                start,
-                end: start + split_at,
-                in_progress: is_running && at_tail && final_pos.is_none(),
-            });
-        }
-        if let Some(pos) = final_pos {
-            blocks.push(DisplayBlock::Single(start + pos));
-        }
     }
     blocks
 }
@@ -211,6 +181,68 @@ mod tests {
             _ => panic!("期望中间过程聚合成 WorkGroup"),
         }
         assert!(matches!(blocks[2], DisplayBlock::Single(3)));
+    }
+
+    #[test]
+    fn keeps_intermediate_assistant_narrations_outside_work_groups() {
+        let mk_assistant = |id: &str, text: &str| UiChatItem::AssistantText {
+            id: id.to_owned(),
+            text: text.to_owned(),
+            model: None,
+            tokens_per_sec: None,
+            streaming: false,
+            cached_segments: None,
+        };
+        let mk_tool = |id: &str| UiChatItem::ToolCard {
+            id: id.to_owned(),
+            call_id: String::new(),
+            running: false,
+            tool_name: "remote_exec".to_owned(),
+            host_label: "web-01".to_owned(),
+            risk_label: "只读".to_owned(),
+            summary: "uptime".to_owned(),
+            output: "ok".to_owned(),
+            ok: true,
+            duration_ms: 100,
+            diff_preview: None,
+            revert_target_path: None,
+            revert_backup_path: None,
+        };
+        let items = vec![
+            mk_assistant("a1", "我先采集概览。"),
+            UiChatItem::Reasoning {
+                id: "r1".to_owned(),
+                text: "思考".to_owned(),
+                streaming: false,
+            },
+            mk_tool("t1"),
+            mk_assistant("a2", "概览已到手，继续排查。"),
+            mk_tool("t2"),
+            mk_assistant("a3", "最终总结报告。"),
+        ];
+        let blocks = group_chat_items(&items, false);
+        assert_eq!(blocks.len(), 5);
+        assert!(matches!(blocks[0], DisplayBlock::Single(0)));
+        assert!(matches!(
+            blocks[1],
+            DisplayBlock::WorkGroup {
+                start: 1,
+                end: 3,
+                in_progress: false,
+                ..
+            }
+        ));
+        assert!(matches!(blocks[2], DisplayBlock::Single(3)));
+        assert!(matches!(
+            blocks[3],
+            DisplayBlock::WorkGroup {
+                start: 4,
+                end: 5,
+                in_progress: false,
+                ..
+            }
+        ));
+        assert!(matches!(blocks[4], DisplayBlock::Single(5)));
     }
 
     #[test]
