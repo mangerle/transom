@@ -39,7 +39,7 @@ pub(crate) use types::{
 use types::{ExecutionState, WorkspaceSplits, WorkspaceUiState};
 pub(crate) use view::{
     ApiWorkspaceParams, render_api_config_dialog_body, render_api_new_request_dialog_body,
-    render_api_workspace,
+    render_api_sidebar_panel, render_api_workspace,
 };
 pub(in crate::app::api_client) use ws_log_view::WsLogView;
 

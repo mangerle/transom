@@ -109,6 +109,19 @@ impl AppShell {
         tab.title.clear();
         tab.set_cwd(None);
         self.state.workspace.active_tab = Some(tab_id);
+        self.sync_sidebar_section_for_tab(tab_id);
+        if let Some(group_index) = self.state.workspace.group_index_for_tab(tab_id) {
+            self.state.workspace.groups[group_index].active_pane = tab_id;
+        }
+        self.state.present_active_group();
+        crate::connection::start_connection(&mut self.state, tab_id, session, cx);
+    }
+
+    /// 激活标签页时保持侧栏折叠态不变；仅当侧栏已展开时同步 API/会话视图切换。
+    fn sync_sidebar_section_for_tab(&mut self, tab_id: TabId) {
+        if !self.state.session.sidebar.visible() {
+            return;
+        }
         if self
             .state
             .workspace
@@ -126,11 +139,6 @@ impl AppShell {
                 .sidebar
                 .show_section(crate::sidebar::SidebarSection::Sessions);
         }
-        if let Some(group_index) = self.state.workspace.group_index_for_tab(tab_id) {
-            self.state.workspace.groups[group_index].active_pane = tab_id;
-        }
-        self.state.present_active_group();
-        crate::connection::start_connection(&mut self.state, tab_id, session, cx);
     }
 
     /// 激活指定标签并同步焦点、并排网格槽位及附属面板状态。
@@ -163,23 +171,7 @@ impl AppShell {
             tiled.focused = slot;
         }
         self.state.workspace.active_tab = Some(tab_id);
-        if self
-            .state
-            .workspace
-            .tab(tab_id)
-            .is_some_and(|tab| tab.api_project_id().is_some())
-        {
-            self.state
-                .session
-                .sidebar
-                .show_section(crate::sidebar::SidebarSection::ApiClient);
-        } else if self.state.session.sidebar.section() == crate::sidebar::SidebarSection::ApiClient
-        {
-            self.state
-                .session
-                .sidebar
-                .show_section(crate::sidebar::SidebarSection::Sessions);
-        }
+        self.sync_sidebar_section_for_tab(tab_id);
         if let Some(group_index) = self.state.workspace.group_index_for_tab(tab_id) {
             self.state.workspace.groups[group_index].active_pane = tab_id;
         }

@@ -52,17 +52,8 @@ impl AppShell {
     /// 判定只看当前承载的视图：API 标签页激活时会把视图切到 `ApiClient`
     /// （见 `activate_tab`），槽位随之隐藏；用户再从活动栏点开其他视图时
     /// 必须能正常显示，因此不能按"活动标签是否为 API 项目"一刀切。
-    pub(crate) fn effective_sidebar_visible(&self, cx: &App) -> bool {
-        if !self.state.session.sidebar.visible() {
-            return false;
-        }
-        let section = self
-            .state
-            .session
-            .sidebar
-            .section()
-            .resolved_for_tab_position(app_settings(cx).window.tab_position);
-        section != SidebarSection::ApiClient
+    pub(crate) fn effective_sidebar_visible(&self, _cx: &App) -> bool {
+        self.state.session.sidebar.visible()
     }
 
     /// 同步侧栏在可拖拽分组里的槽位宽度，返回本帧侧栏应使用的宽度。
@@ -247,7 +238,28 @@ impl AppShell {
                         p,
                     )
                 }
-                SidebarSection::ApiClient => div().into_any_element(),
+                SidebarSection::ApiClient => {
+                    let active_ws = self
+                        .state
+                        .workspace
+                        .active_tab
+                        .and_then(|tab_id| self.state.workspace.tab(tab_id))
+                        .and_then(|tab| tab.api_workspace())
+                        .or_else(|| {
+                            self.state
+                                .workspace
+                                .tabs
+                                .iter()
+                                .find_map(|tab| tab.api_workspace())
+                        });
+                    crate::api_client::render_api_sidebar_panel(
+                        active_ws.as_ref(),
+                        &self.state.features.api_sidebar,
+                        window,
+                        cx,
+                        p,
+                    )
+                }
                 SidebarSection::CloudSync => {
                     self.state.features.cloud_sync.clone().into_any_element()
                 }

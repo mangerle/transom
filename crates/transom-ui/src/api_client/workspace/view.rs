@@ -8,12 +8,13 @@ use super::{ApiSidebarState, ApiSidebarView, ApiWorkspace};
 use crate::api_client::modals::{
     config::render_config_modal, new_request::render_new_request_modal,
 };
-use crate::divider::{h_resizable, v_resizable};
+use crate::divider::v_resizable;
 use crate::palette::Palette;
 use crate::theme::tokens::rem_px;
 use gpui_kit::base::v_flex;
 use gpui_kit::component::resizable::resizable_panel;
 use gpui_kit::*;
+use transom_ui_icons::{AppIcon, CustomIcon};
 use transom_api::{ApiEnvironmentId, ApiMethod, ApiProject, ApiProtocol, ApiRequest, ApiRequestId};
 
 /// API 工作区渲染参数；所有跨实体数据由外壳在本帧读取后传入。
@@ -77,9 +78,8 @@ impl ApiWorkspace {
     }
 }
 
-/// 渲染 API 项目工作区。
+/// 渲染 API 项目工作区（仅包含请求编辑区与响应区，目录树统一在全局左侧槽位中渲染）。
 pub(crate) fn render_api_workspace(params: ApiWorkspaceParams<'_>, p: &Palette) -> AnyElement {
-    let tree = render_tree(&params, p);
     let editor = render_request_editor(&params, p);
     let response = render_response(&params, p);
     let editor_and_response = v_resizable("api-request-response-split")
@@ -90,10 +90,6 @@ pub(crate) fn render_api_workspace(params: ApiWorkspaceParams<'_>, p: &Palette) 
                 .child(editor),
         )
         .child(resizable_panel().child(response));
-    let body = h_resizable("api-tree-editor-split")
-        .with_state(&params.splits.tree_editor)
-        .child(resizable_panel().size(rem_px(16.0, params.rem)).child(tree))
-        .child(resizable_panel().child(editor_and_response));
 
     v_flex()
         .relative()
@@ -101,8 +97,36 @@ pub(crate) fn render_api_workspace(params: ApiWorkspaceParams<'_>, p: &Palette) 
         .min_h_0()
         .overflow_hidden()
         .bg(p.background)
-        .child(body)
+        .child(editor_and_response)
         .into_any_element()
+}
+
+/// 供全局左侧槽位渲染当前激活 API 工作区的项目目录树。
+pub(crate) fn render_api_sidebar_panel(
+    workspace: Option<&Entity<ApiWorkspace>>,
+    api_sidebar: &Entity<ApiSidebarView>,
+    window: &Window,
+    cx: &App,
+    p: &Palette,
+) -> AnyElement {
+    let Some(ws) = workspace else {
+        return v_flex()
+            .size_full()
+            .bg(p.background)
+            .justify_center()
+            .items_center()
+            .child(crate::widgets::empty_state(
+                AppIcon::Custom(CustomIcon::API),
+                rust_i18n::t!("api.no_project_title").to_string(),
+                rust_i18n::t!("api.no_project_hint").to_string(),
+                p,
+            ))
+            .into_any_element();
+    };
+    let sidebar_state = api_sidebar.read(cx);
+    let state = ws.read(cx);
+    let params = state.render_params(ws, api_sidebar, &sidebar_state.state, window.rem_size());
+    render_tree(&params, p)
 }
 
 /// 供 `dialog_host` 渲染当前激活 API 工作区的环境与全局配置弹窗内容。

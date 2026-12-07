@@ -192,6 +192,12 @@ api:
   home_title:
     en: API Client
     zh-CN: API 客户端
+  no_project_title:
+    en: No API Project Open
+    zh-CN: 暂未打开 API 项目
+  no_project_hint:
+    en: Click the API Client icon in the activity bar to open a project
+    zh-CN: 点击活动栏中的 API 客户端图标即可打开或新建项目
   default_project_name:
     en: Default Project
     zh-CN: 默认项目

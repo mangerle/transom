@@ -239,15 +239,13 @@ impl ExecutionState {
 
 /// 工作区可拖拽分栏状态。
 pub(in crate::app::api_client) struct WorkspaceSplits {
-    pub(in crate::app::api_client) tree_editor: Entity<ResizableState>,
     pub(in crate::app::api_client) request_response: Entity<ResizableState>,
 }
 
 impl WorkspaceSplits {
-    /// 初始化工作区左右树栏与上下编辑/响应分栏。
+    /// 初始化工作区上下编辑/响应分栏。
     pub(in crate::app::api_client) fn new<T: 'static>(cx: &mut Context<T>) -> Self {
         Self {
-            tree_editor: cx.new(|_| ResizableState::default()),
             request_response: cx.new(|_| ResizableState::default()),
         }
     }

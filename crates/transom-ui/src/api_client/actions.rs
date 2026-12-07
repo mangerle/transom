@@ -125,16 +125,27 @@ pub(crate) fn focus_api_client(
     window: &mut Window,
     cx: &mut Context<AppShell>,
 ) {
+    let is_api_tab_active = state
+        .workspace
+        .active_tab
+        .and_then(|tab_id| state.workspace.tab(tab_id))
+        .is_some_and(|tab| tab.api_project_id().is_some());
+    if state.session.sidebar.visible()
+        && state.session.sidebar.section() == crate::sidebar::SidebarSection::ApiClient
+        && is_api_tab_active
+    {
+        state
+            .session
+            .sidebar
+            .toggle_section(crate::sidebar::SidebarSection::ApiClient);
+        cx.notify();
+        return;
+    }
     state
         .session
         .sidebar
         .show_section(crate::sidebar::SidebarSection::ApiClient);
-    if state
-        .workspace
-        .active_tab
-        .and_then(|tab_id| state.workspace.tab(tab_id))
-        .is_some_and(|tab| tab.api_project_id().is_some())
-    {
+    if is_api_tab_active {
         cx.notify();
         return;
     }
