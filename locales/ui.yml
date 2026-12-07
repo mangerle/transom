@@ -10970,12 +10970,15 @@ ai:
   bg_run_banner_title:
     en: "Another conversation is running in the background"
     zh-CN: "后台有其他对话正在运行，暂无法并发发送"
+  bg_run_banner_title_named:
+    en: "Background chat \"%{title}\" is running; cannot send concurrently"
+    zh-CN: "后台对话「%{title}」正在运行，暂无法并发发送"
   bg_run_switch:
-    en: "Switch to Chat"
-    zh-CN: "切回该对话"
+    en: "Switch to Running Chat"
+    zh-CN: "切回运行对话"
   bg_run_stop:
-    en: "Stop Run"
-    zh-CN: "停止运行"
+    en: "Stop Background"
+    zh-CN: "停止后台运行"
   pending_approval_banner:
     en: "%{count} command approval(s) waiting for confirmation"
     zh-CN: "有 %{count} 项命令审批等待确认"

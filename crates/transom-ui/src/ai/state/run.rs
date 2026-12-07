@@ -29,6 +29,14 @@ impl AiPanelState {
         })
     }
 
+    /// 脱离或重新挂载当前正在运行的会话视图：
+    /// 若切回的目标会话正是活动运行所属会话，则恢复挂载并消除后台横幅；否则标记脱离。
+    pub(crate) fn sync_run_attachment(&mut self, conv_id: &str) {
+        if let Some(run) = &mut self.run.active_run {
+            run.detached = run.conversation_id.as_deref() != Some(conv_id);
+        }
+    }
+
     /// 脱离当前正在运行的会话视图（打开新会话或切换历史会话时调用）。
     pub(crate) fn detach_active_run(&mut self) {
         if let Some(run) = &mut self.run.active_run {
@@ -209,5 +217,31 @@ impl AiPanelState {
             | AiAppEvent::SettingsSnapshot { .. }
             | AiAppEvent::SettingsSaved { .. } => true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AiPanelState;
+
+    #[test]
+    fn sync_run_attachment_reattaches_when_switching_back_to_running_conversation() {
+        let mut state = AiPanelState::default();
+        state.conversation.active_conversation_id = Some("conv-running".to_owned());
+        state.begin_run("run-1".to_owned(), Some("conv-running".to_owned()));
+        assert!(state.active_run_is_current());
+        assert_eq!(state.background_run_conversation_id(), None);
+
+        // 切换到其他对话时脱离，后台横幅指向运行中的 conv-running
+        state.conversation.active_conversation_id = Some("conv-other".to_owned());
+        state.sync_run_attachment("conv-other");
+        assert!(!state.active_run_is_current());
+        assert_eq!(state.background_run_conversation_id(), Some("conv-running"));
+
+        // 切回原运行对话时自动重新挂载，后台横幅消失
+        state.conversation.active_conversation_id = Some("conv-running".to_owned());
+        state.sync_run_attachment("conv-running");
+        assert!(state.active_run_is_current());
+        assert_eq!(state.background_run_conversation_id(), None);
     }
 }

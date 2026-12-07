@@ -45,7 +45,7 @@ impl AiAssistantView {
             .find(|c| c.id == conv_id)
             .map(|c| c.title.clone());
         self.state.conversation.metrics.reset_session();
-        self.state.detach_active_run();
+        self.state.sync_run_attachment(conv_id);
         if !self.state.active_run_is_current() {
             self.state.run.active_plan = None;
             self.state.run.active_focus = None;

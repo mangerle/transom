@@ -74,6 +74,19 @@ impl AiAssistantView {
             .state
             .background_run_conversation_id()
             .map(str::to_owned);
+        let bg_title = bg_conv_id.as_deref().and_then(|cid| {
+            self.state
+                .conversation
+                .conversations
+                .iter()
+                .find(|c| c.id == cid)
+                .map(|c| c.title.as_str())
+                .filter(|t| !t.trim().is_empty())
+        });
+        let banner_title = match bg_title {
+            Some(title) => rust_i18n::t!("ai.bg_run_banner_title_named", title = title).to_string(),
+            None => rust_i18n::t!("ai.bg_run_banner_title").to_string(),
+        };
         let v_stop = cx.entity();
         let mut actions = h_flex().gap(px(4.0)).flex_shrink_0();
         if let Some(cid) = bg_conv_id {
@@ -97,12 +110,13 @@ impl AiAssistantView {
                     v_stop.update(cx, |this, cx| this.cancel_background_run(cx));
                 }),
         );
-        self.render_background_run_banner_box(actions.into_any_element(), p)
+        self.render_background_run_banner_box(banner_title, actions.into_any_element(), p)
     }
 
     /// 渲染跨会话后台运行横幅容器。
     pub(super) fn render_background_run_banner_box(
         &self,
+        banner_title: String,
         actions: AnyElement,
         p: &Palette,
     ) -> AnyElement {
@@ -138,7 +152,7 @@ impl AiAssistantView {
                                     .truncate()
                                     .text_size(rems(typography::CAPTION))
                                     .text_color(p.foreground)
-                                    .child(rust_i18n::t!("ai.bg_run_banner_title").to_string()),
+                                    .child(banner_title),
                             ),
                     )
                     .child(actions),
