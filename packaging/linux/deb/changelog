@@ -1,3 +1,10 @@
+transom (1.11.4) unstable; urgency=medium
+
+  * 移除 AI 目标会话选择器中未连接 SSH 会话的 6 条数量限制，支持滚动查看全部已保存主机。
+  * AI 目标会话选择器新增搜索过滤输入框，支持按主机名、地址、@local 与容器引擎实时过滤。
+
+ -- wangle <wangle@agree.com.cn>  Mon, 07 Dec 2026 14:46:00 +0800
+
 transom (1.11.3) unstable; urgency=medium
 
   * 修复 Windows 下点击文件选择按钮后整个窗口消失的崩溃：同步文件对话框会在
