@@ -170,9 +170,35 @@ jobs:
         run: cargo deb -p transom --no-build --target ${{ matrix.target }}
 
       - name: 构建 AppImage
+        shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
-        run: cargo packager --release -p transom --target ${{ matrix.target }} --formats appimage
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          chmod -R a+rX packaging logo crates/transom-ui/assets LICENSE README.md
+          if ! cargo packager --release -p transom --target "$TARGET" --formats appimage; then
+            APPIMAGE_DIR="target/${TARGET}/release/.cargo-packager/appimage"
+            APPDIR="${APPIMAGE_DIR}/transom.AppDir"
+            if [ ! -d "$APPDIR" ]; then
+              echo "::error::cargo-packager 构建失败且未生成 AppDir: $APPDIR"
+              exit 1
+            fi
+            echo "::warning::AppImage 权限校验未通过，修复 AppDir 权限后重新打包"
+            chmod -R a+rX "$APPDIR"
+            chmod a+rx "$APPDIR/AppRun"
+            ARCH="$(uname -m)"
+            OUTPUT="$(pwd)/target/${TARGET}/release/transom_${VERSION}_${ARCH}.AppImage"
+            LINUXDEPLOY="$(find "$HOME/.cache/.cargo-packager/AppImage" -maxdepth 1 -name 'linuxdeploy-*.AppImage' | head -n 1)"
+            if [ -z "$LINUXDEPLOY" ]; then
+              echo "::error::未找到缓存的 linuxdeploy 工具"
+              exit 1
+            fi
+            chmod a+rx "$LINUXDEPLOY"
+            export ARCH OUTPUT
+            (cd "$APPIMAGE_DIR" && "$LINUXDEPLOY" --appimage-extract-and-run --appdir transom.AppDir --output appimage)
+          fi
 
       - name: 规整产物并重命名
         shell: bash
