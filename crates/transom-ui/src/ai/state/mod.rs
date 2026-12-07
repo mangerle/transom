@@ -99,7 +99,9 @@ impl Default for AiConversationUiState {
 
 /// 当前运行、审批、计划、任务与消息队列状态。
 pub(crate) struct AiRunUiState {
-    pub(crate) active_run: Option<ActiveAiRun>,
+    pub(crate) active_runs: Vec<ActiveAiRun>,
+    /// 后台运行中对话的消息流数据模型（Key 为 `run_id`）。
+    pub(crate) background_streams: HashMap<String, stream::MessageStreamModel>,
     pub(crate) pending_approvals: Vec<AiApprovalDto>,
     pub(crate) background_run_errors: HashMap<String, String>,
     pub(crate) active_plan: Option<AiPlanDto>,
@@ -117,7 +119,8 @@ pub(crate) struct AiRunUiState {
 impl Default for AiRunUiState {
     fn default() -> Self {
         Self {
-            active_run: None,
+            active_runs: Vec::new(),
+            background_streams: HashMap::new(),
             pending_approvals: Vec::new(),
             background_run_errors: HashMap::new(),
             active_plan: None,
@@ -248,35 +251,49 @@ impl AiPanelState {
                 title,
                 ..
             } => {
-                if self.run.active_run.is_none() {
+                if !self.run_is_active(&run_id) {
                     self.begin_run(run_id.clone(), Some(conversation_id.clone()));
                 } else {
                     self.bind_run(&run_id, &conversation_id);
                 }
                 self.run.background_run_errors.remove(&conversation_id);
-                self.conversation.active_conversation_id = Some(conversation_id);
-                if !title.trim().is_empty() {
-                    self.conversation.active_conversation_title = Some(title);
+                let visible = self
+                    .run_by_id(&run_id)
+                    .is_some_and(|run| !run.detached)
+                    && self
+                        .conversation
+                        .active_conversation_id
+                        .as_deref()
+                        .is_none_or(|cid| cid == conversation_id);
+                if visible {
+                    self.conversation.active_conversation_id = Some(conversation_id);
+                    if !title.trim().is_empty() {
+                        self.conversation.active_conversation_title = Some(title);
+                    }
+                    self.view.status_error = None;
+                    self.run.active_plan = None;
+                    self.run.active_focus = None;
+                    self.view.status_panel_expanded = true;
+                    self.run.tasks_drawer_expanded = false;
+                    self.conversation.metrics.turns =
+                        self.conversation.metrics.turns.saturating_add(1);
                 }
-                self.view.status_error = None;
-                self.run.active_plan = None;
-                self.run.active_focus = None;
-                self.view.status_panel_expanded = true;
-                self.run.tasks_drawer_expanded = false;
-                self.conversation.metrics.turns = self.conversation.metrics.turns.saturating_add(1);
             }
             AiAppEvent::ReasoningDelta { .. } | AiAppEvent::TextDelta { .. } => {}
             AiAppEvent::TurnEnd {
+                conversation_id,
                 tokens_per_sec,
                 metrics,
                 ..
             } => {
-                self.conversation
-                    .metrics
-                    .record_turn(tokens_per_sec, &metrics);
+                if self.conversation_is_current(&conversation_id) {
+                    self.conversation
+                        .metrics
+                        .record_turn(tokens_per_sec, &metrics);
+                }
             }
             AiAppEvent::ToolCard(dto) => {
-                if !dto.running {
+                if !dto.running && self.conversation_is_current(&dto.conversation_id) {
                     self.conversation.metrics.steps =
                         self.conversation.metrics.steps.saturating_add(1);
                     self.conversation.metrics.tool_duration_ms = self
@@ -295,11 +312,13 @@ impl AiPanelState {
                 error,
                 ..
             } => {
-                let visible = self.conversation_is_current(&conversation_id);
+                let visible = self.current_run_id() == Some(run_id.as_str())
+                    || self.conversation_is_current(&conversation_id);
                 self.finish_run(&run_id);
+                self.run.background_streams.remove(&run_id);
                 self.run
                     .pending_approvals
-                    .retain(|approval| approval.run_id != run_id);
+                    .retain(|approval| approval.run_id != run_id && approval.owner_run_id != run_id);
                 if self
                     .run
                     .handoff_pending
@@ -352,14 +371,29 @@ impl AiPanelState {
             AiAppEvent::ConnectionTested { detail, .. } => {
                 self.config.discovery_status = Some(detail);
             }
-            AiAppEvent::PlanUpdated { plan, .. } => {
-                if let Some(f) = &plan.focus {
-                    self.run.active_focus = Some(f.clone());
+            AiAppEvent::PlanUpdated {
+                run_id,
+                conversation_id,
+                plan,
+            } => {
+                if self.run_event_is_visible(&run_id, &conversation_id) {
+                    if let Some(f) = &plan.focus {
+                        self.run.active_focus = Some(f.clone());
+                    }
+                    self.run.active_plan = Some(plan);
+                } else if let Some(run) = self.run_by_id_mut(&run_id) {
+                    if let Some(f) = &plan.focus {
+                        run.active_focus = Some(f.clone());
+                    }
+                    run.active_plan = Some(plan);
                 }
-                self.run.active_plan = Some(plan);
             }
-            AiAppEvent::FocusUpdated { focus, .. } => {
-                self.run.active_focus = Some(focus);
+            AiAppEvent::FocusUpdated { run_id, focus } => {
+                if self.current_run_id() == Some(run_id.as_str()) {
+                    self.run.active_focus = Some(focus);
+                } else if let Some(run) = self.run_by_id_mut(&run_id) {
+                    run.active_focus = Some(focus);
+                }
             }
             AiAppEvent::AcpInstallStatus {
                 agent_id,

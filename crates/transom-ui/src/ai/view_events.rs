@@ -42,6 +42,51 @@ impl AiAssistantView {
         });
     }
 
+    /// 切换或新建对话前，若当前对话正在运行中，则保存其计划、队列与流式模型到后台运行表。
+    pub(super) fn stash_current_run_context(&mut self, cx: &mut Context<Self>) {
+        let Some(prev_run_id) = self.state.current_run_id().map(str::to_owned) else {
+            return;
+        };
+        let model = self.message_stream.update(cx, |s, cx| s.take_model(cx));
+        self.state
+            .run
+            .background_streams
+            .insert(prev_run_id.clone(), model);
+        let plan = self.state.run.active_plan.take();
+        let focus = self.state.run.active_focus.take();
+        let queued = std::mem::take(&mut self.state.run.queued_messages);
+        let paused = std::mem::take(&mut self.state.run.queue_paused_by_cancel);
+        let interrupt = self.state.run.pending_interrupt_send.take();
+        if let Some(run) = self.state.run_by_id_mut(&prev_run_id) {
+            run.active_plan = plan;
+            run.active_focus = focus;
+            run.queued_messages = queued;
+            run.queue_paused_by_cancel = paused;
+            run.pending_interrupt_send = interrupt;
+        }
+    }
+
+    /// 切回仍在运行中的对话时，从后台运行表恢复其计划、队列与流式消息模型；
+    /// 返回是否已直接恢复内存流模型（若为 true 则无需再从磁盘覆盖）。
+    pub(super) fn try_restore_running_context(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(run) = self.state.current_run().cloned() else {
+            return false;
+        };
+        self.state.run.active_plan = run.active_plan;
+        self.state.run.active_focus = run.active_focus;
+        self.state.run.queued_messages = run.queued_messages;
+        self.state.run.queue_paused_by_cancel = run.queue_paused_by_cancel;
+        self.state.run.pending_interrupt_send = run.pending_interrupt_send;
+        if let Some(model) = self.state.run.background_streams.remove(&run.run_id) {
+            self.message_stream
+                .update(cx, |stream, cx| stream.restore_model(model, cx));
+            self.sync_message_stream(true, true, cx);
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
     /// 处理控制平面推送的 AI 事件。
     pub(crate) fn handle_app_event(
         &mut self,
@@ -52,18 +97,44 @@ impl AiAssistantView {
         if !self.state.accepts_event(&event) {
             return;
         }
-        // 高频流式增量仅局部刷新 MessageStreamView 实体，彻底隔离顶栏、抽屉与输入区重绘。
+        // 高频流式增量仅局部刷新 MessageStreamView 实体或写入后台流缓冲，彻底隔离无关重绘。
         match &event {
-            AiAppEvent::TextDelta { delta, .. } => {
-                self.message_stream.update(cx, |stream, cx| {
-                    stream.apply_streaming_delta(false, delta, cx);
-                });
+            AiAppEvent::TextDelta {
+                run_id,
+                conversation_id,
+                delta,
+            } => {
+                if self.state.run_event_is_visible(run_id, conversation_id) {
+                    self.message_stream.update(cx, |stream, cx| {
+                        stream.apply_streaming_delta(false, delta, cx);
+                    });
+                } else {
+                    self.state
+                        .run
+                        .background_streams
+                        .entry(run_id.clone())
+                        .or_default()
+                        .apply_streaming_delta(false, delta);
+                }
                 return;
             }
-            AiAppEvent::ReasoningDelta { delta, .. } => {
-                self.message_stream.update(cx, |stream, cx| {
-                    stream.apply_streaming_delta(true, delta, cx);
-                });
+            AiAppEvent::ReasoningDelta {
+                run_id,
+                conversation_id,
+                delta,
+            } => {
+                if self.state.run_event_is_visible(run_id, conversation_id) {
+                    self.message_stream.update(cx, |stream, cx| {
+                        stream.apply_streaming_delta(true, delta, cx);
+                    });
+                } else {
+                    self.state
+                        .run
+                        .background_streams
+                        .entry(run_id.clone())
+                        .or_default()
+                        .apply_streaming_delta(true, delta);
+                }
                 return;
             }
             _ => {}
@@ -126,18 +197,22 @@ impl AiAssistantView {
             _ => None,
         };
         let models_discovered = matches!(event, AiAppEvent::ModelsDiscovered { .. });
-        let should_scroll_bottom = match &event {
-            AiAppEvent::RunFinished {
-                conversation_id, ..
-            } => {
-                self.state.conversation.active_conversation_id.as_deref()
-                    == Some(conversation_id.as_str())
-            }
-            AiAppEvent::RunStarted { .. }
-            | AiAppEvent::TurnEnd { .. }
-            | AiAppEvent::ToolCard(_) => true,
-            _ => false,
+        let event_run_id = match &event {
+            AiAppEvent::RunStarted { run_id, .. }
+            | AiAppEvent::TurnEnd { run_id, .. }
+            | AiAppEvent::RunFinished { run_id, .. } => Some(run_id.as_str()),
+            AiAppEvent::ToolCard(dto) if !dto.run_id.is_empty() => Some(dto.run_id.as_str()),
+            _ => None,
         };
+        let event_is_visible = self.state.event_targets_current_view(&event);
+        let should_scroll_bottom = event_is_visible
+            && matches!(
+                event,
+                AiAppEvent::RunFinished { .. }
+                    | AiAppEvent::RunStarted { .. }
+                    | AiAppEvent::TurnEnd { .. }
+                    | AiAppEvent::ToolCard(_)
+            );
         let active_model_name = self.state.active_model_name();
         let is_current_conv = matches!(
             &event,
@@ -145,9 +220,23 @@ impl AiAssistantView {
                 if self.state.conversation.active_conversation_id.as_deref()
                     == Some(conversation_id.as_str())
         );
-        self.message_stream.update(cx, |stream, cx| {
-            stream.apply_app_event(&event, active_model_name, is_current_conv, cx);
-        });
+        if event_is_visible {
+            self.message_stream.update(cx, |stream, cx| {
+                stream.apply_app_event(&event, active_model_name, is_current_conv, cx);
+            });
+        } else if let Some(bg_run_id) = event_run_id {
+            let bg_model = self
+                .state
+                .run_by_id(bg_run_id)
+                .and_then(|r| r.active_model_name.clone())
+                .or(active_model_name);
+            self.state
+                .run
+                .background_streams
+                .entry(bg_run_id.to_owned())
+                .or_default()
+                .apply_app_event(&event, bg_model, false);
+        }
         let outcome = self.state.apply_app_event(event);
         if let Some(settings) = outcome.settings_snapshot {
             if let Err(err) = self.config_form.apply_settings(&settings, window, cx) {
@@ -204,7 +293,7 @@ impl AiAssistantView {
             self.maybe_drain_queue_after_finish(cancelled, cx);
         }
         if let Some(wake_prompt) = subagent_wake {
-            if !self.state.has_active_run() {
+            if !self.state.active_run_is_current() {
                 self.send_prompt_text(wake_prompt, cx);
             } else {
                 self.state

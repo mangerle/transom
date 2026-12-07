@@ -34,9 +34,7 @@ pub(in crate::app::ai) fn render_queued_messages_card(
     p: &Palette,
     cx: &mut Context<AiAssistantView>,
 ) -> Option<AnyElement> {
-    if view.state.run.queued_messages.is_empty()
-        || (view.state.has_active_run() && !view.state.active_run_is_current())
-    {
+    if view.state.run.queued_messages.is_empty() {
         return None;
     }
     let count = view.state.run.queued_messages.len();
@@ -463,13 +461,6 @@ impl AiAssistantView {
     }
 
     /// 停止当前在后台其他对话中运行中的任务。
-    pub(in crate::app::ai) fn cancel_background_run(&mut self, cx: &mut Context<Self>) {
-        if let Some(run_id) = self.state.request_any_run_cancel() {
-            self.send_cancel_run_command(run_id);
-        }
-        cx.notify();
-    }
-
     fn send_cancel_run_command(&mut self, run_id: String) {
         if let Err(err) = self
             .command_tx

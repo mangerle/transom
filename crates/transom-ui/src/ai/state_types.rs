@@ -30,6 +30,16 @@ pub(crate) struct ActiveAiRun {
     pub(crate) cancel_requested: bool,
     /// 用户已切换/新建会话而脱离原运行视图时置为 true，防止旧运行事件篡改新视图。
     pub(crate) detached: bool,
+    /// 属于该运行的任务进度计划。
+    pub(crate) active_plan: Option<transom_core::AiPlanDto>,
+    /// 属于该运行的当前聚焦提示。
+    pub(crate) active_focus: Option<String>,
+    /// 属于该运行的排队发送消息。
+    pub(crate) queued_messages: Vec<super::queue_card::QueuedPrompt>,
+    pub(crate) queue_paused_by_cancel: bool,
+    pub(crate) pending_interrupt_send: Option<super::queue_card::QueuedPrompt>,
+    /// 发起该运行时使用的模型名称（后台流式事件渲染用）。
+    pub(crate) active_model_name: Option<String>,
 }
 
 /// 面板右侧抽屉视图模式。

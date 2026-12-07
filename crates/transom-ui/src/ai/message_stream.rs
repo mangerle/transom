@@ -134,12 +134,25 @@ impl MessageStreamView {
     }
 
     /// 整表替换历史消息条目（会话切换 / 回滚加载完成时调用）。
-    pub(in crate::app::ai) fn replace_items(
-        &mut self,
-        items: Vec<UiChatItem>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(in crate::app::ai) fn replace_items(&mut self, items: Vec<UiChatItem>, cx: &mut Context<Self>) {
         self.model.replace_items(items);
+        self.refresh_block_cache();
+        self.sync_streaming_tail(cx);
+        cx.notify();
+    }
+
+    /// 取出当前消息流数据模型并置为空（切换离开运行中对话时保存后台流状态）。
+    pub(in crate::app::ai) fn take_model(&mut self, cx: &mut Context<Self>) -> MessageStreamModel {
+        let model = std::mem::take(&mut self.model);
+        self.refresh_block_cache();
+        self.sync_streaming_tail(cx);
+        cx.notify();
+        model
+    }
+
+    /// 恢复已保存的消息流数据模型（切回后台运行中对话时无缝续播）。
+    pub(in crate::app::ai) fn restore_model(&mut self, model: MessageStreamModel, cx: &mut Context<Self>) {
+        self.model = model;
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
         cx.notify();

@@ -33,7 +33,11 @@ impl AiAssistantView {
     }
 
     pub(super) fn select_conversation(&mut self, conv_id: &str, cx: &mut Context<Self>) {
+        if self.state.conversation.active_conversation_id.as_deref() == Some(conv_id) {
+            return;
+        }
         self.editing_title = false;
+        self.stash_current_run_context(cx);
         self.state.conversation.load_seq = self.state.conversation.load_seq.wrapping_add(1);
         let load_seq = self.state.conversation.load_seq;
         self.state.conversation.active_conversation_id = Some(conv_id.to_owned());
@@ -46,18 +50,19 @@ impl AiAssistantView {
             .map(|c| c.title.clone());
         self.state.conversation.metrics.reset_session();
         self.state.sync_run_attachment(conv_id);
-        if !self.state.active_run_is_current() {
-            self.state.run.active_plan = None;
-            self.state.run.active_focus = None;
-            self.state.run.tasks_drawer_expanded = false;
-            self.state.run.selected_task_id = None;
-            self.state.run.queued_messages.clear();
-            self.state.run.queue_paused_by_cancel = false;
-            self.state.run.pending_interrupt_send = None;
-            self.state.view.status_panel_expanded = true;
-            self.state.view.status_error = None;
-            self.choice_card.reset_selection();
+        self.state.run.tasks_drawer_expanded = false;
+        self.state.run.selected_task_id = None;
+        self.state.view.status_panel_expanded = true;
+        self.state.view.status_error = None;
+        self.choice_card.reset_selection();
+        if self.try_restore_running_context(cx) {
+            return;
         }
+        self.state.run.active_plan = None;
+        self.state.run.active_focus = None;
+        self.state.run.queued_messages.clear();
+        self.state.run.queue_paused_by_cancel = false;
+        self.state.run.pending_interrupt_send = None;
         let store = self.ai_store.clone();
         let conversation_id = conv_id.to_owned();
         let display_conversation_id = conv_id.to_owned();
@@ -241,13 +246,7 @@ impl AiAssistantView {
 
     pub(super) fn send_prompt_text(&mut self, raw_prompt: String, cx: &mut Context<Self>) {
         let mut prompt = raw_prompt.trim().to_owned();
-        if self.state.has_active_run() {
-            if !self.state.active_run_is_current() {
-                self.state.view.status_error =
-                    Some(rust_i18n::t!("ai.background_run_active").to_string());
-                cx.notify();
-                return;
-            }
+        if self.state.active_run_is_current() {
             if !prompt.is_empty() || !self.state.composer.pending_attachments.is_empty() {
                 self.handle_running_message(prompt, cx);
             }
@@ -474,6 +473,7 @@ impl AiAssistantView {
 
     pub(super) fn clear_conversation(&mut self, cx: &mut Context<Self>) {
         self.editing_title = false;
+        self.stash_current_run_context(cx);
         self.state.detach_active_run();
         self.state.conversation.active_conversation_id = None;
         self.state.conversation.active_conversation_title = None;

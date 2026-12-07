@@ -1,8 +1,10 @@
 //! AI 会话历史列表抽屉：展示按作用域归档的会话与自动生成标题，支持切换与删除。
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement;
@@ -31,6 +33,8 @@ pub(in crate::app::ai) struct HistoryDrawerParams<'a> {
     pub(in crate::app::ai) conversations: &'a [ConversationSummary],
     pub(in crate::app::ai) active_id: Option<&'a str>,
     pub(in crate::app::ai) show_archived: bool,
+    pub(in crate::app::ai) running_ids: &'a HashSet<String>,
+    pub(in crate::app::ai) approval_ids: &'a HashSet<String>,
     pub(in crate::app::ai) p: &'a Palette,
 }
 
@@ -55,6 +59,8 @@ pub(in crate::app::ai) fn render_history_drawer(
         conversations,
         active_id,
         show_archived,
+        running_ids,
+        approval_ids,
         p,
     } = params;
     let active_count = conversations.iter().filter(|c| !c.archived).count();
@@ -187,6 +193,8 @@ pub(in crate::app::ai) fn render_history_drawer(
                 .border_l_2()
                 .border_color(p.primary);
         }
+        let is_running = running_ids.contains(&conv.id);
+        let needs_approval = approval_ids.contains(&conv.id);
         row = row
             .child(
                 h_flex()
@@ -201,6 +209,10 @@ pub(in crate::app::ai) fn render_history_drawer(
                             .text_color(if is_active { p.primary } else { p.text.muted })
                             .child(AppIconElement::new(AppIcon::Ui(UiIcon::HISTORY)).small()),
                     )
+                    .when(is_running || needs_approval, |d| {
+                        let dot_color = if needs_approval { p.warning } else { p.success };
+                        d.child(div().w(px(6.0)).h(px(6.0)).rounded_full().flex_shrink_0().bg(dot_color))
+                    })
                     .child(
                         v_flex()
                             .flex_1()
@@ -295,11 +307,35 @@ impl AiAssistantView {
         let v_arch = cx.entity();
         let v_del = cx.entity();
         let v_sw = cx.entity();
+        let running_ids: HashSet<String> = self
+            .state
+            .run
+            .active_runs
+            .iter()
+            .filter_map(|r| r.conversation_id.clone())
+            .collect();
+        let approval_ids: HashSet<String> = self
+            .state
+            .run
+            .active_runs
+            .iter()
+            .filter_map(|r| r.conversation_id.as_ref().map(|cid| (r, cid)))
+            .filter(|(r, _)| {
+                self.state
+                    .run
+                    .pending_approvals
+                    .iter()
+                    .any(|a| a.owner_run_id == r.run_id || a.run_id == r.run_id)
+            })
+            .map(|(_, cid)| cid.clone())
+            .collect();
         render_history_drawer(
             HistoryDrawerParams {
                 conversations: &self.state.conversation.conversations,
                 active_id: self.state.conversation.active_conversation_id.as_deref(),
                 show_archived: self.state.conversation.show_archived_history,
+                running_ids: &running_ids,
+                approval_ids: &approval_ids,
                 p,
             },
             HistoryDrawerActions {

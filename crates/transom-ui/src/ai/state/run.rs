@@ -1,7 +1,9 @@
-//! AI 面板运行状态机与事件归属判断。
+//! AI 面板多对话并发运行状态机与事件归属判断。
 //!
-//! 设计原理（Why）：运行身份必须与对话视图分离；流式展示事件只允许写入当前对话，
-//! 运行终态则按运行 ID 清理，确保用户切换对话后旧运行不会污染当前消息流。
+//! 设计原理（Why）：
+//! - 以 `active_runs: Vec<ActiveAiRun>` 替代单槽位，使不同对话可同时并发运行；
+//! - 运行身份与当前面板视图分离：流式事件根据 `run_id` / `conversation_id` 路由到
+//!   当前可见流或后台 `background_streams` 缓冲，确保多对话互不污染且切回无断层。
 
 use std::time::Instant;
 
@@ -11,73 +13,117 @@ use super::ActiveAiRun;
 use super::AiPanelState;
 
 impl AiPanelState {
-    /// 当前是否存在活动运行。
+    /// 当前是否存在任意活动运行（含后台运行）。
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn has_active_run(&self) -> bool {
-        self.run.active_run.is_some()
+        !self.run.active_runs.is_empty()
     }
 
-    /// 活动运行是否属于当前正在查看的对话。
-    pub(crate) fn active_run_is_current(&self) -> bool {
-        self.run.active_run.as_ref().is_some_and(|run| {
+    /// 返回当前可见对话正在进行的运行（若存在且未脱离）。
+    pub(crate) fn current_run(&self) -> Option<&ActiveAiRun> {
+        self.run.active_runs.iter().find(|run| {
             !run.detached
                 && run
                     .conversation_id
                     .as_deref()
-                    .is_none_or(|conversation_id| {
-                        self.conversation.active_conversation_id.as_deref() == Some(conversation_id)
-                    })
+                    .is_none_or(|conversation_id| self.conversation_is_current(conversation_id))
         })
     }
 
+    /// 返回当前可见对话正在进行的运行的可变引用。
+    pub(crate) fn current_run_mut(&mut self) -> Option<&mut ActiveAiRun> {
+        let active_conv = self.conversation.active_conversation_id.clone();
+        self.run.active_runs.iter_mut().find(|run| {
+            !run.detached
+                && run
+                    .conversation_id
+                    .as_deref()
+                    .is_none_or(|cid| active_conv.as_deref() == Some(cid))
+        })
+    }
+
+    /// 活动运行是否属于当前正在查看的对话。
+    pub(crate) fn active_run_is_current(&self) -> bool {
+        self.current_run().is_some()
+    }
+
+    /// 按运行 ID 查找活动运行。
+    pub(crate) fn run_by_id(&self, run_id: &str) -> Option<&ActiveAiRun> {
+        self.run.active_runs.iter().find(|run| run.run_id == run_id)
+    }
+
+    /// 按运行 ID 查找活动运行（可变）。
+    pub(crate) fn run_by_id_mut(&mut self, run_id: &str) -> Option<&mut ActiveAiRun> {
+        self.run
+            .active_runs
+            .iter_mut()
+            .find(|run| run.run_id == run_id)
+    }
+
+    /// 按对话 ID 查找活动运行。
+    pub(crate) fn run_for_conversation(&self, conv_id: &str) -> Option<&ActiveAiRun> {
+        self.run
+            .active_runs
+            .iter()
+            .find(|run| run.conversation_id.as_deref() == Some(conv_id))
+    }
+
+    /// 判断指定对话是否正在运行。
+    pub(crate) fn is_conversation_running(&self, conv_id: &str) -> bool {
+        self.run_for_conversation(conv_id).is_some()
+    }
+
     /// 脱离或重新挂载当前正在运行的会话视图：
-    /// 若切回的目标会话正是活动运行所属会话，则恢复挂载并消除后台横幅；否则标记脱离。
+    /// 切回正在运行的对话时恢复挂载；其余仍在运行的对话标记为脱离。
     pub(crate) fn sync_run_attachment(&mut self, conv_id: &str) {
-        if let Some(run) = &mut self.run.active_run {
+        for run in &mut self.run.active_runs {
             run.detached = run.conversation_id.as_deref() != Some(conv_id);
         }
     }
 
-    /// 脱离当前正在运行的会话视图（打开新会话或切换历史会话时调用）。
+    /// 脱离当前正在运行的会话视图（新建空白对话时调用）。
     pub(crate) fn detach_active_run(&mut self) {
-        if let Some(run) = &mut self.run.active_run {
+        for run in &mut self.run.active_runs {
             run.detached = true;
         }
     }
 
     /// 当前对话中运行的主键。
     pub(crate) fn current_run_id(&self) -> Option<&str> {
-        self.run
-            .active_run
-            .as_ref()
-            .filter(|_| self.active_run_is_current())
-            .map(|run| run.run_id.as_str())
+        self.current_run().map(|run| run.run_id.as_str())
     }
 
     /// 当前对话运行已耗时。
     pub(crate) fn current_run_started_at(&self) -> Option<Instant> {
-        self.run
-            .active_run
-            .as_ref()
-            .filter(|_| self.active_run_is_current())
-            .map(|run| run.started_at)
+        self.current_run().map(|run| run.started_at)
     }
 
-    /// 记录本地已成功投递的运行。
+    /// 记录本地已成功投递的新运行（同对话或同 run_id 的残留运行会被替换）。
     pub(crate) fn begin_run(&mut self, run_id: String, conversation_id: Option<String>) {
-        self.run.active_run = Some(ActiveAiRun {
+        self.run.active_runs.retain(|run| {
+            run.run_id != run_id
+                && conversation_id
+                    .as_deref()
+                    .is_none_or(|cid| run.conversation_id.as_deref() != Some(cid))
+        });
+        self.run.active_runs.push(ActiveAiRun {
             run_id,
             conversation_id,
             started_at: Instant::now(),
             cancel_requested: false,
             detached: false,
+            active_plan: None,
+            active_focus: None,
+            queued_messages: Vec::new(),
+            queue_paused_by_cancel: false,
+            pending_interrupt_send: None,
+            active_model_name: self.active_model_name(),
         });
     }
 
     /// 将控制平面确认的会话 ID 绑定到本地运行。
     pub(crate) fn bind_run(&mut self, run_id: &str, conversation_id: &str) {
-        if let Some(run) = &mut self.run.active_run
-            && run.run_id == run_id
-        {
+        if let Some(run) = self.run_by_id_mut(run_id) {
             run.conversation_id = Some(conversation_id.to_owned());
             run.started_at = Instant::now();
             run.cancel_requested = false;
@@ -86,76 +132,26 @@ impl AiPanelState {
 
     /// 请求取消当前可见运行，但在收到 `RunFinished` 前保留运行身份。
     pub(crate) fn request_current_run_cancel(&mut self) -> Option<String> {
-        let conversation = self.conversation.active_conversation_id.clone();
-        let run = self.run.active_run.as_mut()?;
-        if run
-            .conversation_id
-            .as_deref()
-            .is_some_and(|id| conversation.as_deref() != Some(id))
-        {
-            return None;
-        }
+        let run = self.current_run_mut()?;
         run.cancel_requested = true;
         Some(run.run_id.clone())
     }
 
-    /// 请求取消任意正在进行的运行（含后台脱离的运行）。
-    pub(crate) fn request_any_run_cancel(&mut self) -> Option<String> {
-        let run = self.run.active_run.as_mut()?;
-        run.cancel_requested = true;
-        Some(run.run_id.clone())
-    }
-
-    /// 返回当前脱离在后台运行的对话 ID（若存在）。
-    pub(crate) fn background_run_conversation_id(&self) -> Option<&str> {
-        if self.active_run_is_current() {
-            return None;
-        }
-        self.run
-            .active_run
-            .as_ref()
-            .and_then(|r| r.conversation_id.as_deref())
-    }
-
-    /// 在收到对应终态时清除运行。
-    pub(crate) fn finish_run(&mut self, run_id: &str) -> bool {
-        if self
-            .run
-            .active_run
-            .as_ref()
-            .is_some_and(|run| run.run_id == run_id)
-        {
-            self.run.active_run = None;
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(super) fn conversation_is_current(&self, conversation_id: &str) -> bool {
-        self.conversation.active_conversation_id.as_deref() == Some(conversation_id)
-    }
-
-    fn run_is_active(&self, run_id: &str) -> bool {
-        self.run
-            .active_run
-            .as_ref()
-            .is_some_and(|run| run.run_id == run_id)
-    }
-
-    fn run_event_is_visible(&self, run_id: &str, conversation_id: &str) -> bool {
-        self.run_is_active(run_id) && self.conversation_is_current(conversation_id)
-    }
-
-    /// 判断事件是否属于当前面板状态，防止旧运行或后台对话污染当前消息流。
-    pub(crate) fn accepts_event(&self, event: &AiAppEvent) -> bool {
+    /// 判断事件是否应更新当前可见的消息流视图（而非后台流缓冲）。
+    pub(crate) fn event_targets_current_view(&self, event: &AiAppEvent) -> bool {
         match event {
-            AiAppEvent::RunStarted { run_id, .. } => self
-                .run
-                .active_run
-                .as_ref()
-                .is_none_or(|run| !run.detached && run.run_id == *run_id),
-            AiAppEvent::RunFinished { run_id, .. } => self.run_is_active(run_id),
+            AiAppEvent::RunStarted {
+                run_id,
+                conversation_id,
+                ..
+            } => {
+                self.run_by_id(run_id).is_some_and(|run| !run.detached)
+                    && self
+                        .conversation
+                        .active_conversation_id
+                        .as_deref()
+                        .is_none_or(|cid| cid == conversation_id)
+            }
             AiAppEvent::TextDelta {
                 run_id,
                 conversation_id,
@@ -171,7 +167,7 @@ impl AiPanelState {
                 conversation_id,
                 ..
             }
-            | AiAppEvent::PlanUpdated {
+            | AiAppEvent::RunFinished {
                 run_id,
                 conversation_id,
                 ..
@@ -183,10 +179,52 @@ impl AiPanelState {
                     self.run_event_is_visible(&dto.run_id, &dto.conversation_id)
                 }
             }
-            AiAppEvent::FocusUpdated { run_id, .. } => {
-                self.active_run_is_current() && self.run_is_active(run_id)
+            AiAppEvent::FocusUpdated { run_id, .. } => self.current_run_id() == Some(run_id.as_str()),
+            _ => true,
+        }
+    }
+
+    /// 在收到对应终态时清除运行。
+    pub(crate) fn finish_run(&mut self, run_id: &str) -> bool {
+        let before = self.run.active_runs.len();
+        self.run.active_runs.retain(|run| run.run_id != run_id);
+        self.run.active_runs.len() < before
+    }
+
+    pub(super) fn conversation_is_current(&self, conversation_id: &str) -> bool {
+        self.conversation.active_conversation_id.as_deref() == Some(conversation_id)
+    }
+
+    pub(crate) fn run_is_active(&self, run_id: &str) -> bool {
+        self.run.active_runs.iter().any(|run| run.run_id == run_id)
+    }
+
+    pub(crate) fn run_event_is_visible(&self, run_id: &str, conversation_id: &str) -> bool {
+        self.run_is_active(run_id) && self.conversation_is_current(conversation_id)
+    }
+
+    /// 判断事件是否属于任意已登记的活动运行或当前对话，防止已取消/陈旧运行污染面板。
+    pub(crate) fn accepts_event(&self, event: &AiAppEvent) -> bool {
+        match event {
+            AiAppEvent::RunStarted {
+                run_id,
+                conversation_id,
+                ..
+            } => self.run_is_active(run_id) || !self.is_conversation_running(conversation_id),
+            AiAppEvent::RunFinished { run_id, .. }
+            | AiAppEvent::FocusUpdated { run_id, .. }
+            | AiAppEvent::TerminalHandoffRequested { run_id, .. } => self.run_is_active(run_id),
+            AiAppEvent::TextDelta { run_id, .. }
+            | AiAppEvent::ReasoningDelta { run_id, .. }
+            | AiAppEvent::TurnEnd { run_id, .. }
+            | AiAppEvent::PlanUpdated { run_id, .. } => self.run_is_active(run_id),
+            AiAppEvent::ToolCard(dto) => {
+                if dto.run_id.is_empty() {
+                    self.conversation_is_current(&dto.conversation_id)
+                } else {
+                    self.run_is_active(&dto.run_id)
+                }
             }
-            AiAppEvent::TerminalHandoffRequested { run_id, .. } => self.run_is_active(run_id),
             AiAppEvent::ApprovalRequested(dto) => {
                 dto.owner_run_id == "mcp-external"
                     || self.run_is_active(&dto.owner_run_id)
@@ -203,7 +241,10 @@ impl AiPanelState {
             }
             | AiAppEvent::SubagentCompleted {
                 conversation_id, ..
-            } => self.conversation_is_current(conversation_id),
+            } => {
+                self.conversation_is_current(conversation_id)
+                    || self.is_conversation_running(conversation_id)
+            }
             AiAppEvent::InlineCommandResult { .. }
             | AiAppEvent::TerminalContextRequested { .. }
             | AiAppEvent::AppActionRequested { .. }
@@ -230,18 +271,36 @@ mod tests {
         state.conversation.active_conversation_id = Some("conv-running".to_owned());
         state.begin_run("run-1".to_owned(), Some("conv-running".to_owned()));
         assert!(state.active_run_is_current());
-        assert_eq!(state.background_run_conversation_id(), None);
 
-        // 切换到其他对话时脱离，后台横幅指向运行中的 conv-running
+        // 切换到其他对话时脱离
         state.conversation.active_conversation_id = Some("conv-other".to_owned());
         state.sync_run_attachment("conv-other");
         assert!(!state.active_run_is_current());
-        assert_eq!(state.background_run_conversation_id(), Some("conv-running"));
 
-        // 切回原运行对话时自动重新挂载，后台横幅消失
+        // 切回原运行对话时自动重新挂载
         state.conversation.active_conversation_id = Some("conv-running".to_owned());
         state.sync_run_attachment("conv-running");
         assert!(state.active_run_is_current());
-        assert_eq!(state.background_run_conversation_id(), None);
+    }
+
+    #[test]
+    fn multiple_conversations_can_run_concurrently_without_blocking() {
+        let mut state = AiPanelState::default();
+        state.conversation.active_conversation_id = Some("conv-a".to_owned());
+        state.begin_run("run-a".to_owned(), Some("conv-a".to_owned()));
+
+        state.conversation.active_conversation_id = Some("conv-b".to_owned());
+        state.sync_run_attachment("conv-b");
+        state.begin_run("run-b".to_owned(), Some("conv-b".to_owned()));
+
+        assert!(state.is_conversation_running("conv-a"));
+        assert!(state.is_conversation_running("conv-b"));
+        assert_eq!(state.current_run_id(), Some("run-b"));
+
+        // 完成 run-a 不影响正在运行的 run-b
+        assert!(state.finish_run("run-a"));
+        assert!(!state.is_conversation_running("conv-a"));
+        assert!(state.is_conversation_running("conv-b"));
+        assert_eq!(state.current_run_id(), Some("run-b"));
     }
 }

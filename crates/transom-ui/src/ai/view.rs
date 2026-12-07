@@ -361,8 +361,11 @@ impl AiAssistantView {
             .w_full()
             .min_w_0()
             .min_h_0()
-            .overflow_hidden()
-            .child(self.message_stream.clone());
+            .overflow_hidden();
+        if let Some(tabs_bar) = self.render_running_tabs_bar(p, cx) {
+            container = container.child(tabs_bar);
+        }
+        container = container.child(self.message_stream.clone());
 
         let has_plan_steps = self.state.active_run_is_current()
             && self
@@ -419,10 +422,6 @@ impl AiAssistantView {
         }
         if let Some(el) = popover_el {
             container = container.child(el);
-        }
-
-        if self.state.has_active_run() && !self.state.active_run_is_current() {
-            container = container.child(self.render_background_run_banner(p, cx));
         }
 
         if let Some(q_card) = super::queue_card::render_queued_messages_card(self, p, cx) {

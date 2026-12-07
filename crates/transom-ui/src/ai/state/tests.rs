@@ -14,7 +14,9 @@ fn apply_event(state: &mut AiPanelState, stream: &mut MessageStreamModel, event:
         AiAppEvent::RunFinished { conversation_id, .. }
             if state.conversation.active_conversation_id.as_deref() == Some(conversation_id.as_str())
     );
-    stream.apply_app_event(&event, model_name, is_current);
+    if state.event_targets_current_view(&event) {
+        stream.apply_app_event(&event, model_name, is_current);
+    }
     state.apply_app_event(event);
 }
 
@@ -172,7 +174,7 @@ fn stale_run_and_conversation_events_are_rejected() {
         },
     );
     assert_eq!(stream.item_count(), 1);
-    assert!(state.run.active_run.is_some());
+    assert!(state.has_active_run());
 }
 
 #[test]
@@ -217,14 +219,12 @@ fn cancel_keeps_run_identity_until_finished() {
     assert_eq!(state.request_current_run_cancel().as_deref(), Some("run-1"));
     assert_eq!(
         state
-            .run
-            .active_run
-            .as_ref()
+            .run_by_id("run-1")
             .map(|run| run.cancel_requested),
         Some(true)
     );
     assert!(state.finish_run("run-1"));
-    assert!(state.run.active_run.is_none());
+    assert!(!state.has_active_run());
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn background_finish_does_not_clear_current_conversation_view() {
         cancelled: false,
     });
 
-    assert!(state.run.active_run.is_none());
+    assert!(!state.has_active_run());
     assert_eq!(state.run.active_focus.as_deref(), Some("当前对话焦点"));
     assert!(state.view.status_error.is_none());
     assert_eq!(
