@@ -62,6 +62,18 @@ pub(in crate::app::ai) fn render_general_acp_tab(
                     params.running_behavior_select,
                     p,
                 )),
+        )
+        .child(
+            div()
+                .w_full()
+                .border_t_1()
+                .border_color(p.divider(p.border))
+                .pt(rems(space::XS))
+                .child(render_preference_row(
+                    rust_i18n::t!("ai.target_default_scope_label").to_string(),
+                    params.default_target_scope_select,
+                    p,
+                )),
         );
 
     let acp_presets = default_acp_presets();

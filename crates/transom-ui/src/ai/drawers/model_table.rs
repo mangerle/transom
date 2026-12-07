@@ -343,6 +343,7 @@ impl AiAssistantView {
                 discovery_status: self.state.config.discovery_status.as_deref(),
                 lang_select: &self.config_form.lang_select,
                 running_behavior_select: &self.config_form.running_behavior_select,
+                default_target_scope_select: &self.config_form.default_target_scope_select,
                 policy_hooks_section,
                 p,
             },
@@ -425,5 +426,35 @@ pub(in crate::app::ai) fn make_draft_model_row(
         request_model: request_input,
         context_window: ctx_input,
         effort,
+    }
+}
+
+impl AiAssistantView {
+    /// 从 AI 设置抽屉更新默认作用域模式，并同步当前面板作用域（未手动锁定时）。
+    pub(in crate::app::ai) fn set_default_target_scope(
+        &mut self,
+        scope: transom_ai_contracts::DefaultTargetScope,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.state.config.settings.default_target_scope == scope {
+            return;
+        }
+        self.state.config.settings.default_target_scope = scope;
+        if !matches!(
+            self.state.conversation.target_mode,
+            crate::app::ai::state::AiTargetMode::PinnedTab(_)
+        ) {
+            self.state.conversation.target_mode = match scope {
+                transom_ai_contracts::DefaultTargetScope::FollowActiveTab => {
+                    crate::app::ai::state::AiTargetMode::FollowActiveTab
+                }
+                transom_ai_contracts::DefaultTargetScope::GlobalOnly => {
+                    crate::app::ai::state::AiTargetMode::GlobalOnly
+                }
+            };
+            self.apply_resolved_session(window, cx);
+        }
+        self.persist_settings_reported(cx);
     }
 }

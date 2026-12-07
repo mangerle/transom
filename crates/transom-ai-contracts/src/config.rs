@@ -150,7 +150,7 @@ pub use crate::config_presets::{
     AcpAgentConfig, PRESETS, PresetModel, ProviderPreset, default_acp_presets, provider_from_preset,
 };
 
-pub use crate::policy::RunningMessageBehavior;
+pub use crate::policy::{DefaultTargetScope, RunningMessageBehavior};
 
 /// 持久化存储的 AI 助手完整配置。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +181,8 @@ pub struct AiSettings {
     pub hooks: Vec<crate::hooks::HookRule>,
     #[serde(default)]
     pub running_message_behavior: RunningMessageBehavior,
+    #[serde(default)]
+    pub default_target_scope: DefaultTargetScope,
 }
 
 fn default_response_language() -> String {
@@ -220,6 +222,7 @@ impl Default for AiSettings {
             exec_policy_rules: Vec::new(),
             hooks: Vec::new(),
             running_message_behavior: RunningMessageBehavior::default(),
+            default_target_scope: DefaultTargetScope::default(),
         }
     }
 }

@@ -10922,6 +10922,12 @@ ai:
   target_follow_tab:
     en: "Follow Active Tab"
     zh-CN: "跟随当前活动标签页"
+  target_default_scope_label:
+    en: "Default Scope Mode"
+    zh-CN: "默认作用域模式"
+  target_global_short:
+    en: "Global Only"
+    zh-CN: "仅全局"
   target_follow_tab_none:
     en: "No active SSH tab (uses Global)"
     zh-CN: "当前无活动 SSH 标签页（将使用全局）"

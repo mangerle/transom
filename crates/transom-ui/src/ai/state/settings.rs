@@ -55,6 +55,20 @@ impl AiPanelState {
         self.config.selected_model_id = settings.default_model.clone();
         self.config.selected_effort = settings.default_effort;
         self.config.execution_mode = settings.execution_mode;
+        if !matches!(
+            self.conversation.target_mode,
+            crate::app::ai::state::AiTargetMode::PinnedTab(_)
+        ) {
+            self.conversation.target_mode = match settings.default_target_scope {
+                transom_ai_contracts::DefaultTargetScope::FollowActiveTab => {
+                    crate::app::ai::state::AiTargetMode::FollowActiveTab
+                }
+                transom_ai_contracts::DefaultTargetScope::GlobalOnly => {
+                    crate::app::ai::state::AiTargetMode::GlobalOnly
+                }
+            };
+            self.conversation.sync_resolved_session();
+        }
         self.config.active_acp_agent_id = settings.active_acp_agent_id.clone();
         self.config.selected_protocol = settings
             .resolve_model(&self.config.selected_model_id)

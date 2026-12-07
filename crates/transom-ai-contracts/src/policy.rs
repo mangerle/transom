@@ -22,6 +22,17 @@ pub enum RunningMessageBehavior {
     Interrupt,
 }
 
+/// AI 面板的默认目标作用域模式（新建/启动时的初始作用域）。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultTargetScope {
+    /// 跟随当前活动 SSH 标签页。
+    #[default]
+    FollowActiveTab,
+    /// 仅全局（不绑定特定主机）。
+    GlobalOnly,
+}
+
 impl RunningMessageBehavior {
     pub fn label(&self) -> &'static str {
         match self {

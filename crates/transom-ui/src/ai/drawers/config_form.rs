@@ -4,7 +4,9 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::*;
-use transom_ai_contracts::{AiSettings, ProviderConfig, RunningMessageBehavior};
+use transom_ai_contracts::{
+    AiSettings, DefaultTargetScope, ProviderConfig, RunningMessageBehavior,
+};
 
 use crate::app::ai::config_drawer::{ConfigChoice, ConfigSelect, DraftModelRow};
 use crate::app::ai::model_table::make_draft_model_row;
@@ -20,6 +22,7 @@ pub(in crate::app::ai) struct ConfigFormState {
     pub(in crate::app::ai) selected_acp_idx: usize,
     pub(in crate::app::ai) lang_select: Entity<ConfigSelect>,
     pub(in crate::app::ai) running_behavior_select: Entity<ConfigSelect>,
+    pub(in crate::app::ai) default_target_scope_select: Entity<ConfigSelect>,
     /// 正在编辑的完整供应商快照，用于保存时回写未在表单中展示的能力字段。
     pub(in crate::app::ai) editing_provider: Option<ProviderConfig>,
 }
@@ -59,6 +62,13 @@ impl ConfigFormState {
             ];
             SelectState::new(SearchableVec::new(items), None, window, cx).searchable(false)
         });
+        let default_target_scope_select = cx.new(|cx| {
+            let items = vec![
+                ConfigChoice::new("follow", rust_i18n::t!("ai.target_follow_tab").to_string()),
+                ConfigChoice::new("global", rust_i18n::t!("ai.target_global_short").to_string()),
+            ];
+            SelectState::new(SearchableVec::new(items), None, window, cx).searchable(false)
+        });
 
         let lang_sub = cx.subscribe_in(
             &lang_select,
@@ -85,6 +95,20 @@ impl ConfigFormState {
             },
         );
 
+        let scope_sub = cx.subscribe_in(
+            &default_target_scope_select,
+            window,
+            |this, _, event: &SelectEvent<SearchableVec<ConfigChoice>>, window, cx| {
+                if let SelectEvent::Confirm(Some(val)) = event {
+                    let scope = match val.as_str() {
+                        "global" => DefaultTargetScope::GlobalOnly,
+                        _ => DefaultTargetScope::FollowActiveTab,
+                    };
+                    this.set_default_target_scope(scope, window, cx);
+                }
+            },
+        );
+
         let form = Self {
             provider_name_input,
             api_key_input,
@@ -94,9 +118,10 @@ impl ConfigFormState {
             selected_acp_idx: 0,
             lang_select,
             running_behavior_select,
+            default_target_scope_select,
             editing_provider: None,
         };
-        (form, vec![lang_sub, beh_sub])
+        (form, vec![lang_sub, beh_sub, scope_sub])
     }
 
     /// 使用控制平面快照重建表单中的输入控件与供应商草稿。
@@ -199,6 +224,23 @@ impl ConfigFormState {
         };
         self.running_behavior_select.update(cx, |select, cx| {
             select.set_selected_value(&behavior.to_owned(), window, cx)
+        });
+        self.sync_default_target_scope(settings.default_target_scope, window, cx);
+    }
+
+    /// 同步「默认作用域模式」下拉选中项（用于弹窗切换时联动刷新设置界面）。
+    pub(in crate::app::ai) fn sync_default_target_scope(
+        &self,
+        scope: DefaultTargetScope,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let val = match scope {
+            DefaultTargetScope::FollowActiveTab => "follow",
+            DefaultTargetScope::GlobalOnly => "global",
+        };
+        self.default_target_scope_select.update(cx, |select, cx| {
+            select.set_selected_value(&val.to_owned(), window, cx)
         });
     }
 }

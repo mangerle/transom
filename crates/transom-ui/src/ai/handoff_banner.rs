@@ -35,7 +35,7 @@ impl AiAssistantView {
         let Some(conv_id) = self.state.conversation.active_conversation_id.clone() else {
             return;
         };
-        if self.state.has_active_run() {
+        if self.state.is_conversation_running(&conv_id) {
             return;
         }
         self.send_ai_command(
@@ -158,6 +158,7 @@ impl AiAssistantView {
     }
 
     /// 切换目标会话选择模式（跟随活动标签页 / 仅全局 / 锁定指定标签页）。
+    /// 选中跟随或仅全局时同步保存为默认作用域偏好。
     pub(super) fn select_target_mode(
         &mut self,
         mode: AiTargetMode,
@@ -168,6 +169,21 @@ impl AiAssistantView {
         self.state.conversation.pending_pin_session_id = None;
         self.state.conversation.target_mode = mode;
         self.apply_resolved_session(window, cx);
+        let scope = match mode {
+            AiTargetMode::FollowActiveTab => {
+                Some(transom_ai_contracts::DefaultTargetScope::FollowActiveTab)
+            }
+            AiTargetMode::GlobalOnly => Some(transom_ai_contracts::DefaultTargetScope::GlobalOnly),
+            AiTargetMode::PinnedTab(_) => None,
+        };
+        if let Some(scope) = scope
+            && self.state.config.settings.default_target_scope != scope
+        {
+            self.state.config.settings.default_target_scope = scope;
+            self.config_form
+                .sync_default_target_scope(scope, window, cx);
+            self.persist_settings_reported(cx);
+        }
     }
 
     /// 触发连接未在线的已保存会话，并在连接就绪后自动锁定为 AI 主目标。
@@ -182,7 +198,7 @@ impl AiAssistantView {
         cx.notify();
     }
 
-    fn apply_resolved_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn apply_resolved_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.state.conversation.sync_resolved_session() {
             cx.notify();
             return;

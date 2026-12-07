@@ -74,6 +74,7 @@ pub(in crate::app::ai) struct ConfigDrawerParams<'a> {
     pub(in crate::app::ai) discovery_status: Option<&'a str>,
     pub(in crate::app::ai) lang_select: &'a Entity<ConfigSelect>,
     pub(in crate::app::ai) running_behavior_select: &'a Entity<ConfigSelect>,
+    pub(in crate::app::ai) default_target_scope_select: &'a Entity<ConfigSelect>,
     pub(in crate::app::ai) policy_hooks_section: AnyElement,
     pub(in crate::app::ai) p: &'a Palette,
 }
