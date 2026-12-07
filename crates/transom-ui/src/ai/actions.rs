@@ -56,7 +56,7 @@ impl AiAssistantView {
             self.state.run.pending_interrupt_send = None;
             self.state.view.status_panel_expanded = true;
             self.state.view.status_error = None;
-            self.choice_card.dismissed_id = None;
+            self.choice_card.reset_selection();
         }
         let store = self.ai_store.clone();
         let conversation_id = conv_id.to_owned();
@@ -492,7 +492,7 @@ impl AiAssistantView {
         self.state.view.status_error = None;
         self.state.view.drawer = AiDrawerTab::Chat;
         self.state.view.active_popup = AiActivePopup::None;
-        self.choice_card.dismissed_id = None;
+        self.choice_card.reset_selection();
         self.sync_message_stream(true, false, cx);
         cx.notify();
     }

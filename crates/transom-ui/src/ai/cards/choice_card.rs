@@ -23,7 +23,7 @@ pub(in crate::app::ai) struct ChoiceCardState {
     pub(in crate::app::ai) selected_idx: usize,
     pub(in crate::app::ai) multi_selected: HashSet<usize>,
     pub(in crate::app::ai) collapsed: bool,
-    pub(in crate::app::ai) dismissed_id: Option<String>,
+    pub(in crate::app::ai) dismissed_ids: HashSet<String>,
 }
 
 impl ChoiceCardState {
@@ -33,12 +33,19 @@ impl ChoiceCardState {
             selected_idx: 0,
             multi_selected: HashSet::new(),
             collapsed: false,
-            dismissed_id: None,
+            dismissed_ids: HashSet::new(),
         }
     }
 
     pub(in crate::app::ai) fn dismiss_and_reset(&mut self, item_id: String) {
-        self.dismissed_id = Some(item_id);
+        self.dismissed_ids.insert(item_id);
+        self.selected_idx = 0;
+        self.multi_selected.clear();
+        self.collapsed = false;
+    }
+
+    /// 切换对话时仅重置选择卡片的临时选中态，保留已跳过/已处理的消息 ID 记录。
+    pub(in crate::app::ai) fn reset_selection(&mut self) {
         self.selected_idx = 0;
         self.multi_selected.clear();
         self.collapsed = false;
@@ -289,7 +296,7 @@ impl AiAssistantView {
             return None;
         }
         let (id, text) = self.message_stream.read(cx).last_completed_assistant()?;
-        if self.choice_card.dismissed_id.as_deref() == Some(id) {
+        if self.choice_card.dismissed_ids.contains(id) {
             return None;
         }
         let choices = extract_prompt_choices(text)?;
