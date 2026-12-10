@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 use chrono::{DateTime, Utc};
 use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
@@ -226,9 +228,20 @@ pub(in crate::app::ai) fn render_running_focus_row(
     row.into_any_element()
 }
 
-/// 渲染消息流底部的错误提示横幅。
-pub(in crate::app::ai) fn render_status_error_banner(err: &str, p: &Palette) -> AnyElement {
-    h_flex()
+/// 渲染消息流底部的错误或暂停提示横幅。
+pub(in crate::app::ai) fn render_status_error_banner(
+    err: &str,
+    paused: bool,
+    continue_view: Option<Entity<MessageStreamView>>,
+    p: &Palette,
+) -> AnyElement {
+    let color = if paused { p.warning } else { p.danger };
+    let icon = if paused {
+        UiIcon::WARNING
+    } else {
+        UiIcon::ERROR
+    };
+    let mut banner = h_flex()
         .w_full()
         .min_w_0()
         .px(rems(space::SM))
@@ -238,23 +251,42 @@ pub(in crate::app::ai) fn render_status_error_banner(err: &str, p: &Palette) -> 
         .rounded(p.radius.md)
         .bg(p.secondary)
         .border_1()
-        .border_color(p.danger)
+        .border_color(color)
         .child(
             div()
                 .flex_shrink_0()
                 .mt(px(2.0))
-                .text_color(p.danger)
-                .child(AppIconElement::new(AppIcon::Ui(UiIcon::ERROR)).small()),
+                .text_color(color)
+                .child(AppIconElement::new(AppIcon::Ui(icon)).small()),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .text_size(rems(typography::CAPTION))
-                .text_color(p.danger)
+                .text_color(color)
                 .child(err.to_owned()),
-        )
-        .into_any_element()
+        );
+    if let Some(view) = continue_view {
+        banner = banner.child(
+            Button::new("ai-continue-after-pause")
+                .outline()
+                .small()
+                .child(
+                    h_flex()
+                        .gap(px(4.0))
+                        .items_center()
+                        .child(AppIconElement::new(AppIcon::Ui(UiIcon::RUN)).small())
+                        .child(rust_i18n::t!("ai.continue_after_pause").to_string()),
+                )
+                .on_click(move |_, _, cx| {
+                    view.update(cx, |_, cx| {
+                        cx.emit(MessageStreamEvent::ContinueAfterPause);
+                    });
+                }),
+        );
+    }
+    banner.into_any_element()
 }
 
 /// 消息流滚动容器的装配参数。

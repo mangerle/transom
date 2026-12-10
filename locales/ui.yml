@@ -10823,6 +10823,12 @@ ai:
   running_msg_interrupt:
     en: Interrupt & Send
     zh-CN: 打断并发送
+  continue_after_pause:
+    en: Continue
+    zh-CN: 继续运行
+  continue_after_pause_prompt:
+    en: Continue the task that was paused because the model-turn limit was reached. First verify completed work, do not repeat completed operations, then proceed from the next unfinished step.
+    zh-CN: 继续完成刚才因轮次上限暂停的任务。先核对已完成的工作，不要重复已经完成的操作，然后从下一个未完成步骤继续。
   task_detach:
     en: Background
     zh-CN: 转后台

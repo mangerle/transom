@@ -46,6 +46,7 @@ pub fn build_system_preamble_with_extra(
     parts.push(identity_and_time(extra.response_language));
     parts.push(target_routing(session));
     parts.push(safety_constraints());
+    parts.push(tool_efficiency_section());
     if let Some(section) = memory_section(memory, session.is_some()) {
         parts.push(section);
     }
@@ -102,6 +103,19 @@ fn safety_constraints() -> String {
     3. 任务规划与进度同步：面对需要 3 步及以上的巡检、排障或部署任务，先调用 `update_plan` 列出有序步骤并标出首步为 `in_progress`；\
     每完成一步即时再次调用 `update_plan`。\n\
     4. 按需子 Agent：面对多主机并行只读调研或独立子部署任务时，可调用 `delegate_task` 在独立上下文中并行执行并汇总结果，避免海量中间日志污染主上下文。"
+        .to_owned()
+}
+
+fn tool_efficiency_section() -> String {
+    "## 工具调用效率\n\
+        1. 当多个工具调用彼此独立、不存在数据依赖、执行顺序不影响结果时，应在同一轮响应中一次性发起，\
+        不要每调用一个工具就等待一次模型响应。\n\
+        2. 当后续调用依赖前序结果、参数需要动态确定、涉及高风险写操作或需要用户审批时，必须按顺序执行，\
+        严禁为了减少轮次强行合并。\n\
+        3. 优先使用能一次返回完整信息的批量工具或复合工具，例如 `inspect_host_runtime` 和 `remote_exec_bulk`；\
+        对同一主机的多个只读检查应尽量合并为一条信息充分的命令。\n\
+        4. 工具失败后先分析错误并调整参数或命令，禁止原样重复调用；确需重试时必须说明新增依据。\n\
+        5. 不要重复执行已经成功且结果仍然有效的工具调用；继续任务前先复用现有结果和当前工作状态。"
         .to_owned()
 }
 
@@ -193,7 +207,7 @@ fn working_state_section(working_state: Option<&str>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::build_system_preamble;
+    use super::{PreambleExtra, build_system_preamble, build_system_preamble_with_extra};
     use crate::compaction::SessionPromptContext;
     use transom_ai_contracts::memory::MemorySnapshot;
     use transom_ai_contracts::policy::HostProtection;
@@ -216,5 +230,14 @@ mod tests {
         assert!(prompt.contains("优先使用 ss"));
         assert!(prompt.contains("nginx 在 /etc/nginx"));
         assert!(prompt.contains("执行巡检"));
+    }
+
+    #[test]
+    fn injects_tool_efficiency_guidance() {
+        let memory = MemorySnapshot::default();
+        let prompt =
+            build_system_preamble_with_extra(None, &memory, None, &PreambleExtra::default());
+        assert!(prompt.contains("同一轮响应中一次性发起"));
+        assert!(prompt.contains("remote_exec_bulk"));
     }
 }

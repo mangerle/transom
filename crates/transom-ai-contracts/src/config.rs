@@ -17,8 +17,11 @@ mod validate;
 /// Anthropic Messages 协议必填 `max_tokens`，未填写时使用的安全默认值。
 pub const DEFAULT_MAX_TOKENS: u64 = 8_192;
 
-/// 默认单轮提问最大工具调用步数上限（防死循环烧 Token）。
-pub const DEFAULT_MAX_TURNS: usize = 15;
+/// 单次运行的内部应急模型调用轮次上限。
+///
+/// 该值只用于兜底失控循环，不作为用户日常调节的主控参数；达到上限后控制面会
+/// 暂停并允许用户继续，用户在正常使用中主要通过中断、上下文压缩和 Token 消耗观察来控制运行。
+pub const DEFAULT_MAX_TURNS: usize = 100;
 
 /// 默认单次命令或工具执行超时时间（秒）。
 pub const DEFAULT_COMMAND_TIMEOUT_SECS: u64 = 60;

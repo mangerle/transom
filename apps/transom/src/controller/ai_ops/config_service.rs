@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use parking_lot::RwLock;
 use tokio::sync::Mutex;
-use transom_ai::{AiError, AiSettings};
+use transom_ai::{AiError, AiSettings, DEFAULT_MAX_TURNS};
 use transom_core::{AiProviderCredentialMutation, SecretStore};
 use transom_store::AiStore;
 use zeroize::Zeroizing;
@@ -47,13 +47,16 @@ impl AiConfigService {
         let load_store = store.clone();
         let (settings, load_error) =
             match tokio::task::spawn_blocking(move || load_store.load_settings()).await {
-                Ok(Ok(settings)) => match settings.validate() {
-                    Ok(()) => (settings, None),
-                    Err(error) => {
-                        log::warn!("AI 配置校验失败，使用默认配置继续运行: {error}");
-                        (AiSettings::default(), Some(error.to_string()))
+                Ok(Ok(mut settings)) => {
+                    migrate_legacy_settings(&mut settings);
+                    match settings.validate() {
+                        Ok(()) => (settings, None),
+                        Err(error) => {
+                            log::warn!("AI 配置校验失败，使用默认配置继续运行: {error}");
+                            (AiSettings::default(), Some(error.to_string()))
+                        }
                     }
-                },
+                }
                 Ok(Err(err)) => {
                     log::warn!("加载 AI 配置失败，使用默认配置继续运行: {err}");
                     (AiSettings::default(), Some(err.to_string()))
@@ -199,6 +202,19 @@ impl AiConfigService {
     }
 }
 
+/// 将旧版本的低轮次硬上限提升为内部应急值。
+///
+/// 轮次上限不再作为用户日常调参入口，因此加载旧配置时统一提高，避免历史值
+/// 继续导致长任务被过早暂停；真正失控的循环仍由内部上限和取消操作兜底。
+fn migrate_legacy_settings(settings: &mut AiSettings) {
+    // 15 是旧版本的默认低上限；其他值可能来自用户显式配置或损坏数据，交由校验处理。
+    if settings.max_turns == 15 {
+        let previous = settings.max_turns;
+        settings.max_turns = DEFAULT_MAX_TURNS;
+        log::info!("AI 配置的单次运行轮次上限已从 {previous} 提升到内部应急值 {DEFAULT_MAX_TURNS}");
+    }
+}
+
 struct AppliedCredential {
     store: Arc<AiStore>,
     secret_store: Arc<dyn SecretStore>,
@@ -341,7 +357,7 @@ mod tests {
     use std::sync::Arc;
 
     use parking_lot::Mutex;
-    use transom_ai::{AiError, AiSettings, ModelConfig, ProviderConfig};
+    use transom_ai::{AiError, AiSettings, DEFAULT_MAX_TURNS, ModelConfig, ProviderConfig};
     use transom_core::{AiProviderCredentialMutation, AppError, SecretKey, SecretStore};
     use transom_store::AiStore;
     use zeroize::Zeroizing;
@@ -437,6 +453,21 @@ mod tests {
         assert_eq!(snapshot.revision, 0);
         assert!(snapshot.load_error.is_some());
         assert!(snapshot.settings_json.contains("\"default_model\":\"\""));
+    }
+
+    #[tokio::test]
+    async fn legacy_low_turn_limit_is_migrated_to_internal_emergency_value() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let store = Arc::new(AiStore::with_root(dir.path().join("ai")));
+        let settings = AiSettings {
+            max_turns: 15,
+            ..AiSettings::default()
+        };
+        store.save_settings(&settings).expect("保存旧配置失败");
+
+        let service = AiConfigService::load(store).await;
+
+        assert_eq!(service.snapshot().max_turns, DEFAULT_MAX_TURNS);
     }
 
     #[tokio::test]

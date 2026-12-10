@@ -21,7 +21,7 @@ use super::message_stream_render::{
     SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_running_focus_row,
     render_single_stream_block, render_status_error_banner, wrap_stream_with_nav_and_scroll,
 };
-use super::message_stream_types::{MessageStreamEvent, MessageStreamSnapshot};
+use super::message_stream_types::MessageStreamEvent;
 use super::state::{MessageStreamModel, UiChatItem};
 use super::streaming_tail::{StreamingTailView, build_tail_callbacks};
 use super::task_bar::UiManagedTask;
@@ -32,6 +32,8 @@ use super::work_group::{
 use crate::palette::Palette;
 use crate::theme::tokens::space;
 
+mod snapshot;
+
 /// 独立的 AI 消息流视图实体（消息流单一数据源的唯一持有者）。
 pub(in crate::app::ai) struct MessageStreamView {
     model: MessageStreamModel,
@@ -39,6 +41,7 @@ pub(in crate::app::ai) struct MessageStreamView {
     run_started_at: Option<Instant>,
     active_focus: Option<String>,
     status_error: Option<String>,
+    status_paused: bool,
     copied_key: Option<String>,
     has_active_terminal: bool,
     active_acp: Option<(String, String)>,
@@ -62,6 +65,7 @@ impl MessageStreamView {
             run_started_at: None,
             active_focus: None,
             status_error: None,
+            status_paused: false,
             copied_key: None,
             has_active_terminal: false,
             active_acp: None,
@@ -88,34 +92,6 @@ impl MessageStreamView {
     /// 返回最后一条助手消息的 ID。
     pub(in crate::app::ai) fn last_assistant_id(&self) -> Option<&str> {
         self.model.last_assistant_id()
-    }
-
-    /// 同步父视图运行态元信息快照（零消息列表克隆）。
-    pub(in crate::app::ai) fn sync_snapshot(
-        &mut self,
-        snap: MessageStreamSnapshot,
-        reset_scroll_lock: bool,
-        scroll_to_bottom: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.is_running = snap.is_running;
-        self.run_started_at = snap.run_started_at;
-        self.active_focus = snap.active_focus;
-        self.status_error = snap.status_error;
-        self.copied_key = snap.copied_key;
-        self.has_active_terminal = snap.has_active_terminal;
-        self.active_acp = snap.active_acp;
-        self.managed_tasks = snap.managed_tasks;
-        if reset_scroll_lock {
-            self.auto_scroll_locked = false;
-            self.active_nav_dot = None;
-        }
-        self.refresh_block_cache();
-        self.sync_streaming_tail(cx);
-        if scroll_to_bottom && !self.auto_scroll_locked {
-            self.scroll_handle.scroll_to_bottom();
-        }
-        cx.notify();
     }
 
     /// 原地消费控制平面事件并更新唯一消息流数据源。
@@ -485,7 +461,8 @@ impl Render for MessageStreamView {
         }
 
         if let Some(err) = &self.status_error {
-            msg_list = msg_list.child(render_status_error_banner(err, p));
+            let view = self.status_paused.then(|| cx.entity());
+            msg_list = msg_list.child(render_status_error_banner(err, self.status_paused, view, p));
         }
 
         wrap_stream_with_nav_and_scroll(

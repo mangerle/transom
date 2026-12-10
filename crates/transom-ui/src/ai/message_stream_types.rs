@@ -30,6 +30,7 @@ pub(in crate::app::ai) enum MessageStreamEvent {
         task_id: String,
     },
     LoadOlderMessages,
+    ContinueAfterPause,
     PreviewImage {
         title: String,
         base64: String,
@@ -42,6 +43,7 @@ pub(in crate::app::ai) struct MessageStreamSnapshot {
     pub(in crate::app::ai) run_started_at: Option<Instant>,
     pub(in crate::app::ai) active_focus: Option<String>,
     pub(in crate::app::ai) status_error: Option<String>,
+    pub(in crate::app::ai) status_paused: bool,
     pub(in crate::app::ai) copied_key: Option<String>,
     pub(in crate::app::ai) has_active_terminal: bool,
     pub(in crate::app::ai) active_acp: Option<(String, String)>,

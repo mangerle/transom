@@ -3,7 +3,7 @@
 //! 设计原理（Why）：
 //! - 全程使用有界通道（`tokio::sync::mpsc::channel(256)`）向控制平面泵送事件，杜绝内存无限积压；
 //! - 通过 `Gate` 实现 `AgentHook`：
-//!   - `on_completion_call`：动态刷新系统提示词并执行 `CancellationToken` 与 `max_turns` 熔断；
+//!   - `on_completion_call`：执行 `CancellationToken` 检查并记录模型调用开始时间；
 //!   - `on_dispatch`：执行策略引擎 `evaluate_command_policy`，需要审批时挂起等待 UI `oneshot` 确认；
 //!   - `on_text_delta` / `on_reasoning_delta`：记录首字时刻并流式发送增量；
 //!   - `on_model_turn_finished`：计算 `tokens/s` 并发送 [`AgentEvent::TurnEnd`]，确保工具卡片与回答顺序不乱。
@@ -11,11 +11,13 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures::StreamExt as _;
 use parking_lot::{Mutex, RwLock};
 use rig_agent::agent::{AgentBuilder, MultiTurnStreamItem};
+use rig_agent::completion::PromptError;
+use rig_core::completion::OnUnsupported;
 use rig_core::driver::DynModel;
 use rig_core::message::{Message, UserContent};
 use rig_core::operation::Completion;
@@ -273,7 +275,10 @@ async fn run_attempt(
     );
     let mut builder = AgentBuilder::new(model)
         .preamble(&preamble)
-        .default_max_turns(max_turns);
+        .default_max_turns(max_turns)
+        // 允许模型在一轮内并行发起多个独立工具调用；不支持该参数的模型按忽略策略降级。
+        .parallel_tool_calls(true)
+        .on_unsupported(OnUnsupported::Ignore);
     builder = attach_tools(builder, &tool_ctx);
 
     if let Some(max_tokens) = input.target.request_max_tokens() {
@@ -299,8 +304,6 @@ async fn run_attempt(
         approval_scope: input.approval_scope.clone(),
         approval_grants: input.approval_grants.clone(),
         hook_executor: input.hook_executor.clone(),
-        max_turns,
-        turns_used: AtomicUsize::new(0),
         cancel: input.cancel.clone(),
         steer_queue: input.steer_queue.clone(),
         call_started: Mutex::new(None),
@@ -335,11 +338,11 @@ async fn run_attempt(
                 if input.cancel.is_cancelled() {
                     run_result = Err(AiError::Cancelled);
                 } else {
-                    run_result = Err(AiError::ModelCallFailed {
-                        protocol: input.target.protocol.as_str().to_owned(),
-                        model: input.target.model.clone(),
-                        reason: err.to_string(),
-                    });
+                    run_result = Err(classify_stream_error(
+                        input.target.protocol.as_str(),
+                        &input.target.model,
+                        err,
+                    ));
                 }
                 break;
             }
@@ -366,6 +369,18 @@ async fn run_attempt(
 
     let emitted = visible_output_emitted.load(Ordering::Acquire);
     run_result.map_err(|err| (err, emitted))
+}
+
+fn classify_stream_error(protocol: &str, model: &str, error: PromptError) -> AiError {
+    match error {
+        PromptError::MaxTurns { max_turns, .. } => AiError::MaxTurnsExceeded { max_turns },
+        PromptError::Cancelled { .. } => AiError::Cancelled,
+        other => AiError::ModelCallFailed {
+            protocol: protocol.to_owned(),
+            model: model.to_owned(),
+            reason: other.to_string(),
+        },
+    }
 }
 
 /// 生产环境标准入口：根据 [`ModelTarget`] 构造真实客户端并执行（支持 413 自动降级重试）。
@@ -413,4 +428,25 @@ fn build_user_message(prompt: &str, images_base64: &[(String, String)], vision: 
         contents.push(UserContent::image_base64(b64.clone(), media, None));
     }
     Message::User { content: contents }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::classify_stream_error;
+    use rig_agent::completion::PromptError;
+    use rig_core::message::Message;
+    use transom_ai_contracts::AiError;
+
+    #[test]
+    fn maps_max_turns_to_recoverable_domain_error() {
+        let error = PromptError::MaxTurns {
+            max_turns: 100,
+            chat_history: Vec::new(),
+            prompt: Message::user("继续"),
+        };
+        assert!(matches!(
+            classify_stream_error("openai", "test-model", error),
+            AiError::MaxTurnsExceeded { max_turns: 100 }
+        ));
+    }
 }

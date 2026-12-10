@@ -6,7 +6,7 @@ use super::attachments::ComposerAttachment;
 use super::metrics_model::AiSessionMetrics;
 pub(crate) use super::state_types::{
     ActiveAiRun, ActiveAiSessionInfo, AiActivePopup, AiConfigSection, AiDrawerTab, AiTargetMode,
-    UiChatImage, UiChatItem,
+    AiViewUiState, UiChatImage, UiChatItem,
 };
 pub(in crate::app::ai) use stream::MessageStreamModel;
 use transom_ai_contracts::{
@@ -104,6 +104,7 @@ pub(crate) struct AiRunUiState {
     pub(crate) background_streams: HashMap<String, stream::MessageStreamModel>,
     pub(crate) pending_approvals: Vec<AiApprovalDto>,
     pub(crate) background_run_errors: HashMap<String, String>,
+    pub(crate) background_run_paused: HashSet<String>,
     pub(crate) active_plan: Option<AiPlanDto>,
     pub(crate) active_focus: Option<String>,
     pub(crate) handoff_pending: Option<(String, String, String)>,
@@ -123,6 +124,7 @@ impl Default for AiRunUiState {
             background_streams: HashMap::new(),
             pending_approvals: Vec::new(),
             background_run_errors: HashMap::new(),
+            background_run_paused: HashSet::new(),
             active_plan: None,
             active_focus: None,
             handoff_pending: None,
@@ -145,30 +147,11 @@ pub(crate) struct AiComposerUiState {
     pub(crate) mention_candidates: Vec<AiMentionCandidate>,
 }
 
-/// 面板导航、弹层与错误提示状态。
-pub(crate) struct AiViewUiState {
-    pub(crate) drawer: AiDrawerTab,
-    pub(crate) config_section: AiConfigSection,
-    pub(crate) active_popup: AiActivePopup,
-    pub(crate) status_panel_expanded: bool,
-    pub(crate) status_error: Option<String>,
-}
-
-impl Default for AiViewUiState {
-    fn default() -> Self {
-        Self {
-            drawer: AiDrawerTab::Chat,
-            config_section: AiConfigSection::Models,
-            active_popup: AiActivePopup::None,
-            status_panel_expanded: true,
-            status_error: None,
-        }
-    }
-}
-
 #[cfg(test)]
 mod acp_probe_tests;
 mod history;
+#[cfg(test)]
+mod pause_tests;
 mod run;
 mod settings;
 pub(in crate::app::ai) mod stream;
@@ -257,6 +240,7 @@ impl AiPanelState {
                     self.bind_run(&run_id, &conversation_id);
                 }
                 self.run.background_run_errors.remove(&conversation_id);
+                self.run.background_run_paused.remove(&conversation_id);
                 let visible = self.run_by_id(&run_id).is_some_and(|run| !run.detached)
                     && self
                         .conversation
@@ -269,6 +253,7 @@ impl AiPanelState {
                         self.conversation.active_conversation_title = Some(title);
                     }
                     self.view.status_error = None;
+                    self.view.status_paused = false;
                     self.run.active_plan = None;
                     self.run.active_focus = None;
                     self.view.status_panel_expanded = true;
@@ -308,6 +293,7 @@ impl AiPanelState {
                 run_id,
                 conversation_id,
                 error,
+                paused,
                 ..
             } => {
                 let visible = self.current_run_id() == Some(run_id.as_str())
@@ -334,7 +320,13 @@ impl AiPanelState {
                     if let Some(err) = error {
                         self.view.status_error = Some(err);
                     }
+                    self.view.status_paused = paused;
                 } else if let Some(err) = error {
+                    if paused {
+                        self.run
+                            .background_run_paused
+                            .insert(conversation_id.clone());
+                    }
                     self.run.background_run_errors.insert(conversation_id, err);
                 }
             }

@@ -243,6 +243,7 @@ fn background_finish_does_not_clear_current_conversation_view() {
         conversation_id: "conv-1".to_owned(),
         error: Some("后台错误".to_owned()),
         cancelled: false,
+        paused: false,
     });
 
     assert!(!state.has_active_run());

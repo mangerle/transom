@@ -1,9 +1,10 @@
 //! AI 面板运行事件分发与当前对话路由。
 
 use gpui_kit::*;
-use transom_core::AiAppEvent;
+use transom_core::{AiAppEvent, AiCommand};
 
-use super::message_stream_types::MessageStreamSnapshot;
+use super::AiPanelEvent;
+use super::message_stream_types::{MessageStreamEvent, MessageStreamSnapshot};
 use super::view::AiAssistantView;
 use crate::app::spawn_blocking_local;
 
@@ -19,6 +20,106 @@ pub(super) struct AiPanelTasks {
 }
 
 impl AiAssistantView {
+    /// 处理消息流实体冒泡的交互意图，避免主视图装配函数堆叠事件分支。
+    pub(super) fn handle_message_stream_event(
+        &mut self,
+        event: &MessageStreamEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            MessageStreamEvent::ToggleCard(id) => self.toggle_card_id(id.clone(), cx),
+            MessageStreamEvent::RollbackCheckpoint(entry_id) => {
+                self.rollback_checkpoint(entry_id.clone(), cx);
+            }
+            MessageStreamEvent::SendQuickPrompt(prompt) => {
+                self.prefill_quick_prompt(prompt, window, cx);
+            }
+            MessageStreamEvent::CopyText { key, text } => {
+                self.copy_text_with_feedback(key.clone(), text.clone(), cx);
+            }
+            MessageStreamEvent::SendToTerminal(command) => {
+                cx.emit(AiPanelEvent::SendToTerminalRequested {
+                    command: command.clone(),
+                });
+            }
+            MessageStreamEvent::SaveSnippet { name, command } => {
+                cx.emit(AiPanelEvent::SaveSnippetRequested {
+                    name: name.clone(),
+                    command: command.clone(),
+                });
+            }
+            MessageStreamEvent::RevertRemoteFile {
+                host,
+                target,
+                backup,
+            } => {
+                self.send_ai_command(
+                    AiCommand::RevertRemoteFile {
+                        host_label: host.clone(),
+                        target_path: target.clone(),
+                        backup_path: backup.clone(),
+                        conversation_id: self.state.conversation.active_conversation_id.clone(),
+                    },
+                    cx,
+                );
+            }
+            MessageStreamEvent::JumpToTerminal(host_label) => {
+                cx.emit(AiPanelEvent::JumpToTerminal {
+                    host_label: host_label.clone(),
+                });
+            }
+            MessageStreamEvent::SubagentAction { action, task_id } => {
+                match action.as_str() {
+                    "stop" => {
+                        self.send_ai_command(
+                            AiCommand::CancelManagedTask {
+                                task_id: task_id.clone(),
+                            },
+                            cx,
+                        );
+                    }
+                    "followup" => {
+                        let msg = self.composer_input.read(cx).value().trim().to_owned();
+                        if !msg.is_empty()
+                            && self.send_ai_command(
+                                AiCommand::SteerRun {
+                                    run_id: task_id.clone(),
+                                    message: msg,
+                                },
+                                cx,
+                            )
+                        {
+                            self.composer_input
+                                .update(cx, |i, cx| i.set_value(String::new(), window, cx));
+                            self.last_composer_len = 0;
+                        }
+                    }
+                    _ => {}
+                }
+                cx.notify();
+            }
+            MessageStreamEvent::PreviewImage { title, base64 } => {
+                self.open_image_preview(title.clone(), base64.clone(), cx);
+            }
+            MessageStreamEvent::LoadOlderMessages => {
+                self.message_stream.update(cx, |stream, cx| {
+                    stream.expand_older_window(160, cx);
+                });
+            }
+            MessageStreamEvent::ContinueAfterPause => self.continue_after_pause(cx),
+        }
+    }
+
+    /// 从轮次上限暂停状态继续当前任务，并为其分配一轮新的模型调用预算。
+    pub(super) fn continue_after_pause(&mut self, cx: &mut Context<Self>) {
+        if self.state.active_run_is_current() {
+            return;
+        }
+        let prompt = rust_i18n::t!("ai.continue_after_pause_prompt").to_string();
+        self.send_prompt_text(prompt, cx);
+    }
+
     /// 将当前运行态元信息投影同步到独立的 [`MessageStreamView`] 实体（零消息列表克隆）。
     pub(super) fn sync_message_stream(
         &mut self,
@@ -32,6 +133,7 @@ impl AiAssistantView {
             run_started_at: self.state.current_run_started_at(),
             active_focus: self.state.run.active_focus.clone(),
             status_error: self.state.view.status_error.clone(),
+            status_paused: self.state.view.status_paused,
             copied_key: self.copied_key.clone(),
             has_active_terminal: self.state.conversation.active_session.is_some(),
             active_acp,

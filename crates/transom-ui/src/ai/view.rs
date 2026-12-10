@@ -238,86 +238,8 @@ impl AiAssistantView {
         let stream_sub = cx.subscribe_in(
             &message_stream,
             window,
-            |this, _, event: &MessageStreamEvent, w, cx| match event {
-                MessageStreamEvent::ToggleCard(id) => this.toggle_card_id(id.clone(), cx),
-                MessageStreamEvent::RollbackCheckpoint(entry_id) => {
-                    this.rollback_checkpoint(entry_id.clone(), cx);
-                }
-                MessageStreamEvent::SendQuickPrompt(prompt) => {
-                    this.prefill_quick_prompt(prompt, w, cx);
-                }
-                MessageStreamEvent::CopyText { key, text } => {
-                    this.copy_text_with_feedback(key.clone(), text.clone(), cx);
-                }
-                MessageStreamEvent::SendToTerminal(command) => {
-                    cx.emit(AiPanelEvent::SendToTerminalRequested {
-                        command: command.clone(),
-                    });
-                }
-                MessageStreamEvent::SaveSnippet { name, command } => {
-                    cx.emit(AiPanelEvent::SaveSnippetRequested {
-                        name: name.clone(),
-                        command: command.clone(),
-                    });
-                }
-                MessageStreamEvent::RevertRemoteFile {
-                    host,
-                    target,
-                    backup,
-                } => {
-                    this.send_ai_command(
-                        AiCommand::RevertRemoteFile {
-                            host_label: host.clone(),
-                            target_path: target.clone(),
-                            backup_path: backup.clone(),
-                            conversation_id: this.state.conversation.active_conversation_id.clone(),
-                        },
-                        cx,
-                    );
-                }
-                MessageStreamEvent::JumpToTerminal(host_label) => {
-                    cx.emit(AiPanelEvent::JumpToTerminal {
-                        host_label: host_label.clone(),
-                    });
-                }
-                MessageStreamEvent::SubagentAction { action, task_id } => {
-                    match action.as_str() {
-                        "stop" => {
-                            this.send_ai_command(
-                                AiCommand::CancelManagedTask {
-                                    task_id: task_id.clone(),
-                                },
-                                cx,
-                            );
-                        }
-                        "followup" => {
-                            let msg = this.composer_input.read(cx).value().trim().to_owned();
-                            if !msg.is_empty()
-                                && this.send_ai_command(
-                                    AiCommand::SteerRun {
-                                        run_id: task_id.clone(),
-                                        message: msg,
-                                    },
-                                    cx,
-                                )
-                            {
-                                this.composer_input
-                                    .update(cx, |i, cx| i.set_value(String::new(), w, cx));
-                                this.last_composer_len = 0;
-                            }
-                        }
-                        _ => {}
-                    }
-                    cx.notify();
-                }
-                MessageStreamEvent::PreviewImage { title, base64 } => {
-                    this.open_image_preview(title.clone(), base64.clone(), cx);
-                }
-                MessageStreamEvent::LoadOlderMessages => {
-                    this.message_stream.update(cx, |stream, cx| {
-                        stream.expand_older_window(160, cx);
-                    });
-                }
+            |this, _, event: &MessageStreamEvent, w, cx| {
+                this.handle_message_stream_event(event, w, cx);
             },
         );
 

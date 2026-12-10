@@ -171,6 +171,12 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
         && finalize_error.is_none()
         && (runner_cancel.is_cancelled()
             || matches!(&runner_failure, Some(RunFailure::Agent(AiError::Cancelled))));
+    let paused = !had_persistence_error
+        && finalize_error.is_none()
+        && matches!(
+            &runner_failure,
+            Some(RunFailure::Agent(AiError::MaxTurnsExceeded { .. }))
+        );
     let runner_err = persistence_error
         .or(finalize_error)
         .or_else(|| runner_failure.map(|failure| failure.to_string()));
@@ -182,6 +188,7 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
             conversation_id: ctx.conversation_id.clone(),
             error: runner_err,
             cancelled,
+            paused,
         },
         "发送 AI 运行结束事件",
     )
@@ -197,6 +204,7 @@ async fn finish_with_storage_error(ctx: &mut PumpContext, error: String) {
             conversation_id: ctx.conversation_id.clone(),
             error: Some(format!("初始化 AI 会话记录失败: {error}")),
             cancelled: false,
+            paused: false,
         },
         "发送 AI 初始化失败事件",
     )

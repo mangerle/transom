@@ -1,37 +1,18 @@
 //! AI 助手面板会话与消息发送交互动作。
 
-use gpui_kit::*;
-use transom_core::{
-    AiCommand, AiHostTargetDto, AiPromptRequest, AppCommand, HostProtection, TabId,
-};
-
 use super::actions_terminal::collect_mentioned_scope_tabs;
 use super::attachments::{ComposerAttachment, pack_attachments_for_request};
 use super::state::{AiActivePopup, AiDrawerTab, UiChatImage, UiChatItem};
 use super::view::AiAssistantView;
 use crate::app::spawn_blocking_local;
+use gpui_kit::*;
+use transom_core::{
+    AiCommand, AiHostTargetDto, AiPromptRequest, AppCommand, HostProtection, TabId,
+};
+
+mod common;
 
 impl AiAssistantView {
-    /// 在 AI 面板展示控制平面通信错误。
-    pub(crate) fn report_command_error(&mut self, error: String, cx: &mut Context<Self>) {
-        self.state.view.status_error = Some(error);
-        cx.notify();
-    }
-
-    /// 向控制平面提交 AI 命令；通道满或关闭时在当前面板展示错误并返回失败。
-    pub(super) fn send_ai_command(&mut self, command: AiCommand, cx: &mut Context<Self>) -> bool {
-        match self.command_tx.try_send(AppCommand::Ai(Box::new(command))) {
-            Ok(()) => true,
-            Err(err) => {
-                self.state.view.status_error = Some(
-                    rust_i18n::t!("ai.command_send_failed", error = err.to_string()).to_string(),
-                );
-                cx.notify();
-                false
-            }
-        }
-    }
-
     pub(super) fn select_conversation(&mut self, conv_id: &str, cx: &mut Context<Self>) {
         if self.state.conversation.active_conversation_id.as_deref() == Some(conv_id) {
             return;
@@ -53,7 +34,7 @@ impl AiAssistantView {
         self.state.run.tasks_drawer_expanded = false;
         self.state.run.selected_task_id = None;
         self.state.view.status_panel_expanded = true;
-        self.state.view.status_error = None;
+        self.state.view.clear_status();
         self.choice_card.reset_selection();
         if self.try_restore_running_context(cx) {
             return;
@@ -90,6 +71,8 @@ impl AiAssistantView {
                                 .run
                                 .background_run_errors
                                 .remove(&display_conversation_id);
+                            this.state
+                                .restore_background_pause(&display_conversation_id);
                             this.message_stream.update(cx, |stream, cx| {
                                 stream.replace_items(items, cx);
                             });
@@ -103,6 +86,8 @@ impl AiAssistantView {
                                 .run
                                 .background_run_errors
                                 .remove(&display_conversation_id);
+                            this.state
+                                .discard_background_pause(&display_conversation_id);
                             this.state.view.status_error = Some(
                                 rust_i18n::t!(
                                     "ai.load_conversation_failed",
@@ -309,7 +294,7 @@ impl AiAssistantView {
         self.message_stream.update(cx, |stream, cx| {
             stream.push_item(user_item, cx);
         });
-        self.state.view.status_error = None;
+        self.state.view.clear_status();
         self.state.run.active_focus = Some(rust_i18n::t!("ai.working_default").to_string());
 
         let effective_model_id = if let Some(acp_id) = &self.state.config.active_acp_agent_id {
@@ -489,7 +474,7 @@ impl AiAssistantView {
         self.state.run.queue_paused_by_cancel = false;
         self.state.run.pending_interrupt_send = None;
         self.state.view.status_panel_expanded = true;
-        self.state.view.status_error = None;
+        self.state.view.clear_status();
         self.state.view.drawer = AiDrawerTab::Chat;
         self.state.view.active_popup = AiActivePopup::None;
         self.choice_card.reset_selection();

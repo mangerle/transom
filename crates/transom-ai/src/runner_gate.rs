@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
@@ -32,7 +32,7 @@ use transom_ai_contracts::policy::{
     format_blocking_command_hint,
 };
 
-/// 运行期生命周期钩子：熔断、Plan 护栏、策略引擎、Hooks 与流式增量转发。
+/// 运行期生命周期钩子：取消、Plan 护栏、策略引擎、Hooks 与流式增量转发。
 pub(crate) struct Gate {
     pub(crate) events: mpsc::Sender<AgentEvent>,
     pub(crate) tool_ctx: ToolRuntimeContext,
@@ -42,8 +42,6 @@ pub(crate) struct Gate {
     pub(crate) approval_scope: ApprovalScope,
     pub(crate) approval_grants: Arc<RwLock<ApprovalGrantStore>>,
     pub(crate) hook_executor: Option<Arc<dyn HookExecutor>>,
-    pub(crate) max_turns: usize,
-    pub(crate) turns_used: AtomicUsize,
     pub(crate) cancel: CancellationToken,
     pub(crate) steer_queue: Arc<Mutex<VecDeque<String>>>,
     pub(crate) call_started: Mutex<Option<Instant>>,
@@ -82,13 +80,6 @@ impl AgentHook for Gate {
     ) -> CompletionCallAction {
         if self.cancel.is_cancelled() {
             return CompletionCallAction::stop("用户已取消本次提问");
-        }
-        let turn = self.turns_used.fetch_add(1, Ordering::Relaxed) + 1;
-        if turn > self.max_turns {
-            return CompletionCallAction::stop(format!(
-                "已达到最大工具调用轮次上限（{} 轮）",
-                self.max_turns
-            ));
         }
         *self.call_started.lock() = Some(Instant::now());
         *self.first_delta.lock() = None;

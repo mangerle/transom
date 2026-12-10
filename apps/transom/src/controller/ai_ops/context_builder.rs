@@ -391,6 +391,7 @@ pub(super) async fn emit_run_error(
             conversation_id,
             error: Some(error),
             cancelled: false,
+            paused: false,
         })))
         .await
     {

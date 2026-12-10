@@ -361,6 +361,8 @@ pub enum AiAppEvent {
         error: Option<String>,
         /// 是否因用户取消或异常中断而结束（用于决定是否暂停自动出队）。
         cancelled: bool,
+        /// 是否因达到轮次预算而暂停；暂停后保留会话并允许用户继续运行。
+        paused: bool,
     },
     /// 控制平面当前配置快照；加载失败时仍会返回默认配置，并通过 `error` 说明原因。
     SettingsSnapshot {

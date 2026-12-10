@@ -25,7 +25,7 @@ pub enum AiError {
         reason: String,
     },
 
-    #[error("已达到单次提问最大工具调用步数上限（{max_turns} 轮），运行自动中止")]
+    #[error("已达到单次运行最大模型调用轮次上限（{max_turns} 轮），任务已暂停，可继续运行")]
     MaxTurnsExceeded { max_turns: usize },
 
     #[error("操作已被用户取消")]

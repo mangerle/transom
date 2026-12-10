@@ -141,3 +141,34 @@ pub(crate) enum UiChatItem {
         host_label: String,
     },
 }
+
+/// 面板导航、弹层、错误与暂停提示状态。
+pub(crate) struct AiViewUiState {
+    pub(crate) drawer: AiDrawerTab,
+    pub(crate) config_section: AiConfigSection,
+    pub(crate) active_popup: AiActivePopup,
+    pub(crate) status_panel_expanded: bool,
+    pub(crate) status_error: Option<String>,
+    pub(crate) status_paused: bool,
+}
+
+impl Default for AiViewUiState {
+    fn default() -> Self {
+        Self {
+            drawer: AiDrawerTab::Chat,
+            config_section: AiConfigSection::Models,
+            active_popup: AiActivePopup::None,
+            status_panel_expanded: true,
+            status_error: None,
+            status_paused: false,
+        }
+    }
+}
+
+impl AiViewUiState {
+    /// 清除普通错误与可恢复暂停提示，开始新的会话或任务时调用。
+    pub(crate) fn clear_status(&mut self) {
+        self.status_error = None;
+        self.status_paused = false;
+    }
+}
