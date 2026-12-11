@@ -56,6 +56,12 @@ pub(super) fn evaluate_tool_policy(params: McpToolPolicyParams<'_>) -> PolicyDec
         params.target.protection,
     );
     let grants = params.grants.read();
+    let chain = evaluate_command_chain(command, params.rules, &grants, &scope);
+    // 外部 MCP 不受内置 Agent 的 AllowAll 快捷放行影响：用户显式配置的 Ask
+    // 规则仍必须强制审批，避免外部客户端获得比用户限制更宽的自动执行权限。
+    if params.mode == ExecutionMode::AllowAll && chain.force_ask && chain.denied_reason.is_none() {
+        return PolicyDecision::RequireApproval;
+    }
     evaluate_command_policy(&CommandPolicyContext {
         protection: params.target.protection,
         mode: params.mode,

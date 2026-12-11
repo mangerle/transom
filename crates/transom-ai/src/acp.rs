@@ -8,10 +8,14 @@
 
 use std::sync::Arc;
 
+use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::runner::AgentEvent;
+use transom_ai_contracts::acp::{
+    CLAUDE_CODE_ACP_AGENT_ID, augmented_path_env, resolve_claude_code_executable,
+};
 pub use transom_ai_contracts::acp::{acp_tools_bin_dir, is_acp_command_available};
 use transom_ai_contracts::approval::{ApprovalGrantStore, ApprovalScope};
 use transom_ai_contracts::config::AcpAgentConfig;
@@ -38,6 +42,36 @@ pub struct AcpRunInput {
     pub approval_scope: ApprovalScope,
     pub approval_grants: Arc<parking_lot::RwLock<ApprovalGrantStore>>,
     pub cancel: CancellationToken,
+}
+
+/// 为 ACP 子进程配置 PATH 与本地 Agent 运行时。
+///
+/// Claude Code ACP 必须复用本地 `claude`，禁止静默回退到适配器内置版本。
+/// 该配置同时用于正常运行与模型探测，确保两条链路看到的 Agent 版本一致。
+pub(crate) fn configure_acp_process(
+    command: &mut Command,
+    agent: &AcpAgentConfig,
+) -> Result<(), AiError> {
+    if let Some(path_env) = augmented_path_env() {
+        command.env("PATH", path_env);
+    }
+    if agent.id != CLAUDE_CODE_ACP_AGENT_ID {
+        return Ok(());
+    }
+
+    let path = resolve_claude_code_executable().map_err(|reason| AiError::AcpFailed {
+        agent: agent.name.clone(),
+        reason: format!(
+            "{reason}。请先安装 Claude Code，或通过 CLAUDE_CODE_EXECUTABLE 配置绝对路径"
+        ),
+    })?;
+    command.env("CLAUDE_CODE_EXECUTABLE", &path);
+    log::info!(
+        "ACP Agent（{}）使用本地 Claude Code: {}",
+        agent.name,
+        path.display()
+    );
+    Ok(())
 }
 
 /// 通过 ACP stdio 协议执行单轮外部 Coding Agent 对话并流式回传事件。

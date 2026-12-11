@@ -11,10 +11,9 @@ use tokio::io::BufReader;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::process_cleanup::terminate_child_and_reap;
-use transom_ai_contracts::acp::augmented_path_env;
 use transom_ai_contracts::error::AiError;
 
-use super::AcpRunInput;
+use super::{AcpRunInput, configure_acp_process};
 
 /// 一次 ACP 运行持有的子进程与标准输入输出。
 pub(super) struct AcpProcess {
@@ -33,9 +32,7 @@ impl AcpProcess {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
-        if let Some(path_env) = augmented_path_env() {
-            command.env("PATH", path_env);
-        }
+        configure_acp_process(&mut command, &input.agent)?;
         if let Some(dir) = &input.cwd
             && !dir.trim().is_empty()
         {

@@ -28,7 +28,10 @@ pub mod thinking;
 mod skills_builtin;
 mod skills_io;
 
-pub use acp::{acp_tools_bin_dir, augmented_path_env, is_acp_command_available};
+pub use acp::{
+    CLAUDE_CODE_ACP_AGENT_ID, acp_tools_bin_dir, augmented_path_env, is_acp_agent_available,
+    is_acp_command_available, resolve_acp_command, resolve_claude_code_executable,
+};
 pub use approval::{ApprovalGrantStore, ApprovalScope};
 pub use audit::AiAuditEntry;
 pub use checkpoint::{CheckpointManifest, FileBackupRecord, TurnCheckpoint};

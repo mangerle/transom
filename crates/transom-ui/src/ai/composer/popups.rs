@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::*;
 use transom_ai_contracts::{
-    AcpAgentConfig, AiSettings, ThinkingEffort, default_acp_presets, is_acp_command_available,
+    AcpAgentConfig, AiSettings, ThinkingEffort, default_acp_presets, is_acp_agent_available,
 };
 use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, UiIcon};
 
@@ -68,7 +68,7 @@ pub(in crate::app::ai) fn render_backend_popup(
 
     for (idx, agent) in agents.into_iter().enumerate() {
         let is_active = active_acp_id == Some(agent.id.as_str());
-        let available = is_acp_command_available(&agent.command);
+        let available = is_acp_agent_available(&agent);
         let id = agent.id.clone();
         let icon = backend_icon(Some(&id));
         let pick = on_select.clone();

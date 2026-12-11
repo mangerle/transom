@@ -240,6 +240,7 @@ impl SubagentRunner for ControllerSubagentRunner {
 
         let input = RunInput {
             target: chosen_target,
+            session_cache_key: subagent_id.clone(),
             prompt: prompt.clone(),
             images_base64: Vec::new(),
             history_branch: history_branch.clone(),

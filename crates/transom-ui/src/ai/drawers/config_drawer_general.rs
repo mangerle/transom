@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
 use gpui_kit::*;
-use transom_ai_contracts::{default_acp_presets, is_acp_command_available};
+use transom_ai_contracts::{default_acp_presets, is_acp_agent_available};
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use crate::app::ai::config_drawer::{
@@ -80,14 +80,15 @@ pub(in crate::app::ai) fn render_general_acp_tab(
     let mut acp_card = section_card(rust_i18n::t!("ai.acp_section_title").to_string(), None, p);
     for (idx, preset) in acp_presets.iter().enumerate() {
         let selected = idx == params.selected_acp_idx;
-        let saved_cmd = params
+        let saved_agent = params
             .settings
             .acp_agents
             .iter()
-            .find(|a| a.id == preset.id)
-            .map(|a| a.command.as_str());
-        let effective_cmd = saved_cmd.unwrap_or(&preset.command);
-        let installed = is_acp_command_available(effective_cmd);
+            .find(|a| a.id == preset.id);
+        let effective_cmd = saved_agent
+            .map(|agent| agent.command.as_str())
+            .unwrap_or(&preset.command);
+        let installed = is_acp_agent_available(saved_agent.unwrap_or(preset));
         let installing = params
             .acp_install_status
             .as_ref()

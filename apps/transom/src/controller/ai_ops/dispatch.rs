@@ -356,6 +356,7 @@ pub(super) async fn start_ai_run(
         });
     let input = RunInput {
         target: target.clone(),
+        session_cache_key: conversation_id.clone(),
         prompt: effective_prompt,
         images_base64: req.images_base64,
         history_branch,

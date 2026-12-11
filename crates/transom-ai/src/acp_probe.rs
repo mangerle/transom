@@ -7,8 +7,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
-use transom_ai_contracts::acp::{augmented_path_env, is_acp_command_available};
+use transom_ai_contracts::acp::is_acp_command_available;
 
+use crate::acp::configure_acp_process;
 use crate::process_cleanup::terminate_child_and_reap;
 use crate::protocol_lines::{MAX_PROTOCOL_LINE_BYTES, read_bounded_line};
 use transom_ai_contracts::config::AcpAgentConfig;
@@ -134,9 +135,7 @@ async fn probe_via_acp_stdio(agent: &AcpAgentConfig) -> Result<AcpModelProbeResu
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true);
-    if let Some(path_env) = augmented_path_env() {
-        cmd.env("PATH", path_env);
-    }
+    configure_acp_process(&mut cmd, agent)?;
 
     let mut child = cmd.spawn().map_err(|err| AiError::AcpFailed {
         agent: agent.name.clone(),

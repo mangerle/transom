@@ -2,7 +2,7 @@
 
 use gpui_kit::gpui::ClipboardItem;
 use gpui_kit::*;
-use transom_ai_contracts::is_acp_command_available;
+use transom_ai_contracts::is_acp_agent_available;
 use transom_core::AiCommand;
 
 use super::AiPanelEvent;
@@ -298,7 +298,7 @@ impl AiAssistantView {
         };
         let active_acp_id = self.state.config.active_acp_agent_id.clone();
         let acp_missing_warning = active_acp.as_ref().and_then(|agent| {
-            (!is_acp_command_available(&agent.command))
+            (!is_acp_agent_available(&agent))
                 .then(|| (agent.id.clone(), agent.name.clone(), agent.command.clone()))
         });
         let acp_label = active_acp

@@ -17,12 +17,13 @@ use futures::StreamExt as _;
 use parking_lot::{Mutex, RwLock};
 use rig_agent::agent::{AgentBuilder, MultiTurnStreamItem};
 use rig_agent::completion::PromptError;
-use rig_core::completion::OnUnsupported;
+use rig_core::completion::{GenerationOptions, OnUnsupported};
 use rig_core::driver::DynModel;
 use rig_core::message::{Message, UserContent};
 use rig_core::operation::Completion;
 use rig_core::providers::anthropic::AnthropicConfig;
 use rig_core::providers::openai::OpenAIConfig;
+use rig_core::providers::openai::wire::{Dialect, OPENCODE_GO};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use transom_core::AiApprovalDecision;
@@ -98,6 +99,8 @@ pub struct HandoffRequest {
 /// 发起一次 Agent 运行的完整输入。
 pub struct RunInput {
     pub target: ModelTarget,
+    /// 用于服务端会话路由与提示缓存复用的稳定键。
+    pub session_cache_key: String,
     pub prompt: String,
     pub images_base64: Vec<(String, String)>,
     pub history_branch: Vec<SessionEntry>,
@@ -118,21 +121,67 @@ pub struct RunInput {
     pub steer_queue: Arc<Mutex<VecDeque<String>>>,
 }
 
+/// 判断目标地址是否属于 OpenCode Go 网关。
+fn is_opencode_go_base_url(base_url: &str) -> bool {
+    let base = base_url.trim().trim_end_matches('/').to_ascii_lowercase();
+    base.starts_with("https://opencode.ai/zen/go")
+        || base.starts_with("https://opencode.ai/inference/go")
+}
+
+/// 构造匹配当前 OpenCode Go 基础地址的方言。
+///
+/// OpenCode Go 在不同基础地址下使用不同的路径布局：统一的
+/// `inference/go` 根地址需要 `/openai/v1/...`，而已经包含 `/v1` 的兼容地址
+/// 只需要 `/responses` 或 `/chat/completions`。方言还必须保留 Go 的
+/// `x-opencode-session` 请求头，否则服务端会在进入模型前返回 400。
+fn opencode_go_dialect(base_url: &str) -> Dialect {
+    let mut dialect = OPENCODE_GO;
+    let base = base_url.trim().trim_end_matches('/').to_ascii_lowercase();
+    if base.ends_with("/v1") {
+        dialect.quirks.completion_path = "/chat/completions";
+        dialect.quirks.responses.path = "/responses";
+    } else if base.ends_with("/zen/go") {
+        dialect.quirks.completion_path = "/v1/chat/completions";
+        dialect.quirks.responses.path = "/v1/responses";
+    }
+    dialect
+}
+
+/// 构造 OpenAI 形状客户端，并对已知 OpenCode Go 地址启用会话路由方言。
+fn openai_config(target: &ModelTarget) -> OpenAIConfig {
+    let mut cfg = if is_opencode_go_base_url(&target.base_url) {
+        OpenAIConfig::with_key(
+            &opencode_go_dialect(&target.base_url),
+            target.api_key.clone(),
+        )
+    } else {
+        OpenAIConfig::new(target.api_key.clone())
+    };
+    if !target.base_url.trim().is_empty() {
+        cfg.base_url = target.base_url.trim_end_matches('/').to_owned();
+    }
+    cfg
+}
+
+/// 构造单次运行的通用生成选项；OpenCode Go 使用会话键稳定路由与提示缓存。
+fn generation_options(base_url: &str, session_cache_key: &str) -> GenerationOptions {
+    let mut options = GenerationOptions::new().parallel_tool_calls(true);
+    let cache_key = session_cache_key.trim();
+    if is_opencode_go_base_url(base_url) && !cache_key.is_empty() {
+        options = options.cache_key(cache_key);
+    }
+    options
+}
+
 /// 根据 [`ModelTarget`] 构造供应商无关的 [`DynModel<Completion>`]。
 pub fn build_dyn_model(target: &ModelTarget) -> DynModel<Completion> {
     match target.protocol {
         ProviderProtocol::OpenAi => {
-            let mut cfg = OpenAIConfig::new(target.api_key.clone());
-            if !target.base_url.trim().is_empty() {
-                cfg.base_url = target.base_url.trim_end_matches('/').to_owned();
-            }
+            let cfg = openai_config(target);
             cfg.client().chat(target.model.clone()).erase()
         }
         ProviderProtocol::OpenAiResponses => {
-            let mut cfg = OpenAIConfig::new(target.api_key.clone());
-            if !target.base_url.trim().is_empty() {
-                cfg.base_url = target.base_url.trim_end_matches('/').to_owned();
-            }
+            let cfg = openai_config(target);
             cfg.client().responses(target.model.clone()).erase()
         }
         ProviderProtocol::Anthropic => {
@@ -276,8 +325,11 @@ async fn run_attempt(
     let mut builder = AgentBuilder::new(model)
         .preamble(&preamble)
         .default_max_turns(max_turns)
-        // 允许模型在一轮内并行发起多个独立工具调用；不支持该参数的模型按忽略策略降级。
-        .parallel_tool_calls(true)
+        // 允许并行工具调用；OpenCode Go 同时携带稳定的会话缓存键。
+        .options(generation_options(
+            &input.target.base_url,
+            &input.session_cache_key,
+        ))
         .on_unsupported(OnUnsupported::Ignore);
     builder = attach_tools(builder, &tool_ctx);
 
@@ -432,9 +484,12 @@ fn build_user_message(prompt: &str, images_base64: &[(String, String)], vision: 
 
 #[cfg(test)]
 mod tests {
-    use super::classify_stream_error;
+    use super::{classify_stream_error, generation_options, opencode_go_dialect};
     use rig_agent::completion::PromptError;
+    use rig_core::completion::{CompletionRequest, GenerationOptions};
     use rig_core::message::Message;
+    use rig_core::providers::openai::OpenAIConfig;
+    use rig_core::wire::{Mode, Wire as _};
     use transom_ai_contracts::AiError;
 
     #[test]
@@ -448,5 +503,63 @@ mod tests {
             classify_stream_error("openai", "test-model", error),
             AiError::MaxTurnsExceeded { max_turns: 100 }
         ));
+    }
+
+    #[test]
+    fn opencode_go_generation_options_use_stable_cache_key() {
+        let options = generation_options("https://opencode.ai/zen/go/v1", "conversation-1");
+        assert_eq!(options.cache_key.as_deref(), Some("conversation-1"));
+        assert_eq!(options.parallel_tool_calls, Some(true));
+
+        let options = generation_options("https://opencode.ai/inference/go", "conversation-2");
+        assert_eq!(options.cache_key.as_deref(), Some("conversation-2"));
+
+        let other = generation_options("https://api.openai.com/v1", "conversation-1");
+        assert_eq!(other.cache_key, None);
+    }
+
+    #[test]
+    fn opencode_go_dialect_matches_base_url_layout() {
+        assert_eq!(
+            opencode_go_dialect("https://opencode.ai/zen/go/v1")
+                .quirks
+                .responses
+                .path,
+            "/responses"
+        );
+        assert_eq!(
+            opencode_go_dialect("https://opencode.ai/inference/go")
+                .quirks
+                .responses
+                .path,
+            "/openai/v1/responses"
+        );
+    }
+
+    #[test]
+    fn opencode_go_responses_request_carries_session_header() {
+        let base_url = "https://opencode.ai/zen/go/v1";
+        let config = OpenAIConfig::with_key(&opencode_go_dialect(base_url), "test-key")
+            .with_base_url(base_url);
+        let model = config.client().responses("deepseek-v4.1-flash");
+        let request = CompletionRequest::new("hi")
+            .options(GenerationOptions::new().cache_key("conversation-1"));
+        let encoded = model
+            .wire
+            .encode(request, Mode::Streaming)
+            .expect("OpenCode Go Responses 请求应编码成功");
+
+        assert_eq!(
+            encoded.request.uri(),
+            "https://opencode.ai/zen/go/v1/responses"
+        );
+        assert_eq!(
+            encoded
+                .request
+                .headers()
+                .get("x-opencode-session")
+                .and_then(|value| value.to_str().ok()),
+            Some("conversation-1")
+        );
     }
 }
