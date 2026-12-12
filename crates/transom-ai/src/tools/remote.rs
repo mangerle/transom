@@ -44,7 +44,7 @@ impl super::ToolMetadata for RemoteExecTool {
     fn static_description() -> &'static str {
         "在本机（target=\"local\"）或远端主机上执行一条 Shell 命令。\
          支持通过 target 指定已保存服务器名/session_id/IP（未连接时自动触发连接并等待就绪）；\
-         省略 target 则默认在当前活动 SSH 标签页执行。"
+         省略 target 时，SSH 作用域使用当前活动 SSH 会话，Local 作用域在本机执行。"
     }
 
     fn static_parameters() -> serde_json::Value {
@@ -57,7 +57,7 @@ impl super::ToolMetadata for RemoteExecTool {
                 },
                 "target": {
                     "type": "string",
-                    "description": "可选目标：\"local\" 表示本机；服务器名称/session_id/IP 表示远端（未连接自动连接）；省略则使用当前活动 SSH 会话"
+                    "description": "可选目标：\"local\" 表示本机；服务器名称/session_id/IP 表示远端（未连接自动连接）；省略时 SSH 作用域使用当前活动 SSH 会话，Local 作用域在本机执行"
                 },
                 "cwd": {
                     "type": "string",

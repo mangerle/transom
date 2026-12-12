@@ -1,6 +1,6 @@
 //! AI 面板状态与运行事件路由单元测试。
 
-use super::{AiPanelState, MessageStreamModel};
+use super::{ActiveAiSessionKind, AiPanelState, MessageStreamModel};
 use crate::ai::state_types::UiChatItem;
 use transom_core::{AiAppEvent, AiApprovalDto, AiToolCardDto, HostProtection};
 
@@ -426,6 +426,7 @@ fn detaching_active_run_prevents_old_run_events_from_hijacking_new_conversation(
 
 fn mock_session(host: &str) -> crate::app::ai::state::ActiveAiSessionInfo {
     crate::app::ai::state::ActiveAiSessionInfo {
+        kind: ActiveAiSessionKind::Ssh,
         tab_id: transom_core::TabId::new(),
         session_id: transom_core::SessionId::new(),
         host_name: host.to_owned(),

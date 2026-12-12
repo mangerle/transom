@@ -2,13 +2,14 @@
 
 use gpui_kit::base::resizable_panel;
 use gpui_kit::*;
-use transom_core::{AiCommand, AppCommand, TabId};
+use transom_core::{AiCommand, AppCommand, Connection, HostProtection, TabId};
 
 use super::AiPanelEvent;
+use super::state::ActiveAiSessionKind;
 use crate::divider::h_resizable;
 use crate::theme::tokens::{rem_px, size};
 
-/// 同步当前活动 SSH 会话列表并把主工作区与 AI 面板装配为水平可拖拽分栏。
+/// 同步当前活动终端与已连接 SSH 会话列表，并把主工作区与 AI 面板装配为水平可拖拽分栏。
 pub(crate) fn wrap_with_ai_panel_split(
     state: &crate::app::AppState,
     resizable_group: AnyElement,
@@ -19,16 +20,29 @@ pub(crate) fn wrap_with_ai_panel_split(
     let to_ai_info = |tab_id: TabId| -> Option<super::ActiveAiSessionInfo> {
         let tab = state.workspace.tab(tab_id)?;
         let session = tab.session()?;
-        let transom_core::Connection::Ssh(ssh) = &session.connection else {
-            return None;
+        let (kind, login, platform, protection) = match &session.connection {
+            Connection::Ssh(ssh) => (
+                ActiveAiSessionKind::Ssh,
+                format!("{}@{}:{}", ssh.username, ssh.host, ssh.port),
+                "linux".to_owned(),
+                ssh.protection,
+            ),
+            Connection::Local(_) => (
+                ActiveAiSessionKind::Local,
+                local_login(),
+                std::env::consts::OS.to_owned(),
+                HostProtection::Normal,
+            ),
+            _ => return None,
         };
         Some(super::ActiveAiSessionInfo {
+            kind,
             tab_id,
             session_id: session.id,
             host_name: session.name.clone(),
-            login: format!("{}@{}:{}", ssh.username, ssh.host, ssh.port),
-            platform: "linux".to_owned(),
-            protection: ssh.protection,
+            login,
+            platform,
+            protection,
             connected: matches!(tab.status, crate::app::TabStatus::Connected),
         })
     };
@@ -37,7 +51,8 @@ pub(crate) fn wrap_with_ai_panel_split(
         .workspace
         .tabs
         .iter()
-        .filter_map(|t| to_ai_info(t.id))
+        .filter_map(|tab| to_ai_info(tab.id))
+        .filter(|info| info.kind == ActiveAiSessionKind::Ssh)
         .filter(|info| info.connected)
         .collect();
     let mention_candidates = build_mention_candidates(state);
@@ -63,6 +78,13 @@ pub(crate) fn wrap_with_ai_panel_split(
         .overflow_hidden()
         .child(ai_split)
         .into_any_element()
+}
+
+/// 返回本机登录名；仅用于目标选择器的辅助展示，不作为安全身份依据。
+fn local_login() -> String {
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "local".to_owned())
 }
 
 pub(in crate::app::ai) fn mention_token(raw: &str) -> Option<String> {

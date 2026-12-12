@@ -303,6 +303,7 @@ pub fn build_run_preamble(input: &RunInput, working_state_md: Option<&str>) -> S
             response_language: input.response_language.as_deref(),
             available_skills: &input.available_skills,
             plan_mode: input.plan_mode,
+            scope: Some(&input.tool_ctx.scope),
         },
     )
 }

@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use super::attachments::ComposerAttachment;
 use super::metrics_model::AiSessionMetrics;
 pub(crate) use super::state_types::{
-    ActiveAiRun, ActiveAiSessionInfo, AiActivePopup, AiConfigSection, AiDrawerTab, AiTargetMode,
-    AiViewUiState, UiChatImage, UiChatItem,
+    ActiveAiRun, ActiveAiSessionInfo, ActiveAiSessionKind, AiActivePopup, AiConfigSection,
+    AiDrawerTab, AiTargetMode, AiViewUiState, UiChatImage, UiChatItem,
 };
 pub(in crate::app::ai) use stream::MessageStreamModel;
 use transom_ai_contracts::{
@@ -208,7 +208,10 @@ impl AiPanelState {
     /// 当前对话的作用域。
     pub(crate) fn current_scope(&self) -> SessionScope {
         match &self.conversation.active_session {
-            Some(s) => SessionScope::Host(s.session_id.to_string()),
+            Some(session) => match session.kind {
+                ActiveAiSessionKind::Ssh => SessionScope::Host(session.session_id.to_string()),
+                ActiveAiSessionKind::Local => SessionScope::Local,
+            },
             None => SessionScope::Global,
         }
     }

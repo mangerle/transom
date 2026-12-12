@@ -7,7 +7,7 @@ use transom_ai::{
     AcpAgentConfig, EVENT_CHANNEL_CAPACITY, RunInput, SessionEntry, SessionEntryKind, SessionScope,
     ThinkingEffort,
 };
-use transom_core::AiPromptRequest;
+use transom_core::{AiPromptRequest, AiPromptTargetKind};
 
 use super::context_builder::{
     ToolContextBuildParams, build_tool_context, emit_run_error, prepare_conversation,
@@ -90,9 +90,22 @@ pub(super) async fn prepare_run_base(
     disabled_skills: &[String],
     load_memory: bool,
 ) -> Option<PreparedRunBase> {
-    let scope = match req.session_id {
-        Some(sid) => SessionScope::Host(sid.to_string()),
-        None => SessionScope::Global,
+    let scope = match req.target_kind {
+        AiPromptTargetKind::Global => SessionScope::Global,
+        AiPromptTargetKind::Local => SessionScope::Local,
+        AiPromptTargetKind::Ssh => match req.session_id {
+            Some(sid) => SessionScope::Host(sid.to_string()),
+            None => {
+                emit_run_error(
+                    ctx,
+                    req.run_id.clone(),
+                    req.conversation_id.clone().unwrap_or_default(),
+                    "AI 请求声明跟随 SSH 会话，但缺少会话 ID".to_owned(),
+                )
+                .await;
+                return None;
+            }
+        },
     };
     let (conversation_id, title, history_branch) =
         match prepare_conversation(ctx, req, &scope, model_label).await {
@@ -108,14 +121,20 @@ pub(super) async fn prepare_run_base(
                 return None;
             }
         };
-    let approval_scope = transom_ai::ApprovalScope::new(
-        conversation_id.clone(),
-        req.session_id.map(|session_id| session_id.to_string()),
-        req.protection,
-    );
+    let approval_host_id = if matches!(req.target_kind, AiPromptTargetKind::Ssh) {
+        req.session_id.map(|session_id| session_id.to_string())
+    } else {
+        None
+    };
+    let approval_scope =
+        transom_ai::ApprovalScope::new(conversation_id.clone(), approval_host_id, req.protection);
     let recorder = RunRecorder::new(ctx.ai_store.clone(), conversation_id.clone());
 
-    let host_id_str = req.session_id.map(|session_id| session_id.to_string());
+    let host_id_str = match req.target_kind {
+        AiPromptTargetKind::Ssh => req.session_id.map(|session_id| session_id.to_string()),
+        AiPromptTargetKind::Local => Some("local".to_owned()),
+        AiPromptTargetKind::Global => None,
+    };
     let prompt_for_skills = req.prompt.clone();
     let disabled = disabled_skills.to_vec();
     let store = ctx.ai_store.clone();

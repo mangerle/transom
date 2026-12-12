@@ -7,7 +7,8 @@ use super::view::AiAssistantView;
 use crate::app::spawn_blocking_local;
 use gpui_kit::*;
 use transom_core::{
-    AiCommand, AiHostTargetDto, AiPromptRequest, AppCommand, HostProtection, TabId,
+    AiCommand, AiHostTargetDto, AiPromptRequest, AiPromptTargetKind, AppCommand, HostProtection,
+    TabId,
 };
 
 mod common;
@@ -326,6 +327,13 @@ impl AiAssistantView {
                 .active_session
                 .as_ref()
                 .map(|s| s.session_id),
+            target_kind: self
+                .state
+                .conversation
+                .active_session
+                .as_ref()
+                .map(|s| s.prompt_target_kind())
+                .unwrap_or(AiPromptTargetKind::Global),
             host_name: self
                 .state
                 .conversation

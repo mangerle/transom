@@ -4,10 +4,11 @@ use transom_core::SessionId;
 
 use super::{filter_connected_sessions, filter_other_targets};
 use crate::app::ai::mention_menu::{AiMentionCandidate, AiMentionKind};
-use crate::app::ai::state::ActiveAiSessionInfo;
+use crate::app::ai::state::{ActiveAiSessionInfo, ActiveAiSessionKind};
 
 fn make_session(name: &str, login: &str) -> ActiveAiSessionInfo {
     ActiveAiSessionInfo {
+        kind: ActiveAiSessionKind::Ssh,
         tab_id: transom_core::TabId::new(),
         session_id: SessionId::new(),
         host_name: name.to_owned(),

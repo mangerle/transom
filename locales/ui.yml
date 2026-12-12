@@ -10935,8 +10935,8 @@ ai:
     en: "Global Only"
     zh-CN: "仅全局"
   target_follow_tab_none:
-    en: "No active SSH tab (uses Global)"
-    zh-CN: "当前无活动 SSH 标签页（将使用全局）"
+    en: "No active terminal tab (uses Global)"
+    zh-CN: "当前无活动终端标签页（将使用全局）"
   target_global_only:
     en: "Global Only (unbound)"
     zh-CN: "仅全局（不绑定特定主机）"

@@ -26,7 +26,7 @@ pub(in crate::controller) use target_resolver::{
 };
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
-use transom_ai::{AppActionBridge, AppBridgeDomain, ToolError, ToolIoContext};
+use transom_ai::{AppActionBridge, AppBridgeDomain, SessionScope, ToolError, ToolIoContext};
 use transom_api::{ApiHttpService, ApiProjectStore};
 use transom_core::{
     AiAppEvent, AiUiActionRequest, AppEvent, BackupService, ConnectionId, GitProjectStore,
@@ -155,6 +155,8 @@ pub(in crate::controller) struct AppBridgeRuntime {
 /// 当前工具调用绑定的标签、连接与对话上下文。
 #[derive(Clone)]
 pub(in crate::controller) struct AppBridgeTarget {
+    /// 本次运行的目标作用域，决定未显式传入 target 时的默认路由。
+    pub(in crate::controller) scope: SessionScope,
     pub(in crate::controller) active_tab_id: Option<TabId>,
     pub(in crate::controller) active_connection_id: Option<ConnectionId>,
     pub(in crate::controller) active_session_id: Option<SessionId>,
@@ -207,6 +209,7 @@ impl AppBridgeDeps {
                 tasks: state.ai.managed_tasks.clone(),
             },
             target: AppBridgeTarget {
+                scope: SessionScope::Global,
                 active_tab_id,
                 active_connection_id: None,
                 active_session_id: None,

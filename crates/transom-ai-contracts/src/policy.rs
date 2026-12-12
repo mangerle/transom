@@ -26,7 +26,7 @@ pub enum RunningMessageBehavior {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DefaultTargetScope {
-    /// 跟随当前活动 SSH 标签页。
+    /// 跟随当前活动终端标签页。
     #[default]
     FollowActiveTab,
     /// 仅全局（不绑定特定主机）。

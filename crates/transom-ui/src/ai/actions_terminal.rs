@@ -75,11 +75,12 @@ mod tests {
     use transom_core::{HostProtection, SessionId, TabId};
 
     use super::collect_mentioned_scope_tabs;
-    use crate::app::ai::state::ActiveAiSessionInfo;
+    use crate::app::ai::state::{ActiveAiSessionInfo, ActiveAiSessionKind};
 
     #[test]
     fn matches_host_mentions_with_spaces_via_normalized_token() {
         let primary = ActiveAiSessionInfo {
+            kind: ActiveAiSessionKind::Ssh,
             tab_id: TabId::new(),
             session_id: SessionId::new(),
             host_name: "Primary Host".to_owned(),
@@ -89,6 +90,7 @@ mod tests {
             connected: true,
         };
         let spaced = ActiveAiSessionInfo {
+            kind: ActiveAiSessionKind::Ssh,
             tab_id: TabId::new(),
             session_id: SessionId::new(),
             host_name: "My Server".to_owned(),

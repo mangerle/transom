@@ -92,7 +92,8 @@ pub(super) fn build_tool_context(
     let mut runtime_inspector: Option<Arc<dyn transom_ai::RuntimeInspector>> = None;
     let mut bulk_hosts: Vec<BulkHostTarget> = Vec::new();
 
-    if let (Some(tab_id), Some(sid)) = (req.tab_id, req.session_id)
+    if matches!(scope, SessionScope::Host(_))
+        && let (Some(tab_id), Some(sid)) = (req.tab_id, req.session_id)
         && let Some(managed) = state.sessions.get(&tab_id)
         && let Some(remote) = managed.remote.clone()
     {
@@ -137,6 +138,45 @@ pub(super) fn build_tool_context(
             owner_run_id: Some(req.run_id.clone()),
         }));
         runtime_inspector = Some(Arc::new(HostRuntimeBridge { remote }));
+    }
+
+    if matches!(scope, SessionScope::Local) {
+        let host_name = req
+            .host_name
+            .clone()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| "本地终端".to_owned());
+        let login = req
+            .login
+            .clone()
+            .filter(|login| !login.trim().is_empty())
+            .unwrap_or_else(|| "local".to_owned());
+        let os_platform = req
+            .platform
+            .clone()
+            .unwrap_or_else(|| std::env::consts::OS.to_owned());
+        default_target =
+            ResolvedToolTarget::new(None, "本机 (Local)", transom_ai::HostProtection::Normal);
+        locked_session = Some(LockedSession {
+            session_id: req
+                .session_id
+                .map(|session_id| session_id.to_string())
+                .unwrap_or_else(|| "local".to_owned()),
+            prompt_ctx: SessionPromptContext {
+                host_name,
+                login,
+                os_platform,
+                protection: transom_ai::HostProtection::Normal,
+            },
+        });
+        if let Some(tab_id) = req.tab_id {
+            terminal = Some(Arc::new(UiTerminalBridge {
+                tab_id,
+                event_tx: ctx.event_tx.clone(),
+                run_resources: state.ai.run_resources.clone(),
+                owner_run_id: Some(req.run_id.clone()),
+            }));
+        }
     }
 
     for extra in &req.extra_hosts {
@@ -200,6 +240,7 @@ pub(super) fn build_tool_context(
         command_timeout,
         cancel.clone(),
     );
+    bridge_deps.target.scope = scope.clone();
     bridge_deps.target.active_session_id = req.session_id;
     bridge_deps.target.active_connection_id = req
         .tab_id

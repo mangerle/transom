@@ -139,7 +139,7 @@ impl AiAssistantView {
         cx.notify();
     }
 
-    /// 外壳在活动标签切换或连接状态变更时单向注入会话摘要与已连接 SSH 列表。
+    /// 外壳在活动标签切换或连接状态变更时单向注入活动终端摘要与已连接 SSH 列表。
     pub(crate) fn set_sessions(
         &mut self,
         session: Option<super::state::ActiveAiSessionInfo>,
@@ -206,6 +206,7 @@ impl AiAssistantView {
         let scope = self.state.current_scope();
         let host_id = match scope {
             transom_ai_contracts::SessionScope::Host(id) => Some(id),
+            transom_ai_contracts::SessionScope::Local => Some("local".to_owned()),
             transom_ai_contracts::SessionScope::Global => None,
         };
         self.state.conversation.memory_load_seq =

@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::Value;
 use tokio::sync::oneshot;
-use transom_ai::{ResolvedToolTarget, ToolError, ToolTargetResolver};
+use transom_ai::{ResolvedToolTarget, SessionScope, ToolError, ToolTargetResolver};
 use transom_core::{AiHostTargetDto, Connection, Session, SessionCatalog, SshConnection, TabId};
 
 use super::{AppBridgeDeps, ControllerAppActionBridge};
@@ -85,6 +85,32 @@ pub(super) fn is_local_target(args: &Value) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("local"))
 }
 
+/// 判断本次工具调用是否应沿用本地终端的默认目标。
+///
+/// 显式 `target = "local"` 在所有作用域都优先本机；只有在 `Local` 作用域下，
+/// 省略 `target` 或传入 `target = "active"` 才默认落到本机。显式远端目标始终
+/// 保留，确保跟随本地终端时仍可跨主机协同。
+pub(super) fn uses_local_default_target(args: &Value, scope: &SessionScope) -> bool {
+    if is_local_target(args) {
+        return true;
+    }
+    if !matches!(scope, SessionScope::Local) {
+        return false;
+    }
+    match args["target"]
+        .as_str()
+        .map(str::trim)
+        .filter(|target| !target.is_empty())
+    {
+        Some(target) => target.eq_ignore_ascii_case("active"),
+        None => args["session_id"]
+            .as_str()
+            .map(str::trim)
+            .filter(|session_id| !session_id.is_empty())
+            .is_none(),
+    }
+}
+
 /// 从 `target`（或兼容字段 `session_id`）提取远端目标字符串。
 pub(super) fn extract_remote_target(args: &Value) -> Option<&str> {
     args["target"]
@@ -109,9 +135,14 @@ pub(super) async fn resolve_or_connect_target(
         {
             return Ok(found);
         }
+        let reason = if matches!(bridge.deps.target.scope, SessionScope::Local) {
+            "当前跟随本地终端；该操作需要显式传入远端 target 或 session_id".to_owned()
+        } else {
+            "未指定目标服务器 target 且当前没有活动的已连接 SSH 标签页；请传入 target=\"local\" 操作本机，或传入服务器名（可先调用 session_catalog(action=\"list\") 查看）".to_owned()
+        };
         return Err(ToolError::InvalidArguments {
             tool: "target_resolver",
-            reason: "未指定目标服务器 target 且当前没有活动的已连接 SSH 标签页；请传入 target=\"local\" 操作本机，或传入服务器名（可先调用 session_catalog(action=\"list\") 查看）".to_owned(),
+            reason,
         });
     }
 

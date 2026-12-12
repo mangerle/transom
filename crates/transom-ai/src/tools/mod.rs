@@ -3,7 +3,7 @@
 //! 设计原理（Why）：
 //! - AI 助手面向全局工作区而非单一标签页：`remote_exec`、`remote_fs`、`transfer_file` 与
 //!   `container_workspace` 始终可用，统一通过可选 `target` 参数路由到本机（`"local"`）、
-//!   任意已保存远端服务器（未连接时自动触发连接）或默认当前活动 SSH 标签页；
+//!   任意已保存远端服务器（未连接时自动触发连接），并按作用域默认当前 SSH 或本地终端；
 //! - 通过抽象 Trait 解耦底层 `SshRemote` / `SftpClient` / `ContainerService` / GPUI 终端，
 //!   使得本 crate 可在无网络、无 GUI 的单元测试中完整运行与验证。
 

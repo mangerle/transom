@@ -131,6 +131,21 @@ pub struct AiHostTargetDto {
     pub protection: HostProtection,
 }
 
+/// AI 请求的默认目标类型。
+///
+/// 该字段位于 UI 与控制平面契约中，用来显式区分“远端 SSH 会话”和“本机终端”，
+/// 避免仅凭是否存在 `session_id` 推断目标类型而把本地终端误当成远端主机。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AiPromptTargetKind {
+    /// 不绑定活动终端，由模型显式选择目标。
+    #[default]
+    Global,
+    /// 跟随活动 SSH 会话。
+    Ssh,
+    /// 跟随活动本地终端，未显式指定远端目标时默认操作本机。
+    Local,
+}
+
 /// 已执行或正在执行的工具卡片 DTO。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiToolCardDto {
@@ -162,6 +177,7 @@ pub struct AiPromptRequest {
     pub conversation_id: Option<String>,
     pub tab_id: Option<TabId>,
     pub session_id: Option<SessionId>,
+    pub target_kind: AiPromptTargetKind,
     pub host_name: Option<String>,
     pub login: Option<String>,
     pub platform: Option<String>,

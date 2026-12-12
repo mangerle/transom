@@ -57,7 +57,7 @@ pub(super) fn section_title(label: String, p: &Palette) -> AnyElement {
         .into_any_element()
 }
 
-/// 渲染作用域模式行（跟随当前活动标签页 / 仅全局）。
+/// 渲染作用域模式行（跟随当前活动终端 / 仅全局）。
 pub(super) fn render_mode_row(
     id: &'static str,
     icon: AppIcon,

@@ -60,7 +60,7 @@ impl super::ToolMetadata for RemoteFsTool {
             "type": "object",
             "properties": {
                 "action": { "type": "string", "enum": ["list", "read", "search", "edit", "mkdir", "rename", "delete", "chmod"] },
-                "target": { "type": "string", "description": "可选目标：\"local\" 表示本机；服务器名/session_id/IP 表示远端；省略则使用当前活动 SSH 会话" },
+                "target": { "type": "string", "description": "可选目标：\"local\" 表示本机；服务器名/session_id/IP 表示远端；省略时 SSH 作用域使用当前活动 SSH 会话，Local 作用域在本机执行" },
                 "path": { "type": "string", "description": "文件或目录绝对路径" },
                 "content": { "type": "string", "description": "action=edit 时的完整新内容" },
                 "pattern": { "type": "string", "description": "action=search 时的搜索关键词" },
@@ -293,7 +293,7 @@ impl super::ToolMetadata for TransferFileTool {
 
     fn static_description() -> &'static str {
         "在本机与远端主机之间通过 SFTP 上传或下载文件（upload 支持整个目录递归上传）。\
-         可通过 target 指定目标服务器名/session_id/IP（未连接时自动连接）；省略 target 则使用当前活动 SSH 会话。"
+         可通过 target 指定目标服务器名/session_id/IP（未连接时自动连接）；本地终端作用域没有远端目标，必须显式指定。"
     }
 
     fn static_parameters() -> serde_json::Value {
@@ -301,7 +301,7 @@ impl super::ToolMetadata for TransferFileTool {
             "type": "object",
             "properties": {
                 "direction": { "type": "string", "enum": ["upload", "download"] },
-                "target": { "type": "string", "description": "可选目标服务器名/session_id/IP（未连接自动连接）；省略则使用当前活动 SSH 会话" },
+                "target": { "type": "string", "description": "目标服务器名/session_id/IP（未连接自动连接）；SSH 作用域可省略以使用当前活动 SSH 会话" },
                 "local_path": { "type": "string", "description": "本机文件或目录路径（upload 支持目录）" },
                 "remote_path": { "type": "string" },
                 "overwrite": { "type": "boolean", "description": "是否覆盖已存在目标，默认 true" }

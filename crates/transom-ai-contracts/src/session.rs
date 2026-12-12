@@ -20,6 +20,8 @@ use crate::thinking::ThinkingEffort;
 pub enum SessionScope {
     /// 绑定到指定主机连接。
     Host(String),
+    /// 绑定到本机终端上下文；不指向可复用的远端主机。
+    Local,
     /// 通用/本地问答，不绑定远端主机。
     #[default]
     Global,

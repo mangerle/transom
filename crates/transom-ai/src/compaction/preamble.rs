@@ -7,6 +7,7 @@
 
 use chrono::Local;
 use transom_ai_contracts::memory::MemorySnapshot;
+use transom_ai_contracts::session::SessionScope;
 use transom_ai_contracts::skills::SkillSummary;
 
 use super::SessionPromptContext;
@@ -19,6 +20,8 @@ pub struct PreambleExtra<'a> {
     pub response_language: Option<&'a str>,
     pub available_skills: &'a [SkillSummary],
     pub plan_mode: bool,
+    /// 当前运行目标作用域；用于区分远端主机与本机终端的默认路由文案。
+    pub scope: Option<&'a SessionScope>,
 }
 
 /// 将系统提示词、三层记忆与当前会话环境拼装为发往 LLM 的 preamble。
@@ -44,7 +47,7 @@ pub fn build_system_preamble_with_extra(
 ) -> String {
     let mut parts = Vec::with_capacity(8);
     parts.push(identity_and_time(extra.response_language));
-    parts.push(target_routing(session));
+    parts.push(target_routing(session, extra.scope));
     parts.push(safety_constraints());
     parts.push(tool_efficiency_section());
     if let Some(section) = memory_section(memory, session.is_some()) {
@@ -73,7 +76,18 @@ fn identity_and_time(response_language: Option<&str>) -> String {
     format!("你是 Transom 内置的智能运维助手。\n当前本机时间: {now}。\n{lang_line}")
 }
 
-fn target_routing(session: Option<&SessionPromptContext>) -> String {
+fn target_routing(session: Option<&SessionPromptContext>, scope: Option<&SessionScope>) -> String {
+    if matches!(scope, Some(SessionScope::Local))
+        && let Some(target) = session
+    {
+        return format!(
+            "## 当前活动本机终端\n- 名称: {}\n- 登录标识: {}\n- 平台: {}\n\
+             当前作用域为本机：`remote_exec`、`remote_fs` 与 `container_workspace` 省略 `target` 或传 \
+             `target=\"active\"` 时默认操作本机；如需跨主机，仍可显式传入 `target=\"<服务器名或ID>\"`。\
+             `transfer_file` 涉及远端路径，必须显式指定远端目标。",
+            target.host_name, target.login, target.os_platform
+        );
+    }
     let Some(target) = session else {
         return "## 当前会话与全局目标路由\n你是 Transom 全局运维助手（不绑定单一标签页）。即使当前没有激活 SSH 标签，你也可以直接：\n\
                 1. 在 `remote_exec` / `remote_fs` / `container_workspace` 中传入 `target=\"local\"` 操作本机（构建产物、下载离线包、管理本机容器）；\n\
@@ -239,5 +253,28 @@ mod tests {
             build_system_preamble_with_extra(None, &memory, None, &PreambleExtra::default());
         assert!(prompt.contains("同一轮响应中一次性发起"));
         assert!(prompt.contains("remote_exec_bulk"));
+    }
+
+    #[test]
+    fn local_scope_describes_local_default_and_preserves_remote_targets() {
+        let context = SessionPromptContext {
+            host_name: "本地终端".to_owned(),
+            login: "wangle".to_owned(),
+            os_platform: "linux".to_owned(),
+            protection: HostProtection::Normal,
+        };
+        let scope = transom_ai_contracts::session::SessionScope::Local;
+        let prompt = build_system_preamble_with_extra(
+            Some(&context),
+            &MemorySnapshot::default(),
+            None,
+            &PreambleExtra {
+                scope: Some(&scope),
+                ..PreambleExtra::default()
+            },
+        );
+        assert!(prompt.contains("当前活动本机终端"));
+        assert!(prompt.contains("默认操作本机"));
+        assert!(prompt.contains("显式传入 `target=\"<服务器名或ID>\"`"));
     }
 }

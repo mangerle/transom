@@ -15,8 +15,8 @@ use super::local_ops::{
     MAX_LOCAL_READ_BYTES, exec_local_shell, format_exit_output, handle_local_fs, req_str,
 };
 use super::target_resolver::{
-    ensure_remote_dir, ensure_sftp, extract_remote_target, guard_readonly, is_local_target,
-    resolve_or_connect_target,
+    ensure_remote_dir, ensure_sftp, extract_remote_target, guard_readonly,
+    resolve_or_connect_target, uses_local_default_target,
 };
 use crate::controller::ai_ops::bridge::{SshRemoteExecutor, SshRemoteFsBridge};
 use crate::controller::ai_ops::task_runner::task_start_error;
@@ -36,7 +36,7 @@ pub(super) async fn handle_remote_exec(
         .unwrap_or(default_timeout)
         .clamp(5, 600);
 
-    if is_local_target(args) {
+    if uses_local_default_target(args, &bridge.deps.target.scope) {
         return exec_local_shell(bridge, command, args, Duration::from_secs(timeout_secs)).await;
     }
 
@@ -66,7 +66,7 @@ pub(super) async fn handle_remote_fs(
     args: &Value,
 ) -> Result<String, ToolError> {
     let path = req_str(args, "path", "remote_fs")?;
-    if is_local_target(args) {
+    if uses_local_default_target(args, &bridge.deps.target.scope) {
         if action == "edit" {
             crate::controller::ai_ops::checkpoint_ops::record_local_backup(&bridge.deps, path)
                 .await?;

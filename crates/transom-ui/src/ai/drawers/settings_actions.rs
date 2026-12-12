@@ -245,7 +245,7 @@ impl AiAssistantView {
             if let Some(session) = &self.state.conversation.active_session {
                 let host_md = self.memory_form.host_mem_input.read(cx).value().to_string();
                 self.state.memory.host_markdown = host_md.clone();
-                (Some(session.session_id.to_string()), Some(host_md))
+                (Some(session.memory_scope_id()), Some(host_md))
             } else {
                 (None, None)
             };

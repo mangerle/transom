@@ -4,13 +4,23 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::RenderImage;
-use transom_core::{HostProtection, SessionId, TabId};
+use transom_core::{AiPromptTargetKind, HostProtection, SessionId, TabId};
 
 use super::markdown_blocks::StreamingMarkdownCache;
 
-/// 外壳单向注入的活动会话摘要（无会话时为 `None`）。
+/// 活动终端会话的连接类型。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ActiveAiSessionKind {
+    /// 远端 SSH 会话。
+    Ssh,
+    /// 本机终端。
+    Local,
+}
+
+/// 外壳单向注入的活动终端摘要（没有可跟随终端时为 `None`）。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ActiveAiSessionInfo {
+    pub(crate) kind: ActiveAiSessionKind,
     pub(crate) tab_id: TabId,
     pub(crate) session_id: SessionId,
     pub(crate) host_name: String,
@@ -18,6 +28,27 @@ pub(crate) struct ActiveAiSessionInfo {
     pub(crate) platform: String,
     pub(crate) protection: HostProtection,
     pub(crate) connected: bool,
+}
+
+impl ActiveAiSessionInfo {
+    /// 转换为控制平面请求的显式目标类型。
+    pub(crate) fn prompt_target_kind(&self) -> AiPromptTargetKind {
+        match self.kind {
+            ActiveAiSessionKind::Ssh => AiPromptTargetKind::Ssh,
+            ActiveAiSessionKind::Local => AiPromptTargetKind::Local,
+        }
+    }
+
+    /// 返回主机记忆使用的稳定作用域 ID。
+    ///
+    /// 本地终端标签每次创建都会生成新的会话 ID，但本机记忆应在多个本地标签间复用，
+    /// 因此统一使用稳定的 `local`，避免记忆按临时标签碎片化。
+    pub(crate) fn memory_scope_id(&self) -> String {
+        match self.kind {
+            ActiveAiSessionKind::Ssh => self.session_id.to_string(),
+            ActiveAiSessionKind::Local => "local".to_owned(),
+        }
+    }
 }
 
 /// 当前 AI 运行的显式身份与生命周期状态。
