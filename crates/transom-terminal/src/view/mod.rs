@@ -1,6 +1,7 @@
 mod block;
 mod clipboard;
 mod copy_mode;
+mod cursor_blink;
 mod hit_test;
 mod input;
 mod integration;
@@ -19,7 +20,6 @@ mod types;
 
 use crate::engine::TerminalEngine;
 use crate::event::{CompletionProvider, TerminalEvent};
-use crate::input::focus_bytes;
 use crate::osc::{CommandTracker, TitleGate};
 use crate::record::RecorderHandle;
 use crate::renderer::TerminalRenderer;
@@ -28,7 +28,6 @@ use alacritty_terminal::event::Event;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point as AlacPoint};
 use alacritty_terminal::term::TermMode;
-use alacritty_terminal::vte::ansi::CursorShape;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
@@ -38,10 +37,12 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
+use std::time::Instant;
 use transom_core::{
     BlockViewSettings, CompletionItem, SessionCleanup, TerminalControlHandle, TerminalInteraction,
     TerminalIo, TerminalProfile, TerminalSize,
 };
+
 /// `CONTEXT` 对外以 `TERMINAL_CONTEXT` 暴露：应用侧的可改键表需要按同一上下文
 /// 注册终端专属动作，裸名 `CONTEXT` 在 crate 之外无法辨认它指的是哪个域。
 pub use types::{CONTEXT, KeyFilter};
@@ -77,6 +78,8 @@ pub struct TerminalView {
     pub(crate) exited: bool,
     /// 当前闪烁相位；关闭闪烁或失焦时始终保持为 `true`。
     cursor_blink_on: bool,
+    /// 最近一次键盘、鼠标或程序化输入时间，用于空闲后停止光标闪烁。
+    cursor_last_activity: Instant,
     /// 像素滚动的未凑整余数（单位：行）。触摸板逐事件位移常小于一行，
     /// 不累积的话 round 会把小于半行的事件全部舍成 0，平滑滚动失效。
     scroll_pixel_remainder: f32,
@@ -228,36 +231,12 @@ impl TerminalView {
         );
 
         let on_focus = cx.on_focus(&focus_handle, window, |view, _, cx| {
-            let mode = view.state.engine.lock().mode();
-            if let Some(bytes) = focus_bytes(mode, true) {
-                view.write_input(&bytes);
-            }
-            view.cursor_blink_on = true;
-            cx.notify();
+            view.handle_cursor_focus_change(true, cx);
         });
         let on_blur = cx.on_blur(&focus_handle, window, |view, _, cx| {
-            let mode = view.state.engine.lock().mode();
-            if let Some(bytes) = focus_bytes(mode, false) {
-                view.write_input(&bytes);
-            }
-            view.cursor_blink_on = true;
-            cx.notify();
+            view.handle_cursor_focus_change(false, cx);
         });
-
-        // 闪烁只驱动光标相位，不触碰终端内容；失焦或关闭闪烁时定时器保持静默。
-        let blink_task = cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(std::time::Duration::from_millis(530))
-                    .await;
-                let updated = this.update_in(cx, |view, window, cx| {
-                    view.tick_cursor_blink(window, cx);
-                });
-                if updated.is_err() {
-                    break;
-                }
-            }
-        });
+        let blink_task = Self::spawn_cursor_blink_task(window, cx);
 
         // Shell 集成：低频轮询到安全时机后注入 OSC 133 钩子，终态后任务自行退出。
         let integration_task = Self::spawn_integration_task(cx);
@@ -279,6 +258,7 @@ impl TerminalView {
             mouse_pressed: false,
             exited: false,
             cursor_blink_on: true,
+            cursor_last_activity: Instant::now(),
             scroll_pixel_remainder: 0.0,
             command_tracker: CommandTracker::default(),
             title_gate: TitleGate::default(),
@@ -424,23 +404,6 @@ impl TerminalView {
         }));
     }
 
-    fn tick_cursor_blink(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let blinking = self.focus_handle.is_focused(window) && self.profile.cursor_blink && {
-            let engine = self.state.engine.lock();
-            let style = engine.term().cursor_style();
-            style.blinking
-                && style.shape != CursorShape::Hidden
-                && engine.mode().contains(TermMode::SHOW_CURSOR)
-        };
-        if blinking {
-            self.cursor_blink_on = !self.cursor_blink_on;
-            cx.notify();
-        } else if !self.cursor_blink_on {
-            self.cursor_blink_on = true;
-            cx.notify();
-        }
-    }
-
     pub fn focus_handle(&self) -> &FocusHandle {
         &self.focus_handle
     }
@@ -488,6 +451,7 @@ impl TerminalView {
         }
         // 输入瞬间强制点亮光标，避免用户打字时恰好处于熄灭相位。
         self.cursor_blink_on = true;
+        self.cursor_last_activity = Instant::now();
         self.recorder.record_input(bytes);
         let Some(input_tx) = self.input_tx.as_ref() else {
             return false;
