@@ -156,6 +156,9 @@ mod run;
 mod settings;
 pub(in crate::app::ai) mod stream;
 #[cfg(test)]
+#[path = "tests/target_scope.rs"]
+mod target_scope_tests;
+#[cfg(test)]
 mod tests;
 
 impl AiConversationUiState {

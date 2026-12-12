@@ -325,7 +325,8 @@ async fn fetch_snapshot(
 mod tests {
     use transom_core::{Connection, HostProtection, Session, SessionCatalog, SshConnection};
 
-    use super::find_saved_ssh_target;
+    use super::{find_saved_ssh_target, uses_local_default_target};
+    use transom_ai::SessionScope;
 
     fn catalog_with(hosts: &[(&str, &str, HostProtection)]) -> SessionCatalog {
         let sessions = hosts
@@ -368,5 +369,35 @@ mod tests {
         let error = find_saved_ssh_target(&catalog, "same.example.com")
             .expect_err("重复主机必须要求精确目标");
         assert!(error.to_string().contains("多个"));
+    }
+
+    #[test]
+    fn local_scope_defaults_only_when_remote_target_is_absent() {
+        let local = SessionScope::Local;
+        assert!(uses_local_default_target(&serde_json::json!({}), &local));
+        assert!(uses_local_default_target(
+            &serde_json::json!({ "target": "active" }),
+            &local
+        ));
+        assert!(!uses_local_default_target(
+            &serde_json::json!({ "target": "prod-01" }),
+            &local
+        ));
+        assert!(!uses_local_default_target(
+            &serde_json::json!({ "session_id": "saved-session" }),
+            &local
+        ));
+    }
+
+    #[test]
+    fn explicit_local_target_wins_outside_local_scope() {
+        assert!(uses_local_default_target(
+            &serde_json::json!({ "target": "local" }),
+            &SessionScope::Global
+        ));
+        assert!(!uses_local_default_target(
+            &serde_json::json!({}),
+            &SessionScope::Global
+        ));
     }
 }
