@@ -2,7 +2,7 @@
 //!
 //! 设计原理（Why）：
 //! - 文本增量、工具卡片、计划与运行收尾共用一条有界事件流，跨类别顺序由发送端等待背压保证；
-//! - 25ms 节流仅合并高频文本，不改变最终工具记录与轮次终态的先后关系；
+//! - 50ms 节流仅合并高频文本，不改变最终工具记录与轮次终态的先后关系；
 //! - runner 完成后再等待事件通道关闭，确保已成功发送的事件全部消费完毕。
 
 use std::fmt;
@@ -40,7 +40,7 @@ pub(super) type AgentFuture = Pin<Box<dyn Future<Output = Result<(), AiError>> +
 /// 统一事件泵的消费回调契约。
 #[async_trait]
 pub(super) trait AgentPumpSink: Send {
-    /// 定期节流刷盘回调（例如主 Agent 每 25ms 合并推送流式文本增量）。
+    /// 定期节流刷盘回调（例如主 Agent 每 50ms 合并推送流式文本增量）。
     async fn on_tick(&mut self) {}
 
     /// 消费来自运行时的有序事件。

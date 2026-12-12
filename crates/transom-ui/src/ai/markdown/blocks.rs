@@ -1,11 +1,9 @@
 //! AI 消息流 Markdown 排版样式与混合分段渲染（纯解析状态机见 [`crate::app::ai::markdown_parser`]）。
 
+use gpui_kit::base::{TextView, TextViewStyle, v_flex};
+use gpui_kit::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
-
-use gpui_kit::base::{TextView, TextViewMotion, TextViewStyle, v_flex};
-use gpui_kit::*;
 
 pub(in crate::app::ai) use crate::app::ai::markdown_parser::{
     MarkdownSegment, StreamingMarkdownCache, is_shell_language, parse_markdown_segments,
@@ -37,7 +35,6 @@ pub(in crate::app::ai) struct MarkdownRenderParams<'a> {
     pub(in crate::app::ai) msg_id: &'a str,
     pub(in crate::app::ai) text: &'a str,
     pub(in crate::app::ai) cached_segments: Option<&'a [MarkdownSegment]>,
-    pub(in crate::app::ai) streaming: bool,
     pub(in crate::app::ai) copied_key: Option<&'a str>,
     pub(in crate::app::ai) has_active_terminal: bool,
     pub(in crate::app::ai) p: &'a Palette,
@@ -174,19 +171,12 @@ pub(in crate::app::ai) fn render_markdown_content(params: MarkdownRenderParams<'
     for (idx, seg) in segments.iter().enumerate() {
         match seg {
             MarkdownSegment::Prose(prose) => {
-                let mut tv = TextView::markdown(
+                let tv = TextView::markdown(
                     SharedString::from(format!("ai-md-{}-{idx}", params.msg_id)),
                     prose.clone(),
                 )
                 .style(md_style.clone())
                 .selectable(true);
-                if params.streaming {
-                    tv = tv.motion(
-                        TextViewMotion::default()
-                            .with_stream_fade(Duration::from_millis(160))
-                            .with_stream_fade_stagger(Duration::from_millis(22)),
-                    );
-                }
                 col = col.child(div().w_full().line_height(relative(1.62)).child(tv));
             }
             MarkdownSegment::CodeBlock {

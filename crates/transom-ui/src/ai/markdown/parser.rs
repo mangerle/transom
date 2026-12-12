@@ -2,7 +2,7 @@
 //!
 //! 设计原理（Why）：
 //! - 将围栏分段状态机与 GPUI 渲染解耦，使得解析逻辑可作为纯算法独立维护与验证；
-//! - [`StreamingMarkdownCache`] 对已闭合的代码块与稳定正文段落永不重解析，每次 `TextDelta`
+//! - [`StreamingMarkdownCache`] 对已闭合的代码块与完整正文段落永不重解析，每次 `TextDelta`
 //!   仅扫描最后一个未闭合尾部，将流式解析复杂度从 O(N²) 降至均摊 O(N)；
 //! - `parse_markdown_segments` 直接复用增量缓存的状态机，杜绝双份围栏解析逻辑漂移。
 
@@ -96,6 +96,13 @@ impl StreamingMarkdownCache {
 
             prose_lines.push(line);
             cursor = line_end;
+            // 空行意味着段落与列表块已完整结束，可以提交稳定前缀；继续保留它
+            // 会让长正文在每次增量时从 committed_bytes 起重复扫描，退化为 O(N²)。
+            if line.trim().is_empty() && raw_line.ends_with('\n') {
+                flush_prose(&mut prose_lines, &mut self.segments);
+                self.committed_count = self.segments.len();
+                safe_commit_end = line_end;
+            }
         }
 
         if let Some((_, _, lang)) = active_fence {
@@ -200,6 +207,20 @@ mod tests {
     }
 
     #[test]
+    fn commits_complete_prose_paragraphs() {
+        let mut cache = StreamingMarkdownCache::default();
+        let mut text = "第一段诊断。\n\n".to_owned();
+        cache.update(&text);
+        let committed = cache.committed_bytes;
+        assert!(committed > 0);
+
+        text.push_str("第二段仍在输出");
+        cache.update(&text);
+        assert_eq!(cache.committed_bytes, committed);
+        assert_eq!(cache.as_slice(), parse_markdown_segments(&text).as_slice());
+    }
+
+    #[test]
     fn parses_prose_and_multiple_code_blocks() {
         let md = "先检查磁盘：\n\n```bash\ndf -h\nfree -m\n```\n\n再看日志：\n~~~json\n{\"ok\":true}\n~~~\n";
         let segs = parse_markdown_segments(md);
@@ -213,7 +234,7 @@ mod tests {
                 unclosed: false,
             }
         );
-        assert_eq!(segs[2], MarkdownSegment::Prose("\n再看日志：".to_owned()));
+        assert_eq!(segs[2], MarkdownSegment::Prose("再看日志：".to_owned()));
         assert_eq!(
             segs[3],
             MarkdownSegment::CodeBlock {

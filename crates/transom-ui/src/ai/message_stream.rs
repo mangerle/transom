@@ -5,7 +5,7 @@
 //! - 单向数据流：父视图经 `sync_snapshot` / `apply_streaming_delta` 向下推送数据，
 //!   交互经 [`MessageStreamEvent`] 向上冒泡，渲染链路严禁 `read_entity` 反向读取。
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui_kit::base::v_flex;
 use gpui_kit::component::{
@@ -18,12 +18,12 @@ use transom_core::AiAppEvent;
 use super::empty_state::render_empty_state;
 use super::markdown_blocks::CodeBlockCallbacks;
 use super::message_stream_render::{
-    SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_running_focus_row,
-    render_single_stream_block, render_status_error_banner, wrap_stream_with_nav_and_scroll,
+    SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_single_stream_block,
+    render_status_error_banner, wrap_stream_with_nav_and_scroll,
 };
 use super::message_stream_types::MessageStreamEvent;
-use super::state::{MessageStreamModel, UiChatItem};
-use super::streaming_tail::{StreamingTailView, build_tail_callbacks};
+use super::state::{MessageStreamModel, STREAMING_RENDER_WINDOW_BLOCKS, UiChatItem};
+use super::streaming_tail::StreamingTailView;
 use super::task_bar::UiManagedTask;
 use super::turn_nav::collect_turn_nav_entries;
 use super::work_group::{
@@ -31,8 +31,8 @@ use super::work_group::{
 };
 use crate::palette::Palette;
 use crate::theme::tokens::space;
-
 mod snapshot;
+mod tail;
 
 /// 独立的 AI 消息流视图实体（消息流单一数据源的唯一持有者）。
 pub(in crate::app::ai) struct MessageStreamView {
@@ -49,6 +49,7 @@ pub(in crate::app::ai) struct MessageStreamView {
     block_cache: Option<MessageBlockCache>,
     code_callbacks: Option<CodeBlockCallbacks>,
     streaming_tail: Entity<StreamingTailView>,
+    last_follow_scroll: Option<Instant>,
     pub(in crate::app::ai) scroll_handle: ScrollHandle,
     pub(in crate::app::ai) auto_scroll_locked: bool,
     pub(in crate::app::ai) active_nav_dot: Option<usize>,
@@ -73,6 +74,7 @@ impl MessageStreamView {
             block_cache: None,
             code_callbacks: None,
             streaming_tail,
+            last_follow_scroll: None,
             scroll_handle: ScrollHandle::new(),
             auto_scroll_locked: false,
             active_nav_dot: None,
@@ -199,42 +201,30 @@ impl MessageStreamView {
                 .streaming_tail
                 .update(cx, |tail, cx| tail.append_delta(is_reasoning, delta, cx));
             if appended {
-                if !self.auto_scroll_locked {
-                    self.scroll_handle.scroll_to_bottom();
-                }
+                self.follow_stream_bottom();
                 return;
             }
         }
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
-        if !self.auto_scroll_locked {
-            self.scroll_handle.scroll_to_bottom();
-        }
+        self.follow_stream_bottom();
         cx.notify();
     }
 
-    /// 将当前末尾独立流式条目同步到 [`StreamingTailView`] 子实体；无独立流式条目时清空。
-    fn sync_streaming_tail(&mut self, cx: &mut Context<Self>) {
-        let Some(tail_block) = self.streaming_tail_block_info() else {
-            self.streaming_tail.update(cx, |tail, cx| tail.clear(cx));
+    /// 低频跟随流式输出的底部，避免每个增量都触发布局或滚动相关重绘。
+    fn follow_stream_bottom(&mut self) {
+        if self.auto_scroll_locked {
             return;
-        };
-        let (item_idx, after_work_group) = tail_block;
-        let item = self.model.items()[item_idx].clone();
-        let copied_key = self.copied_key.clone();
-        let has_active_terminal = self.has_active_terminal;
-        let code = self.cached_code_callbacks(cx);
-        let callbacks = build_tail_callbacks(cx.entity(), code);
-        self.streaming_tail.update(cx, |tail, cx| {
-            tail.sync(
-                Some(item),
-                after_work_group,
-                copied_key,
-                has_active_terminal,
-                callbacks,
-                cx,
-            );
-        });
+        }
+        let now = Instant::now();
+        if self
+            .last_follow_scroll
+            .is_some_and(|last| now.duration_since(last) < Duration::from_millis(100))
+        {
+            return;
+        }
+        self.last_follow_scroll = Some(now);
+        self.scroll_handle.scroll_to_bottom();
     }
 
     /// 若最后一个可见块是正在流式输出的独立条目，返回其 `(item_idx, after_work_group)`。
@@ -346,7 +336,13 @@ impl Render for MessageStreamView {
             let items = self.model.items();
             let expanded_cards = self.model.expanded_cards();
             let group_revision = self.model.group_revision();
-            let render_window_blocks = self.model.render_window_blocks();
+            let render_window_blocks = if is_running {
+                self.model
+                    .render_window_blocks()
+                    .min(STREAMING_RENDER_WINDOW_BLOCKS)
+            } else {
+                self.model.render_window_blocks()
+            };
             let fallback_blocks;
             let blocks = if let Some(cache) = (self.block_cache.as_ref())
                 .filter(|cache| cache.is_fresh(items.len(), is_running, group_revision))
@@ -376,15 +372,6 @@ impl Render for MessageStreamView {
                         }),
                 );
             }
-            let has_active_wg = blocks.last().is_some_and(|b| {
-                matches!(
-                    b,
-                    DisplayBlock::WorkGroup {
-                        in_progress: true,
-                        ..
-                    }
-                )
-            });
             let copied_key = self.copied_key.as_deref();
             let has_active_terminal = self.has_active_terminal;
             let frame_now = chrono::Utc::now();
@@ -449,14 +436,6 @@ impl Render for MessageStreamView {
 
             if has_streaming_tail {
                 msg_list = msg_list.child(self.streaming_tail.clone());
-            }
-
-            if is_running && !has_active_wg {
-                msg_list = msg_list.child(render_running_focus_row(
-                    self.active_focus.as_deref(),
-                    live_elapsed,
-                    p,
-                ));
             }
         }
 

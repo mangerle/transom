@@ -253,6 +253,8 @@ pub(in crate::app::ai) fn render_work_group(
                     has_active_terminal: params.has_active_terminal,
                     now: params.now,
                     subagent_task,
+                    show_streaming_hint: true,
+                    show_model_meta: false,
                     p,
                 },
                 ChatItemCallbacks {
@@ -265,60 +267,6 @@ pub(in crate::app::ai) fn render_work_group(
             ));
         }
         wrapper = wrapper.child(details);
-    } else {
-        // 未手动展开工作块时，原地透出正在执行中的工具卡片，以及所有子代理（delegate_task）卡片，
-        // 避免多个并行或接力执行的子 Agent 在完成后缩进折叠块导致只能看到最后一个。
-        let surfaced_items: Vec<&UiChatItem> = params
-            .items
-            .iter()
-            .filter(|it| match it {
-                UiChatItem::ToolCard {
-                    running, tool_name, ..
-                } => *running || tool_name == "delegate_task",
-                _ => false,
-            })
-            .collect();
-        if !surfaced_items.is_empty() {
-            let mut live_list = v_flex()
-                .w_full()
-                .ml(px(6.0))
-                .pl(rems(space::SM))
-                .py(px(2.0))
-                .gap(px(4.0))
-                .border_l_1()
-                .border_color(p.primary.opacity(0.4));
-            for item in surfaced_items {
-                let cid = chat_item_id(item).to_owned();
-                let item_expanded = params.expanded_cards.contains(&cid);
-                let full_key = format!("full-out-{cid}");
-                let full_output_expanded = params.expanded_cards.contains(&full_key);
-                let t = on_toggle_id.clone();
-                let t_full = on_toggle_id.clone();
-                let subagent_task = find_subagent_task(params.managed_tasks, item);
-                live_list = live_list.child(render_chat_item(
-                    ChatItemRenderParams {
-                        item,
-                        expanded: item_expanded,
-                        full_output_expanded,
-                        copied_key: params.copied_key,
-                        has_active_terminal: params.has_active_terminal,
-                        now: params.now,
-                        subagent_task,
-                        p,
-                    },
-                    ChatItemCallbacks {
-                        on_toggle_expand: Rc::new(move |w, cx| t(cid.clone(), w, cx)),
-                        on_toggle_full_output: Rc::new(move |w, cx| {
-                            t_full(full_key.clone(), w, cx)
-                        }),
-                        on_rollback: Rc::new(|_, _, _| {}),
-                        on_preview_image: Rc::new(|_, _, _, _| {}),
-                        code: code_callbacks.clone(),
-                    },
-                ));
-            }
-            wrapper = wrapper.child(live_list);
-        }
     }
     wrapper.into_any_element()
 }

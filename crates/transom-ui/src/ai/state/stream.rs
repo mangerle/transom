@@ -18,7 +18,17 @@ use super::super::markdown_blocks::StreamingMarkdownCache;
 use super::super::state_types::UiChatItem;
 
 /// 默认消息流末尾展示窗口块数。
-pub(in crate::app::ai) const DEFAULT_RENDER_WINDOW_BLOCKS: usize = 160;
+///
+/// 长会话的滚动容器会参与整个可见子树的布局与绘制，窗口过大会让每次状态变化
+/// 都重新遍历上百个历史块。48 个展示块通常覆盖十几到二十多轮交流，更早内容
+/// 通过“加载更早消息”显式展开，以换取稳定的交互帧率。
+pub(in crate::app::ai) const DEFAULT_RENDER_WINDOW_BLOCKS: usize = 32;
+
+/// 流式运行期间进一步缩短可见窗口。
+///
+/// 只要末尾 Spinner 或文本增量持续触发绘制，整个窗口每帧都会重新呈现；此时保留
+/// 16 个展示块通常足以覆盖当前任务与最近几轮上下文，可将单帧成本压到 60 FPS 预算内。
+pub(in crate::app::ai) const STREAMING_RENDER_WINDOW_BLOCKS: usize = 16;
 
 /// AI 消息流单一数据源模型。
 #[derive(Debug)]
@@ -168,24 +178,19 @@ impl MessageStreamModel {
         if let Some(UiChatItem::AssistantText {
             text,
             streaming: true,
-            cached_segments,
             ..
         }) = self.items.last_mut()
         {
             text.push_str(delta);
-            cached_segments
-                .get_or_insert_with(StreamingMarkdownCache::default)
-                .update(text);
         } else {
-            let mut cache = StreamingMarkdownCache::default();
-            cache.update(delta);
             self.items.push(UiChatItem::AssistantText {
                 id: format!("stream-t-{}", self.items.len()),
                 text: delta.to_owned(),
                 model: None,
                 tokens_per_sec: None,
                 streaming: true,
-                cached_segments: Some(cache),
+                // 流式解析缓存由末尾独立视图负责，父模型只保留原文，避免每帧重复解析。
+                cached_segments: None,
             });
         }
     }
@@ -455,5 +460,23 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn streaming_assistant_text_does_not_duplicate_markdown_cache_work() {
+        let mut stream = MessageStreamModel::default();
+        stream.apply_streaming_delta(false, "正在输出");
+
+        match stream.items().last() {
+            Some(UiChatItem::AssistantText {
+                cached_segments,
+                streaming,
+                ..
+            }) => {
+                assert!(*streaming);
+                assert!(cached_segments.is_none());
+            }
+            _ => panic!("期望为流式 AssistantText"),
+        }
     }
 }

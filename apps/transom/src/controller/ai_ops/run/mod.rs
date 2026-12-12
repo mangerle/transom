@@ -152,7 +152,7 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     let runner_failure = drive_agent_pump(
         Some(runner_future),
         event_rx,
-        Some(Duration::from_millis(25)),
+        Some(Duration::from_millis(50)),
         "AI 运行任务异常中断",
         &mut sink,
     )

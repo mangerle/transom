@@ -1,7 +1,7 @@
 //! 流式输出末尾单块独立 GPUI 子视图：将高频 `TextDelta` / `ReasoningDelta` 重绘隔离在单条末尾消息内。
 //!
 //! 设计原理（Why）：
-//! - 在长对话场景下，若每 25ms 的流式增量都触发整个 `MessageStreamView` 重绘，会连带重建前面上百条
+//! - 在长对话场景下，若每次流式增量都触发整个 `MessageStreamView` 重绘，会连带重建前面上百条
 //!   已定稿消息的 GPUI 元素树与布局；
 //! - 将当前正在流式输出的末尾条目托管给独立的 [`StreamingTailView`] 实体后，延续同一条目的增量
 //!   仅触发本子视图局部 `cx.notify()`，彻底避免历史块陪跑重绘。
@@ -24,6 +24,7 @@ pub(in crate::app::ai) struct StreamingTailView {
     copied_key: Option<String>,
     has_active_terminal: bool,
     callbacks: Option<ChatItemCallbacks>,
+    show_streaming_hint: bool,
 }
 
 impl StreamingTailView {
@@ -34,6 +35,7 @@ impl StreamingTailView {
             copied_key: None,
             has_active_terminal: false,
             callbacks: None,
+            show_streaming_hint: true,
         }
     }
 
@@ -60,13 +62,24 @@ impl StreamingTailView {
     /// 同步末尾流式条目与渲染元数据。
     pub(in crate::app::ai) fn sync(
         &mut self,
-        item: Option<UiChatItem>,
+        mut item: Option<UiChatItem>,
         after_work_group: bool,
         copied_key: Option<String>,
         has_active_terminal: bool,
         callbacks: ChatItemCallbacks,
         cx: &mut Context<Self>,
     ) {
+        if let Some(UiChatItem::AssistantText {
+            text,
+            streaming: true,
+            cached_segments,
+            ..
+        }) = item.as_mut()
+        {
+            cached_segments
+                .get_or_insert_with(StreamingMarkdownCache::default)
+                .update(text);
+        }
         self.item = item;
         self.after_work_group = after_work_group;
         self.copied_key = copied_key;
@@ -79,6 +92,18 @@ impl StreamingTailView {
     pub(in crate::app::ai) fn clear(&mut self, cx: &mut Context<Self>) {
         if self.item.is_some() {
             self.item = None;
+            cx.notify();
+        }
+    }
+
+    /// 工具执行期间隐藏正文“生成中”提示，避免与工作组进度重复。
+    pub(in crate::app::ai) fn set_show_streaming_hint(
+        &mut self,
+        show: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.show_streaming_hint != show {
+            self.show_streaming_hint = show;
             cx.notify();
         }
     }
@@ -139,6 +164,8 @@ impl Render for StreamingTailView {
                 has_active_terminal: self.has_active_terminal,
                 now: chrono::Utc::now(),
                 subagent_task: None,
+                show_streaming_hint: self.show_streaming_hint,
+                show_model_meta: true,
                 p: &p,
             },
             callbacks,

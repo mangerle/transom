@@ -26,6 +26,7 @@ impl MessageStreamView {
         if reset_scroll_lock {
             self.auto_scroll_locked = false;
             self.active_nav_dot = None;
+            self.last_follow_scroll = None;
         }
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);

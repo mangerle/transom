@@ -5,6 +5,7 @@ use transom_core::{AiAppEvent, AiCommand};
 
 use super::AiPanelEvent;
 use super::message_stream_types::{MessageStreamEvent, MessageStreamSnapshot};
+use super::state::DEFAULT_RENDER_WINDOW_BLOCKS;
 use super::view::AiAssistantView;
 use crate::app::spawn_blocking_local;
 
@@ -104,7 +105,7 @@ impl AiAssistantView {
             }
             MessageStreamEvent::LoadOlderMessages => {
                 self.message_stream.update(cx, |stream, cx| {
-                    stream.expand_older_window(160, cx);
+                    stream.expand_older_window(DEFAULT_RENDER_WINDOW_BLOCKS, cx);
                 });
             }
             MessageStreamEvent::ContinueAfterPause => self.continue_after_pause(cx),

@@ -8,7 +8,9 @@ pub(crate) use super::state_types::{
     ActiveAiRun, ActiveAiSessionInfo, ActiveAiSessionKind, AiActivePopup, AiConfigSection,
     AiDrawerTab, AiTargetMode, AiViewUiState, UiChatImage, UiChatItem,
 };
-pub(in crate::app::ai) use stream::MessageStreamModel;
+pub(in crate::app::ai) use stream::{
+    DEFAULT_RENDER_WINDOW_BLOCKS, MessageStreamModel, STREAMING_RENDER_WINDOW_BLOCKS,
+};
 use transom_ai_contracts::{
     AiSettings, ConversationSummary, ExecutionMode, MemorySnapshot, ProviderProtocol, SessionScope,
     ThinkingEffort,

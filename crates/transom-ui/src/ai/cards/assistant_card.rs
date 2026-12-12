@@ -5,6 +5,7 @@ use std::rc::Rc;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement};
 
@@ -22,6 +23,8 @@ pub(super) struct AssistantMessageParams<'a> {
     pub(super) model: Option<&'a str>,
     pub(super) tokens_per_sec: Option<f32>,
     pub(super) streaming: bool,
+    pub(super) show_streaming_hint: bool,
+    pub(super) show_model_meta: bool,
 }
 
 pub(super) fn render_assistant_message(
@@ -36,13 +39,14 @@ pub(super) fn render_assistant_message(
         model,
         tokens_per_sec,
         streaming,
+        show_streaming_hint,
+        show_model_meta,
     } = msg;
     let p = params.p;
     let content = render_markdown_content(MarkdownRenderParams {
         msg_id: id,
         text,
         cached_segments,
-        streaming,
         copied_key: params.copied_key,
         has_active_terminal: params.has_active_terminal,
         p,
@@ -54,7 +58,7 @@ pub(super) fn render_assistant_message(
         .gap(rems(space::XS))
         .child(content);
 
-    if streaming {
+    if streaming && show_streaming_hint {
         col = col.child(
             h_flex()
                 .pt(px(4.0))
@@ -62,14 +66,14 @@ pub(super) fn render_assistant_message(
                 .items_center()
                 .child(
                     div()
-                        .w(px(12.0))
-                        .h(px(12.0))
+                        .w(px(14.0))
+                        .h(px(14.0))
                         .rounded_full()
                         .bg(p.tone.primary_subtle)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(div().w(px(5.0)).h(px(5.0)).rounded_full().bg(p.primary)),
+                        .child(Spinner::new().small().color(p.primary)),
                 )
                 .child(
                     div()
@@ -80,7 +84,7 @@ pub(super) fn render_assistant_message(
         );
     } else {
         let mut meta_bar = h_flex().gap(px(8.0)).items_center();
-        if let Some(m) = model {
+        if show_model_meta && let Some(m) = model {
             meta_bar = meta_bar.child(
                 div()
                     .px(px(6.0))
@@ -92,7 +96,7 @@ pub(super) fn render_assistant_message(
                     .child(m.to_owned()),
             );
         }
-        if let Some(tps) = tokens_per_sec {
+        if show_model_meta && let Some(tps) = tokens_per_sec {
             meta_bar = meta_bar.child(
                 div()
                     .font_family(p.mono_font_family.clone())

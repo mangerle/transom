@@ -6,6 +6,7 @@ pub(in crate::app::ai) mod bulk_matrix;
 pub(in crate::app::ai) mod choice_card;
 pub(in crate::app::ai) mod diff_view;
 pub(in crate::app::ai) mod plan_card;
+mod plan_status;
 pub(in crate::app::ai) mod queue_card;
 pub(in crate::app::ai) mod tool_card;
 pub(in crate::app::ai) mod tool_card_body;
@@ -38,6 +39,10 @@ pub(in crate::app::ai) struct ChatItemRenderParams<'a> {
     pub(in crate::app::ai) now: chrono::DateTime<chrono::Utc>,
     /// 若当前项是 `delegate_task`，则关联对应的实时子代理托管任务状态。
     pub(in crate::app::ai) subagent_task: Option<&'a crate::app::ai::task_bar::UiManagedTask>,
+    /// 是否展示助手正文的“生成中”尾部提示；工具执行中应由工作组接管进度。
+    pub(in crate::app::ai) show_streaming_hint: bool,
+    /// 是否展示模型与速度元信息；任务过程中的中间叙述由工作组统一呈现。
+    pub(in crate::app::ai) show_model_meta: bool,
     pub(in crate::app::ai) p: &'a Palette,
 }
 
@@ -94,6 +99,8 @@ pub(in crate::app::ai) fn render_chat_item(
                 model: model.as_deref(),
                 tokens_per_sec: *tokens_per_sec,
                 streaming: *streaming,
+                show_streaming_hint: params.show_streaming_hint,
+                show_model_meta: params.show_model_meta,
             },
             &params,
             &callbacks,

@@ -89,11 +89,26 @@ pub(in crate::app::ai) fn chat_item_id(item: &UiChatItem) -> &str {
     }
 }
 
-fn is_work_group_item(item: &UiChatItem) -> bool {
-    matches!(
-        item,
-        UiChatItem::Reasoning { .. } | UiChatItem::ToolCard { .. } | UiChatItem::AuditNotice { .. }
-    )
+fn is_process_item(items: &[UiChatItem], index: usize) -> bool {
+    match items.get(index) {
+        Some(
+            UiChatItem::Reasoning { .. }
+            | UiChatItem::ToolCard { .. }
+            | UiChatItem::AuditNotice { .. },
+        ) => true,
+        Some(UiChatItem::AssistantText { .. }) => items[index.saturating_add(1)..]
+            .iter()
+            .take_while(|item| !matches!(item, UiChatItem::UserText { .. }))
+            .any(|item| {
+                matches!(
+                    item,
+                    UiChatItem::Reasoning { .. }
+                        | UiChatItem::ToolCard { .. }
+                        | UiChatItem::AuditNotice { .. }
+                )
+            }),
+        _ => false,
+    }
 }
 
 /// 将扁平的消息流按分段规则聚合：
@@ -106,13 +121,13 @@ pub(in crate::app::ai) fn group_chat_items(
     let mut blocks = Vec::new();
     let mut idx = 0;
     while idx < items.len() {
-        if !is_work_group_item(&items[idx]) {
+        if !is_process_item(items, idx) {
             blocks.push(DisplayBlock::Single(idx));
             idx += 1;
             continue;
         }
         let start = idx;
-        while idx < items.len() && is_work_group_item(&items[idx]) {
+        while idx < items.len() && is_process_item(items, idx) {
             idx += 1;
         }
         let first_id = chat_item_id(&items[start]);
@@ -182,7 +197,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_intermediate_assistant_narrations_outside_work_groups() {
+    fn merges_intermediate_narrations_with_tool_rounds() {
         let mk_assistant = |id: &str, text: &str| UiChatItem::AssistantText {
             id: id.to_owned(),
             text: text.to_owned(),
@@ -219,28 +234,17 @@ mod tests {
             mk_assistant("a3", "最终总结报告。"),
         ];
         let blocks = group_chat_items(&items, false);
-        assert_eq!(blocks.len(), 5);
-        assert!(matches!(blocks[0], DisplayBlock::Single(0)));
+        assert_eq!(blocks.len(), 2);
         assert!(matches!(
-            blocks[1],
+            blocks[0],
             DisplayBlock::WorkGroup {
-                start: 1,
-                end: 3,
-                in_progress: false,
-                ..
-            }
-        ));
-        assert!(matches!(blocks[2], DisplayBlock::Single(3)));
-        assert!(matches!(
-            blocks[3],
-            DisplayBlock::WorkGroup {
-                start: 4,
+                start: 0,
                 end: 5,
                 in_progress: false,
                 ..
             }
         ));
-        assert!(matches!(blocks[4], DisplayBlock::Single(5)));
+        assert!(matches!(blocks[1], DisplayBlock::Single(5)));
     }
 
     #[test]
