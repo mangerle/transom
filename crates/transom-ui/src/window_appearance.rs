@@ -56,15 +56,51 @@ pub(crate) fn window_appearance(cx: &App) -> Option<WindowAppearance> {
 
 /// 把设置里的背景模式映射到窗口管理器的背景处理。
 ///
-/// 窗口背景只有两档：透出桌面（透明）与模糊桌面（毛玻璃）。透明度滑块决定
-/// 界面表面淡到多透，背景模式决定透出来的是桌面本身还是它的模糊版本。
+/// 透明度为 0 时即使模式是“透明”也应走真正的不透明表面：此时没有任何桌面
+/// 内容需要透出，继续创建 alpha surface 只会让 Wayland 合成器执行不必要的
+/// 透明混合，在高分屏和 120Hz 下会显著增加 GPU 成本。滑块调高后再切回透明。
 pub(crate) fn background_appearance(settings: &WindowSettings) -> WindowBackgroundAppearance {
     match settings.window_background {
         WindowBackgroundMode::Blurred => WindowBackgroundAppearance::Blurred,
-        // 不透明与透明都按透明处理：界面表面的不透明度由透明度滑块负责，
-        // 窗口层面必须让桌面透进来，否则滑块调什么都不出效果。
+        WindowBackgroundMode::Opaque | WindowBackgroundMode::Transparent
+            if settings.window_transparency == 0 =>
+        {
+            WindowBackgroundAppearance::Opaque
+        }
         WindowBackgroundMode::Opaque | WindowBackgroundMode::Transparent => {
             WindowBackgroundAppearance::Transparent
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::background_appearance;
+    use gpui_kit::WindowBackgroundAppearance;
+    use transom_core::{WindowBackgroundMode, WindowSettings};
+
+    #[test]
+    fn zero_transparency_uses_opaque_surface() {
+        let mut settings = WindowSettings {
+            window_background: WindowBackgroundMode::Transparent,
+            window_transparency: 0,
+            ..WindowSettings::default()
+        };
+        assert!(matches!(
+            background_appearance(&settings),
+            WindowBackgroundAppearance::Opaque
+        ));
+
+        settings.window_transparency = 30;
+        assert!(matches!(
+            background_appearance(&settings),
+            WindowBackgroundAppearance::Transparent
+        ));
+
+        settings.window_background = WindowBackgroundMode::Blurred;
+        assert!(matches!(
+            background_appearance(&settings),
+            WindowBackgroundAppearance::Blurred
+        ));
     }
 }
