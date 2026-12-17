@@ -4,6 +4,41 @@ use transom_ui_icons::{AppIcon, DomainIcon, UiIcon};
 
 use crate::app::ai::state::UiChatItem;
 
+/// 聚合后的工作组实时执行统计。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app::ai) struct WorkGroupStats {
+    pub(in crate::app::ai) total: usize,
+    pub(in crate::app::ai) running: usize,
+    pub(in crate::app::ai) succeeded: usize,
+    pub(in crate::app::ai) failed: usize,
+    pub(in crate::app::ai) duration_ms: u64,
+}
+
+/// 统计工作组内工具调用的总数、运行中、成功、失败数量与累计耗时。
+pub(in crate::app::ai) fn summarize_work_group_stats(items: &[UiChatItem]) -> WorkGroupStats {
+    let mut stats = WorkGroupStats::default();
+    for item in items {
+        if let UiChatItem::ToolCard {
+            running,
+            ok,
+            duration_ms,
+            ..
+        } = item
+        {
+            stats.total = stats.total.saturating_add(1);
+            if *running {
+                stats.running = stats.running.saturating_add(1);
+            } else if *ok {
+                stats.succeeded = stats.succeeded.saturating_add(1);
+            } else {
+                stats.failed = stats.failed.saturating_add(1);
+            }
+            stats.duration_ms = stats.duration_ms.saturating_add(*duration_ms);
+        }
+    }
+    stats
+}
+
 pub(in crate::app::ai) fn summarize_work_group_compact(items: &[UiChatItem]) -> String {
     let mut cmd_count = 0usize;
     let mut file_count = 0usize;
@@ -88,5 +123,53 @@ pub(in crate::app::ai) fn summarize_tool_activity(
             rust_i18n::t!("ai.wg_ran_commands").to_string(),
         )),
         (false, false) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WorkGroupStats, summarize_work_group_stats};
+    use crate::app::ai::state::UiChatItem;
+
+    fn tool(running: bool, ok: bool, duration_ms: u64) -> UiChatItem {
+        UiChatItem::ToolCard {
+            id: "t".to_owned(),
+            call_id: String::new(),
+            running,
+            tool_name: "remote_exec".to_owned(),
+            host_label: "web-01".to_owned(),
+            risk_label: String::new(),
+            summary: "uptime".to_owned(),
+            output: String::new(),
+            ok,
+            duration_ms,
+            diff_preview: None,
+            revert_target_path: None,
+            revert_backup_path: None,
+        }
+    }
+
+    #[test]
+    fn counts_running_success_and_failure_in_real_time() {
+        let items = vec![
+            tool(false, true, 120),
+            tool(false, false, 80),
+            tool(true, true, 0),
+            UiChatItem::Reasoning {
+                id: "r".to_owned(),
+                text: "分析".to_owned(),
+                streaming: false,
+            },
+        ];
+        assert_eq!(
+            summarize_work_group_stats(&items),
+            WorkGroupStats {
+                total: 3,
+                running: 1,
+                succeeded: 1,
+                failed: 1,
+                duration_ms: 200,
+            }
+        );
     }
 }

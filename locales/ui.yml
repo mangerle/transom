@@ -11237,6 +11237,15 @@ ai:
   work_steps_summary:
     en: "%{done}/%{total} ops"
     zh-CN: "%{done}/%{total} 项"
+  work_stats_running:
+    en: "%{count} running"
+    zh-CN: "%{count} 运行中"
+  work_stats_ok:
+    en: "%{count} ok"
+    zh-CN: "%{count} 成功"
+  work_stats_failed:
+    en: "%{count} failed"
+    zh-CN: "%{count} 失败"
   plan_steps_summary:
     en: "%{done}/%{total} phases"
     zh-CN: "%{done}/%{total} 阶段"

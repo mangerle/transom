@@ -5,8 +5,12 @@
 //! - 单向数据流：父视图经 `sync_snapshot` / `apply_streaming_delta` 向下推送数据，
 //!   交互经 [`MessageStreamEvent`] 向上冒泡，渲染链路严禁 `read_entity` 反向读取。
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gpui_kit::base::TransitionState;
 use gpui_kit::*;
 use transom_core::{AiAppEvent, AiRunStage};
 
@@ -18,6 +22,7 @@ use super::state::{MessageStreamModel, UiChatItem};
 use super::streaming_tail::StreamingTailView;
 use super::task_bar::UiManagedTask;
 use super::work_group::{DisplayBlock, MessageBlockCache, group_chat_items};
+use crate::app::ai::tool_output_scroll::ToolOutputSessions;
 mod pending;
 mod reading;
 mod render;
@@ -45,6 +50,8 @@ pub(in crate::app::ai) struct MessageStreamView {
     pending_reply: Entity<PendingReplyView>,
     last_follow_scroll: Option<Instant>,
     height_cache: HeightCache,
+    tool_outputs: ToolOutputSessions,
+    workgroup_reveals: Rc<RefCell<HashMap<String, TransitionState<f32>>>>,
     pending_anchor: Option<ScrollAnchor>,
     last_layout: Option<LayoutSnapshot>,
     has_new_progress: bool,
@@ -76,6 +83,8 @@ impl MessageStreamView {
             pending_reply,
             last_follow_scroll: None,
             height_cache: new_height_cache(),
+            tool_outputs: ToolOutputSessions::default(),
+            workgroup_reveals: Rc::new(RefCell::new(HashMap::new())),
             pending_anchor: None,
             last_layout: None,
             has_new_progress: false,

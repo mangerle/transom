@@ -18,8 +18,11 @@ use crate::app::ai::message_stream_types::MessageStreamEvent;
 use crate::app::ai::stage::stage_label;
 use crate::app::ai::state::UiChatItem;
 use crate::app::ai::task_bar::UiManagedTask;
+use crate::app::ai::tool_output_scroll::ToolOutputSessions;
 use crate::app::ai::turn_nav::collect_turn_nav_entries;
-use crate::app::ai::work_group::{DisplayBlock, WorkGroupParams, render_work_group};
+use crate::app::ai::work_group::{
+    DisplayBlock, WorkGroupParams, WorkGroupReveal, render_work_group,
+};
 use crate::palette::Palette;
 use crate::theme::tokens::space;
 
@@ -39,6 +42,8 @@ struct VirtualBlockParams<'a> {
     view: Entity<MessageStreamView>,
     active_stage_label: Option<&'a str>,
     live_elapsed: Option<u64>,
+    tool_outputs: ToolOutputSessions,
+    details_reveal: Option<WorkGroupReveal>,
 }
 
 fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
@@ -56,6 +61,7 @@ fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
             code_callbacks: params.code_callbacks,
             palette: params.palette,
             view: params.view,
+            tool_outputs: params.tool_outputs,
         }),
         DisplayBlock::WorkGroup {
             id,
@@ -77,6 +83,8 @@ fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
                     now: params.now,
                     managed_tasks: params.managed_tasks,
                     p: params.palette,
+                    tool_outputs: params.tool_outputs,
+                    details_reveal: params.details_reveal,
                 },
                 move |tid, _, cx| {
                     view.update(cx, |_, cx| {
@@ -90,11 +98,11 @@ fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
 }
 
 impl Render for MessageStreamView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::from(cx);
         let p = &p;
-        let window = self.resolve_virtual_window(self.scroll_handle.bounds().size.height);
-        self.last_layout = Some(snapshot_from_window(&window));
+        let layout = self.resolve_virtual_window(self.scroll_handle.bounds().size.height);
+        self.last_layout = Some(snapshot_from_window(&layout));
 
         let mut msg_list = v_flex()
             .id("ai-msg-stream")
@@ -143,14 +151,24 @@ impl Render for MessageStreamView {
             let copied_key = self.copied_key.as_deref();
             let has_active_terminal = self.has_active_terminal;
 
-            if window.top_spacer > px(0.5) {
-                msg_list = msg_list.child(div().w_full().h(window.top_spacer));
+            if layout.top_spacer > px(0.5) {
+                msg_list = msg_list.child(div().w_full().h(layout.top_spacer));
             }
-            for block_idx in window.start..window.end {
+            for block_idx in layout.start..layout.end {
                 let Some(block) = blocks.get(block_idx) else {
                     continue;
                 };
                 let is_streaming_tail = has_streaming_tail && block_idx + 1 == blocks.len();
+                let details_reveal = if let DisplayBlock::WorkGroup { id, .. } = block {
+                    let expanded = expanded_cards.contains(id);
+                    let progress = self.sample_workgroup_reveal(id, expanded, window, cx);
+                    (expanded || progress > 0.001).then(|| WorkGroupReveal {
+                        id: id.clone(),
+                        progress,
+                    })
+                } else {
+                    None
+                };
                 let el = if is_streaming_tail {
                     self.streaming_tail.clone().into_any_element()
                 } else {
@@ -169,6 +187,8 @@ impl Render for MessageStreamView {
                         view: cx.entity(),
                         active_stage_label: active_stage_label.as_deref(),
                         live_elapsed,
+                        tool_outputs: self.tool_outputs.clone(),
+                        details_reveal,
                     })
                 };
                 let measure_key = block_key(block, items).to_owned();
@@ -187,8 +207,8 @@ impl Render for MessageStreamView {
                         },
                     ));
             }
-            if window.bottom_spacer > px(0.5) {
-                msg_list = msg_list.child(div().w_full().h(window.bottom_spacer));
+            if layout.bottom_spacer > px(0.5) {
+                msg_list = msg_list.child(div().w_full().h(layout.bottom_spacer));
             }
         }
 
@@ -212,7 +232,7 @@ impl Render for MessageStreamView {
                 auto_scroll_locked: self.auto_scroll_locked,
                 active_nav_dot: self.active_nav_dot,
                 has_new_progress: self.has_new_progress,
-                top_visible_block: window.top_visible_block.unwrap_or(0),
+                top_visible_block: layout.top_visible_block.unwrap_or(0),
                 p,
             },
             cx.entity(),

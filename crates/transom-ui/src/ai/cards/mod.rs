@@ -10,6 +10,7 @@ mod plan_status;
 pub(in crate::app::ai) mod queue_card;
 pub(in crate::app::ai) mod tool_card;
 pub(in crate::app::ai) mod tool_card_body;
+pub(in crate::app::ai) mod tool_output_scroll;
 pub(in crate::app::ai) mod work_group;
 pub(in crate::app::ai) mod work_group_model;
 pub(in crate::app::ai) mod work_group_summary;
@@ -28,6 +29,7 @@ use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 pub(in crate::app::ai) use assistant_card::render_streaming_assistant_shell;
 use assistant_card::{AssistantMessageParams, render_assistant_message};
+use tool_output_scroll::ToolOutputSessions;
 
 /// 单条消息项渲染参数。
 pub(in crate::app::ai) struct ChatItemRenderParams<'a> {
@@ -45,6 +47,8 @@ pub(in crate::app::ai) struct ChatItemRenderParams<'a> {
     /// 是否展示模型与速度元信息；任务过程中的中间叙述由工作组统一呈现。
     pub(in crate::app::ai) show_model_meta: bool,
     pub(in crate::app::ai) p: &'a Palette,
+    /// 工具输出滚动会话注册表，按工具卡片稳定 ID 复用自动跟随与上滚锁定状态。
+    pub(in crate::app::ai) tool_outputs: ToolOutputSessions,
 }
 
 /// 卡片展开/收起回调类型。

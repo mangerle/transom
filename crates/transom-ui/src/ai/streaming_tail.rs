@@ -17,6 +17,7 @@ use super::markdown_blocks::{CodeBlockCallbacks, StreamingMarkdownCache};
 use super::message_stream_types::MessageStreamEvent;
 use super::state::UiChatItem;
 use super::streaming_markdown::StreamingMarkdownView;
+use crate::app::ai::tool_output_scroll::ToolOutputSessions;
 use crate::palette::Palette;
 use crate::theme::tokens::space;
 
@@ -215,6 +216,7 @@ impl Render for StreamingTailView {
                     show_streaming_hint: self.show_streaming_hint,
                     show_model_meta: true,
                     p: &p,
+                    tool_outputs: ToolOutputSessions::default(),
                 },
                 callbacks,
             )

@@ -22,6 +22,7 @@ use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
 use super::message_stream_types::MessageStreamEvent;
+use crate::app::ai::tool_output_scroll::ToolOutputSessions;
 
 /// 单条消息块渲染所需的完整数据快照。
 pub(in crate::app::ai) struct SingleBlockRenderParams<'a> {
@@ -37,6 +38,7 @@ pub(in crate::app::ai) struct SingleBlockRenderParams<'a> {
     pub(in crate::app::ai) code_callbacks: CodeBlockCallbacks,
     pub(in crate::app::ai) palette: &'a Palette,
     pub(in crate::app::ai) view: Entity<MessageStreamView>,
+    pub(in crate::app::ai) tool_outputs: ToolOutputSessions,
 }
 
 /// 渲染消息流中的单条独立条目并应用组间间距。
@@ -56,6 +58,7 @@ pub(in crate::app::ai) fn render_single_stream_block(
         code_callbacks,
         palette: p,
         view,
+        tool_outputs,
     } = params;
     let item = &items[item_index];
     let cid = chat_item_id(item).to_owned();
@@ -83,6 +86,7 @@ pub(in crate::app::ai) fn render_single_stream_block(
             show_streaming_hint: true,
             show_model_meta: true,
             p,
+            tool_outputs,
         },
         ChatItemCallbacks {
             on_toggle_expand: Rc::new(move |_, cx| {

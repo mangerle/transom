@@ -1,5 +1,8 @@
 //! 消息流滚动事件、虚拟窗口解析与滚动锚点交互。
 
+use std::time::Duration;
+
+use gpui_kit::base::Transition;
 use gpui_kit::*;
 
 use super::MessageStreamView;
@@ -148,9 +151,34 @@ impl MessageStreamView {
         cx.notify();
     }
 
+    /// 采样指定工作组的展开进度（0 折叠到 1 展开），状态独立于屏幕挂载保持稳定。
+    pub(super) fn sample_workgroup_reveal(
+        &self,
+        id: &str,
+        expanded: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> f32 {
+        let state = {
+            let mut map = self.workgroup_reveals.borrow_mut();
+            map.entry(id.to_owned()).or_default().clone()
+        };
+        let target = if expanded { 1.0 } else { 0.0 };
+        state
+            .sample(
+                target,
+                Transition::new(Duration::from_millis(180)),
+                window,
+                cx,
+            )
+            .value
+    }
+
     /// 将布局缓存与测量缓存回到初始状态（清空/切换模型时调用）。
     pub(super) fn reset_virtual_state(&mut self) {
         self.height_cache.borrow_mut().clear();
+        self.tool_outputs.clear();
+        self.workgroup_reveals.borrow_mut().clear();
         self.pending_anchor = None;
         self.last_layout = None;
         self.has_new_progress = false;

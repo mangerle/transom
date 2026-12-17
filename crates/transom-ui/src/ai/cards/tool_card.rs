@@ -6,6 +6,7 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, DomainIcon, UiIcon};
 
@@ -25,6 +26,7 @@ pub(in crate::app::ai) fn render_tool_card(
     let p = params.p;
     let UiChatItem::ToolCard {
         id,
+        call_id,
         running,
         tool_name,
         host_label,
@@ -52,6 +54,9 @@ pub(in crate::app::ai) fn render_tool_card(
     } else {
         summary.clone()
     };
+    let session_key = if call_id.is_empty() { id } else { call_id };
+    let output_state = params.tool_outputs.session(session_key);
+    output_state.prepare_auto_follow(*running);
 
     let mut header = h_flex()
         .id(SharedString::from(format!("ai-tool-{id}")))
@@ -72,25 +77,18 @@ pub(in crate::app::ai) fn render_tool_card(
                 .gap(px(6.0))
                 .items_center()
                 .overflow_hidden()
-                .child(
+                .child(if *running {
                     div()
                         .flex_shrink_0()
-                        .text_color(if *running {
-                            p.primary
-                        } else if *ok {
-                            p.text.muted
-                        } else {
-                            p.danger
-                        })
-                        .child(
-                            AppIconElement::new(if *running {
-                                AppIcon::Ui(UiIcon::REFRESH)
-                            } else {
-                                tool_row_icon(tool_name)
-                            })
-                            .small(),
-                        ),
-                )
+                        .child(Spinner::new().small().color(p.primary))
+                        .into_any_element()
+                } else {
+                    div()
+                        .flex_shrink_0()
+                        .text_color(if *ok { p.text.muted } else { p.danger })
+                        .child(AppIconElement::new(tool_row_icon(tool_name)).small())
+                        .into_any_element()
+                })
                 .child({
                     let mut title_el = div()
                         .flex_1()
@@ -182,10 +180,18 @@ pub(in crate::app::ai) fn render_tool_card(
     }
     if !params.expanded {
         if *running {
+            let live_handle = output_state.scroll_handle();
+            let live_state = output_state.clone();
             let mut live_box = v_flex()
+                .id(SharedString::from(format!("ai-tool-live-{id}")))
                 .w_full()
                 .max_h(rems(7.5))
-                .overflow_hidden()
+                .track_scroll(&live_handle)
+                .overflow_y_scrollbar()
+                .on_scroll(move |event, _, cx| {
+                    cx.stop_propagation();
+                    live_state.on_scroll(event);
+                })
                 .px(rems(space::SM))
                 .py(rems(space::XS))
                 .gap(px(2.0))
@@ -210,9 +216,15 @@ pub(in crate::app::ai) fn render_tool_card(
             };
             if live_output.trim().is_empty() {
                 live_box = live_box.child(
-                    div()
-                        .text_color(p.text.muted)
-                        .child(rust_i18n::t!("ai.tool_waiting_output").to_string()),
+                    h_flex()
+                        .gap(px(5.0))
+                        .items_center()
+                        .child(Spinner::new().xsmall().color(p.primary))
+                        .child(
+                            div()
+                                .text_color(p.text.muted)
+                                .child(rust_i18n::t!("ai.tool_waiting_output").to_string()),
+                        ),
                 );
             } else {
                 live_box = live_box.child(div().text_color(p.foreground).child(live_output));
@@ -270,12 +282,19 @@ pub(in crate::app::ai) fn render_tool_card(
         );
     }
 
+    let out_handle = output_state.scroll_handle();
+    let out_state = output_state.clone();
     let mut body = v_flex()
         .id(SharedString::from(format!("ai-tool-out-{id}")))
         .w_full()
         .min_h_0()
         .max_h(rems(18.0))
+        .track_scroll(&out_handle)
         .overflow_y_scrollbar()
+        .on_scroll(move |event, _, cx| {
+            cx.stop_propagation();
+            out_state.on_scroll(event);
+        })
         .px(rems(space::SM))
         .py(rems(space::XS))
         .gap(px(4.0))
