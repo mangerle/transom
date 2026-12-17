@@ -10556,12 +10556,18 @@ ai:
   streaming_code:
     en: Streaming…
     zh-CN: 生成中…
-  msg_status_sent:
-    en: Sent
-    zh-CN: 已发送
-  msg_status_waiting:
-    en: Waiting to receive
-    zh-CN: 等待接收
+  msg_status_submitted:
+    en: Submitted
+    zh-CN: 已提交
+  msg_status_accepted:
+    en: Accepted by host
+    zh-CN: 节点已接收
+  msg_status_running:
+    en: Running
+    zh-CN: 已开始执行
+  msg_status_unknown:
+    en: Delivery unconfirmed
+    zh-CN: 投递待确认
   markdown_plain_truncated:
     en: Content is too large and has been switched to plain-text preview; copy the message to view the full content.
     zh-CN: 内容过长，已切换为纯文本预览并截断显示；可复制消息查看完整内容。
@@ -10838,6 +10844,42 @@ ai:
   queue_delete:
     en: Remove from queue
     zh-CN: 从队列移除
+  queue_full_limit:
+    en: "Queue is full (max %{limit}); wait for the current turn or remove an item"
+    zh-CN: "队列已满（最多 %{limit} 条），请等待上一轮结束或撤回队列项"
+  steer_send_failed:
+    en: Failed to submit the follow-up steer message
+    zh-CN: 提交中途引导消息失败
+  queue_item_waiting:
+    en: Waiting for the previous turn to finish
+    zh-CN: 等待上一轮结束
+  queue_item_failed:
+    en: Send failed; draft kept
+    zh-CN: 发送失败，草稿已保留
+  queue_retry:
+    en: Retry sending
+    zh-CN: 重新发送
+  queue_move_up:
+    en: Raise priority
+    zh-CN: 提高优先级
+  queue_move_down:
+    en: Lower priority
+    zh-CN: 降低优先级
+  queue_delivery_unknown_hint:
+    en: Delivery unconfirmed
+    zh-CN: 投递状态待确认
+  queue_delivery_pending:
+    en: No host acceptance received yet; check delivery before retrying
+    zh-CN: 尚未收到节点接收确认，请核对投递后再决定是否重试
+  queue_delivery_probing:
+    en: Checking delivery status…
+    zh-CN: 正在核对投递状态…
+  queue_probe_delivery:
+    en: Check delivery
+    zh-CN: 核对投递
+  queue_probe_not_active:
+    en: Host reports no active run for this request; draft kept
+    zh-CN: 节点未发现该活动运行，已保留草稿
   steer_injected:
     en: Steering instruction injected…
     zh-CN: 已注入中途引导指令…

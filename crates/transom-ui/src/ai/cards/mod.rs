@@ -13,6 +13,7 @@ pub(in crate::app::ai) mod queue_card;
 pub(in crate::app::ai) mod tool_card;
 pub(in crate::app::ai) mod tool_card_body;
 pub(in crate::app::ai) mod tool_output_scroll;
+mod user_delivery;
 pub(in crate::app::ai) mod work_group;
 pub(in crate::app::ai) mod work_group_model;
 pub(in crate::app::ai) mod work_group_summary;
@@ -25,7 +26,6 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
-use crate::app::ai::activity::activity_indicator;
 use crate::app::ai::markdown_blocks::{CodeBlockCallbacks, StreamingMarkdownCache};
 use crate::app::ai::state::{UiChatItem, UserMessageDelivery};
 use crate::palette::Palette;
@@ -234,40 +234,9 @@ fn render_user_bubble(
         .justify_end()
         .items_center()
         .gap(rems(space::XS));
-    match delivery {
-        UserMessageDelivery::None => {}
-        UserMessageDelivery::Sent => {
-            action_row = action_row.child(
-                h_flex()
-                    .gap(rems(space::XS))
-                    .items_center()
-                    .child(
-                        div()
-                            .text_color(p.success)
-                            .child(AppIconElement::new(AppIcon::Ui(UiIcon::CHECK)).small()),
-                    )
-                    .child(
-                        div()
-                            .text_size(rems(typography::CAPTION))
-                            .text_color(p.text.muted)
-                            .child(rust_i18n::t!("ai.msg_status_sent").to_string()),
-                    ),
-            );
-        }
-        UserMessageDelivery::WaitingReceive => {
-            action_row = action_row.child(
-                h_flex()
-                    .gap(rems(space::XS))
-                    .items_center()
-                    .child(activity_indicator(params.reduce_motion, false, p.primary))
-                    .child(
-                        div()
-                            .text_size(rems(typography::CAPTION))
-                            .text_color(p.text.muted)
-                            .child(rust_i18n::t!("ai.msg_status_waiting").to_string()),
-                    ),
-            );
-        }
+    let delivery_el = user_delivery::render_user_delivery_badge(delivery, params.reduce_motion, p);
+    if let Some(el) = delivery_el {
+        action_row = action_row.child(el);
     }
     if !time_label.is_empty() {
         action_row = action_row.child(

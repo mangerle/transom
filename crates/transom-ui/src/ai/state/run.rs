@@ -128,6 +128,7 @@ impl AiPanelState {
             detached: false,
             active_plan: None,
             active_stage: None,
+            pending_delivery: None,
             queued_messages: Vec::new(),
             queue_paused_by_cancel: false,
             pending_interrupt_send: None,
@@ -263,6 +264,7 @@ impl AiPanelState {
                             && task.dto.status == transom_core::AiManagedTaskStatus::Running
                     })
             }
+            AiAppEvent::RunStateProbed { .. } => true,
             AiAppEvent::ContextCompacted {
                 conversation_id, ..
             }

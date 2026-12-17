@@ -11,11 +11,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use transom_core::{AiAppEvent, AiToolCardDto};
+use transom_core::{AiAppEvent, AiRunStage, AiRunState, AiToolCardDto};
 
 use super::super::markdown_blocks::StreamingMarkdownCache;
 use super::super::state_types::{UiChatItem, UserMessageDelivery};
 
+#[path = "stream_delivery.rs"]
+mod stream_delivery;
 #[path = "stream_ops.rs"]
 mod stream_ops;
 
@@ -112,20 +114,6 @@ impl MessageStreamModel {
         }
     }
 
-    /// 清除用户消息上的短暂投递/等待接收状态，返回是否发生变更。
-    pub(in crate::app::ai) fn clear_transient_user_delivery(&mut self) -> bool {
-        let mut changed = false;
-        for item in &mut self.items {
-            if let UiChatItem::UserText { delivery, .. } = item
-                && *delivery != UserMessageDelivery::None
-            {
-                *delivery = UserMessageDelivery::None;
-                changed = true;
-            }
-        }
-        changed
-    }
-
     /// 原地追加流式思考或正文增量；返回本次是否清除了用户消息瞬态状态。
     pub(in crate::app::ai) fn apply_streaming_delta(
         &mut self,
@@ -207,9 +195,31 @@ impl MessageStreamModel {
                         if let Some(new_id) = durable_id {
                             *id = new_id.clone();
                         }
-                        *delivery = UserMessageDelivery::WaitingReceive;
+                        *delivery = UserMessageDelivery::Accepted;
                     }
                 }
+            }
+            AiAppEvent::RunStateChanged {
+                state: AiRunState::Running,
+                ..
+            } => {
+                self.advance_user_delivery(
+                    UserMessageDelivery::Accepted,
+                    UserMessageDelivery::Running,
+                );
+            }
+            AiAppEvent::StageChanged { stage, .. }
+                if !matches!(
+                    stage,
+                    AiRunStage::PreparingContext
+                        | AiRunStage::StartingAcpAgent
+                        | AiRunStage::RestoringAcpSession
+                ) =>
+            {
+                self.advance_user_delivery(
+                    UserMessageDelivery::Accepted,
+                    UserMessageDelivery::Running,
+                );
             }
             AiAppEvent::ReasoningDelta { run_id, delta, .. } => {
                 if self

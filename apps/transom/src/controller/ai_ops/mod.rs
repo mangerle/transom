@@ -118,6 +118,7 @@ pub(in crate::controller) async fn handle_ai_command(
         AiCommand::SendPrompt(_)
         | AiCommand::InlineCommandAssist { .. }
         | AiCommand::CancelRun { .. }
+        | AiCommand::ProbeRun { .. }
         | AiCommand::RespondApproval { .. }
         | AiCommand::ResumeHandoff { .. }
         | AiCommand::RespondTerminalContext { .. }

@@ -236,6 +236,19 @@ pub(super) async fn handle_runtime_and_tasks(
         AiCommand::CancelRun { run_id } => {
             state.ai.run_resources.cancel_run(&run_id);
         }
+        AiCommand::ProbeRun { request_id, run_id } => {
+            let active = state.ai.run_resources.is_run_active(&run_id);
+            super::send_ai_event(
+                &ctx.event_tx,
+                AiAppEvent::RunStateProbed {
+                    request_id,
+                    run_id,
+                    active,
+                },
+                "运行存在性核对结果",
+            )
+            .await;
+        }
         AiCommand::RespondApproval {
             request_id,
             run_generation,

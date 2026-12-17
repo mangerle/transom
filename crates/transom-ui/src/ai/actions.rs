@@ -1,14 +1,9 @@
 //! AI 助手面板会话与消息发送交互动作。
 
-use super::actions_terminal::collect_mentioned_scope_tabs;
-use super::attachments::{ComposerAttachment, pack_attachments_for_request};
-use super::state::{AiActivePopup, AiDrawerTab, UiChatImage, UiChatItem, UserMessageDelivery};
+use super::state::{AiActivePopup, AiDrawerTab};
 use super::view::AiAssistantView;
 use gpui_kit::*;
-use transom_core::{
-    AiCommand, AiHostTargetDto, AiPromptRequest, AiPromptTargetKind, AiRunStage, AppCommand,
-    HostProtection, TabId,
-};
+use transom_core::{AiCommand, TabId};
 
 mod common;
 
@@ -136,171 +131,6 @@ impl AiAssistantView {
         cx.notify();
     }
 
-    pub(super) fn send_prompt_text(&mut self, raw_prompt: String, cx: &mut Context<Self>) {
-        let mut prompt = raw_prompt.trim().to_owned();
-        if self.state.active_run_is_current() {
-            if !prompt.is_empty() || !self.state.composer.pending_attachments.is_empty() {
-                self.handle_running_message(prompt, cx);
-            }
-            return;
-        }
-        self.state.run.queue_paused_by_cancel = false;
-        self.message_stream
-            .update(cx, |stream, cx| stream.reset_and_scroll_bottom(cx));
-        let packed = match pack_attachments_for_request(&self.state.composer.pending_attachments) {
-            Ok(packed) => packed,
-            Err(error) => {
-                self.state.view.status_error = Some(error.user_message());
-                cx.notify();
-                return;
-            }
-        };
-        let images_base64 = packed.images;
-        let attachment_text = packed.text;
-        if prompt.is_empty() {
-            if images_base64.is_empty() && attachment_text.is_none() {
-                return;
-            }
-            prompt = rust_i18n::t!("ai.analyze_attachments_prompt").to_string();
-        }
-        let ui_images: Vec<UiChatImage> = self
-            .state
-            .composer
-            .pending_attachments
-            .iter()
-            .filter_map(|att| match att {
-                ComposerAttachment::Image { base64, thumb, .. } => Some(UiChatImage {
-                    base64: base64.clone(),
-                    thumb: thumb.clone(),
-                }),
-                _ => None,
-            })
-            .collect();
-        self.state.composer.pending_attachments.clear();
-        let primary_tab = self
-            .state
-            .conversation
-            .active_session
-            .as_ref()
-            .map(|s| s.tab_id);
-        for tid in collect_mentioned_scope_tabs(
-            &prompt,
-            &self.state.conversation.connected_sessions,
-            primary_tab,
-        ) {
-            self.state.conversation.extra_scope_tabs.insert(tid);
-        }
-        let run_id = uuid::Uuid::new_v4().to_string();
-        let local_item_id = format!("local-u-{run_id}");
-        let user_item = UiChatItem::UserText {
-            id: local_item_id.clone(),
-            text: prompt.clone(),
-            images: ui_images,
-            timestamp: Some(chrono::Utc::now()),
-            delivery: UserMessageDelivery::Sent,
-        };
-        self.message_stream.update(cx, |stream, cx| {
-            stream.push_item(user_item, cx);
-        });
-        self.state.view.clear_status();
-        self.state.run.active_stage = Some(AiRunStage::PreparingContext);
-
-        let effective_model_id = if let Some(acp_id) = &self.state.config.active_acp_agent_id {
-            self.state
-                .config
-                .settings
-                .acp_agents
-                .iter()
-                .find(|a| &a.id == acp_id)
-                .map(|a| format!("acp:{}", a.default_model))
-                .unwrap_or_else(|| self.state.config.selected_model_id.clone())
-        } else {
-            self.state.config.selected_model_id.clone()
-        };
-
-        let conversation_id = self.state.conversation.active_conversation_id.clone();
-        let req = AiPromptRequest {
-            run_id: run_id.clone(),
-            conversation_id,
-            tab_id: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.tab_id),
-            session_id: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.session_id),
-            target_kind: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.prompt_target_kind())
-                .unwrap_or(AiPromptTargetKind::Global),
-            host_name: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.host_name.clone()),
-            login: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.login.clone()),
-            platform: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.platform.clone()),
-            protection: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.protection)
-                .unwrap_or(HostProtection::Normal),
-            model_id: effective_model_id,
-            effort: self
-                .state
-                .config
-                .selected_effort
-                .map(|e| e.as_str().to_owned()),
-            prompt,
-            images_base64,
-            attachment_text,
-            extra_hosts: self.collect_request_extra_hosts(),
-            acp_agent_id: self.state.config.active_acp_agent_id.clone(),
-            plan_mode: false,
-        };
-        if let Err(err) = self
-            .command_tx
-            .try_send(AppCommand::Ai(Box::new(AiCommand::SendPrompt(Box::new(
-                req,
-            )))))
-        {
-            self.message_stream.update(cx, |stream, cx| {
-                stream.remove_item_by_id(&local_item_id, cx);
-            });
-            self.state.run.active_stage = None;
-            self.state.view.status_error =
-                Some(rust_i18n::t!("ai.send_failed", error = err.to_string()).to_string());
-        } else {
-            self.state.begin_run(
-                run_id,
-                self.state.conversation.active_conversation_id.clone(),
-            );
-        }
-        self.sync_message_stream(true, true, cx);
-        cx.notify();
-    }
-
     pub(super) fn send_from_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.composer_input.read(cx).value().to_string();
         let trimmed = text.trim();
@@ -308,67 +138,28 @@ impl AiAssistantView {
             return;
         }
         let combined = trimmed.to_owned();
-        self.composer_input
-            .update(cx, |i, cx| i.set_value(String::new(), window, cx));
-        self.last_composer_len = 0;
-        self.state.view.active_popup = AiActivePopup::None;
         if combined == "/clear" {
+            self.composer_input
+                .update(cx, |i, cx| i.set_value(String::new(), window, cx));
+            self.last_composer_len = 0;
+            self.state.view.active_popup = AiActivePopup::None;
             self.clear_conversation(cx);
             return;
         }
         if let Some(rest) = combined.strip_prefix("/compact") {
+            self.composer_input
+                .update(cx, |i, cx| i.set_value(String::new(), window, cx));
+            self.last_composer_len = 0;
+            self.state.view.active_popup = AiActivePopup::None;
             self.compact_conversation(rest.trim().to_owned(), cx);
             return;
         }
-        self.send_prompt_text(combined, cx);
-    }
-
-    fn collect_request_extra_hosts(&self) -> Vec<AiHostTargetDto> {
-        let mut hosts: Vec<AiHostTargetDto> = self
-            .state
-            .conversation
-            .connected_sessions
-            .iter()
-            .filter(|s| self.state.conversation.extra_scope_tabs.contains(&s.tab_id))
-            .map(|s| AiHostTargetDto {
-                tab_id: s.tab_id,
-                session_id: s.session_id,
-                host_name: s.host_name.clone(),
-                login: s.login.clone(),
-                platform: s.platform.clone(),
-                protection: s.protection,
-            })
-            .collect();
-        let primary_sid = self
-            .state
-            .conversation
-            .active_session
-            .as_ref()
-            .map(|s| s.session_id);
-        for sid in &self.state.conversation.extra_scope_sessions {
-            if Some(*sid) == primary_sid || hosts.iter().any(|h| h.session_id == *sid) {
-                continue;
-            }
-            if let Some(c) = self.state.composer.mention_candidates.iter().find(|c| {
-                matches!(
-                    c.kind,
-                    super::mention_menu::AiMentionKind::SshHost {
-                        connected: false,
-                        session_id,
-                    } if session_id == *sid
-                )
-            }) {
-                hosts.push(AiHostTargetDto {
-                    tab_id: TabId::new(),
-                    session_id: *sid,
-                    host_name: c.label.clone(),
-                    login: c.detail.clone(),
-                    platform: "linux".to_owned(),
-                    protection: HostProtection::Normal,
-                });
-            }
+        self.state.view.active_popup = AiActivePopup::None;
+        if self.send_prompt_text(combined, cx) {
+            self.composer_input
+                .update(cx, |i, cx| i.set_value(String::new(), window, cx));
+            self.last_composer_len = 0;
         }
-        hosts
     }
 
     pub(super) fn clear_conversation(&mut self, cx: &mut Context<Self>) {

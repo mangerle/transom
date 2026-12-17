@@ -132,6 +132,9 @@ impl AiPanelState {
                 } else {
                     self.bind_run(&run_id, &conversation_id);
                 }
+                if let Some(run) = self.run_by_id_mut(&run_id) {
+                    run.pending_delivery = None;
+                }
                 self.run.background_run_errors.remove(&conversation_id);
                 self.run.background_run_paused.remove(&conversation_id);
                 self.run.background_run_cancelled.remove(&conversation_id);
@@ -375,6 +378,7 @@ impl AiPanelState {
                     }
                 }
             }
+            AiAppEvent::RunStateProbed { .. } => {}
             other @ (AiAppEvent::ManagedTaskStarted(_)
             | AiAppEvent::ManagedTaskOutput { .. }
             | AiAppEvent::ManagedTaskFinished { .. }) => {

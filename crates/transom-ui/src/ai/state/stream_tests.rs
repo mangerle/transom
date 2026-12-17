@@ -210,7 +210,7 @@ fn user_message_delivery_lifecycle_clears_on_first_token() {
         text: "检查服务".to_owned(),
         images: Vec::new(),
         timestamp: None,
-        delivery: UserMessageDelivery::Sent,
+        delivery: UserMessageDelivery::Submitted,
     });
     stream.apply_app_event(
         &AiAppEvent::RunStarted {
@@ -225,7 +225,7 @@ fn user_message_delivery_lifecycle_clears_on_first_token() {
     match &stream.items()[0] {
         UiChatItem::UserText { id, delivery, .. } => {
             assert_eq!(id, "user-entry-1");
-            assert_eq!(*delivery, UserMessageDelivery::WaitingReceive);
+            assert_eq!(*delivery, UserMessageDelivery::Accepted);
         }
         _ => panic!("期望为用户消息"),
     }
@@ -237,4 +237,45 @@ fn user_message_delivery_lifecycle_clears_on_first_token() {
         _ => panic!("期望为用户消息"),
     }
     assert!(!stream.apply_streaming_delta(false, "后续"));
+}
+
+#[test]
+fn delivery_advances_from_accepted_to_running_and_unknown_override() {
+    let mut stream = MessageStreamModel::default();
+    stream.push_item(UiChatItem::UserText {
+        id: "local-u-run-2".to_owned(),
+        text: "巡检".to_owned(),
+        images: Vec::new(),
+        timestamp: None,
+        delivery: UserMessageDelivery::Submitted,
+    });
+    stream.apply_app_event(
+        &AiAppEvent::RunStarted {
+            run_id: "run-2".to_owned(),
+            conversation_id: "c1".to_owned(),
+            title: "巡检".to_owned(),
+            user_entry_id: "entry-2".to_owned(),
+        },
+        None,
+        true,
+    );
+    assert!(matches!(
+        &stream.items()[0],
+        UiChatItem::UserText { delivery, .. } if *delivery == UserMessageDelivery::Accepted
+    ));
+    stream.apply_app_event(
+        &AiAppEvent::RunStateChanged {
+            run_id: "run-2".to_owned(),
+            conversation_id: "c1".to_owned(),
+            state: transom_core::AiRunState::Running,
+        },
+        None,
+        true,
+    );
+    assert!(matches!(
+        &stream.items()[0],
+        UiChatItem::UserText { delivery, .. } if *delivery == UserMessageDelivery::Running
+    ));
+    assert!(stream.set_user_delivery("entry-2", UserMessageDelivery::Unknown));
+    assert!(!stream.set_user_delivery("entry-2", UserMessageDelivery::Unknown));
 }

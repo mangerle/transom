@@ -66,10 +66,12 @@ pub(crate) struct ActiveAiRun {
     pub(crate) active_plan: Option<transom_core::AiPlanDto>,
     /// 属于该运行的当前运行阶段。
     pub(crate) active_stage: Option<transom_core::AiRunStage>,
+    /// 已提交但尚未收到节点启动确认的在途投递草稿。
+    pub(crate) pending_delivery: Option<super::queue::PendingPromptDelivery>,
     /// 属于该运行的排队发送消息。
-    pub(crate) queued_messages: Vec<super::queue_card::QueuedPrompt>,
+    pub(crate) queued_messages: Vec<super::queue::QueuedPrompt>,
     pub(crate) queue_paused_by_cancel: bool,
-    pub(crate) pending_interrupt_send: Option<super::queue_card::QueuedPrompt>,
+    pub(crate) pending_interrupt_send: Option<super::queue::QueuedPrompt>,
     /// 发起该运行时使用的模型名称（后台流式事件渲染用）。
     pub(crate) active_model_name: Option<String>,
 }
@@ -133,10 +135,14 @@ pub(crate) enum UserMessageDelivery {
     /// 已确认或历史消息，不展示瞬态状态。
     #[default]
     None,
-    /// 本地已发送，等待控制平面确认运行启动。
-    Sent,
-    /// 运行已启动，等待模型首字或首个工具事件。
-    WaitingReceive,
+    /// 已提交到控制平面命令通道，等待节点接收。
+    Submitted,
+    /// 节点已接收并登记运行，等待开始执行。
+    Accepted,
+    /// 节点已开始执行该轮，等待首个输出。
+    Running,
+    /// 提交后超过确认时限仍未收到节点启动事件，等待用户核对。
+    Unknown,
 }
 
 /// 消息流中的单条展示项。

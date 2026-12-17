@@ -18,6 +18,7 @@ pub(super) struct AiPanelTasks {
     pub(super) conversation_load: Option<Task<()>>,
     pub(super) memory_load: Option<Task<()>>,
     pub(super) view_state_save: Option<Task<()>>,
+    pub(super) prompt_ack_timeout: Option<Task<()>>,
 }
 
 impl AiAssistantView {
@@ -201,6 +202,15 @@ impl AiAssistantView {
         cx: &mut Context<Self>,
     ) {
         if !self.state.accepts_event(&event) {
+            return;
+        }
+        if let AiAppEvent::RunStateProbed {
+            request_id,
+            run_id,
+            active,
+        } = &event
+        {
+            self.handle_run_state_probed(request_id, run_id, *active, cx);
             return;
         }
         // 高频流式增量仅局部刷新 MessageStreamView 实体或写入后台流缓冲，彻底隔离无关重绘。
@@ -402,14 +412,20 @@ impl AiAssistantView {
             if !self.state.active_run_is_current() {
                 self.send_prompt_text(wake_prompt, cx);
             } else {
-                self.state
-                    .run
-                    .queued_messages
-                    .push(super::queue_card::QueuedPrompt {
-                        id: uuid::Uuid::new_v4().to_string(),
-                        prompt: wake_prompt,
-                        attachments: Vec::new(),
-                    });
+                if self.can_queue_local_prompt() {
+                    self.state
+                        .run
+                        .queued_messages
+                        .push(super::queue::QueuedPrompt::waiting(wake_prompt, Vec::new()));
+                } else {
+                    self.state.view.status_error = Some(
+                        rust_i18n::t!(
+                            "ai.queue_full_limit",
+                            limit = super::queue::MAX_LOCAL_QUEUED_ITEMS
+                        )
+                        .to_string(),
+                    );
+                }
             }
         }
         cx.notify();

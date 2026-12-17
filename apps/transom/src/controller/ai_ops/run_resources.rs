@@ -86,6 +86,11 @@ impl AiRunResources {
         true
     }
 
+    /// 判断指定运行是否仍登记为活动运行。
+    pub(in crate::controller) fn is_run_active(&self, run_id: &str) -> bool {
+        self.inner.lock().runs.contains_key(run_id)
+    }
+
     /// 返回指定运行当前的世代号；不存在的运行返回 0。
     pub(in crate::controller) fn generation_for(&self, run_id: &str) -> u64 {
         self.inner

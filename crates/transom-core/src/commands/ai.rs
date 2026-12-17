@@ -218,6 +218,8 @@ pub enum AiCommand {
     SendPrompt(Box<AiPromptRequest>),
     /// 停止指定运行。
     CancelRun { run_id: String },
+    /// 向控制平面核对指定运行是否仍处于活动状态（用于投递未知时人工确认）。
+    ProbeRun { request_id: String, run_id: String },
     /// 用户对审批卡片做出结构化裁决。
     RespondApproval {
         request_id: String,
@@ -430,6 +432,12 @@ pub enum AiAppEvent {
         run_id: String,
         conversation_id: String,
         state: AiRunState,
+    },
+    /// 对运行存在性的核对结果；`active` 为 true 表示节点仍在执行该运行。
+    RunStateProbed {
+        request_id: String,
+        run_id: String,
+        active: bool,
     },
     AcpInstallStatus {
         agent_id: String,

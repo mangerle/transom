@@ -19,7 +19,7 @@ use super::message_stream_render::build_code_callbacks;
 use super::message_stream_types::{AiStatusBanner, MessageStreamEvent};
 use super::output_pages::OutputPages;
 use super::pending_reply::PendingReplyView;
-use super::state::{MessageStreamModel, UiChatItem};
+use super::state::{MessageStreamModel, UiChatItem, UserMessageDelivery};
 use super::streaming_tail::StreamingTailView;
 use super::task_bar::UiManagedTask;
 use super::work_group::{DisplayBlock, MessageBlockCache, group_chat_items};
@@ -178,6 +178,18 @@ impl MessageStreamView {
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
         cx.notify();
+    }
+
+    /// 更新指定用户消息的投递状态徽标。
+    pub(in crate::app::ai) fn set_user_delivery(
+        &mut self,
+        id: &str,
+        delivery: UserMessageDelivery,
+        cx: &mut Context<Self>,
+    ) {
+        if self.model.set_user_delivery(id, delivery) {
+            cx.notify();
+        }
     }
 
     /// 切换指定卡片或输出块的展开/折叠状态。
