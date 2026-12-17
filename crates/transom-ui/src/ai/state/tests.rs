@@ -90,7 +90,6 @@ fn tool_card_updates_in_place_by_call_id() {
 #[test]
 fn run_started_resets_prior_view_state_with_real_user_entry() {
     use transom_core::AiPlanDto;
-
     let mut state = AiPanelState::default();
     let mut stream = MessageStreamModel::default();
     state.conversation.active_conversation_id = Some("conv-1".to_owned());
@@ -108,7 +107,6 @@ fn run_started_resets_prior_view_state_with_real_user_entry() {
         images: Vec::new(),
         timestamp: None,
     });
-
     apply_event(
         &mut state,
         &mut stream,
@@ -119,9 +117,12 @@ fn run_started_resets_prior_view_state_with_real_user_entry() {
             user_entry_id: "entry-1".to_owned(),
         },
     );
-
     assert!(state.run.active_plan.is_none());
-    assert!(state.run.active_focus.is_none());
+    let expected_focus = rust_i18n::t!("ai.working_default");
+    assert_eq!(
+        state.run.active_focus.as_deref(),
+        Some(expected_focus.as_ref())
+    );
     assert!(state.view.status_panel_expanded);
     assert_eq!(state.conversation.metrics.turns, 1);
     assert!(matches!(
@@ -155,7 +156,6 @@ fn stale_run_and_conversation_events_are_rejected() {
         },
     );
     assert_eq!(stream.item_count(), 1);
-
     apply_event(
         &mut state,
         &mut stream,
@@ -246,7 +246,6 @@ fn background_finish_does_not_clear_current_conversation_view() {
         cancelled: false,
         paused: false,
     });
-
     assert!(!state.has_active_run());
     assert_eq!(state.run.active_focus.as_deref(), Some("当前对话焦点"));
     assert!(state.view.status_error.is_none());

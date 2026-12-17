@@ -18,8 +18,8 @@ use transom_core::AiAppEvent;
 use super::empty_state::render_empty_state;
 use super::markdown_blocks::CodeBlockCallbacks;
 use super::message_stream_render::{
-    SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_single_stream_block,
-    render_status_error_banner, wrap_stream_with_nav_and_scroll,
+    SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_pending_assistant,
+    render_single_stream_block, render_status_error_banner, wrap_stream_with_nav_and_scroll,
 };
 use super::message_stream_types::MessageStreamEvent;
 use super::state::{MessageStreamModel, STREAMING_RENDER_WINDOW_BLOCKS, UiChatItem};
@@ -305,6 +305,9 @@ impl Render for MessageStreamView {
             }));
 
         let mut nav_entries = Vec::new();
+        let is_running = self.is_running;
+        let live_elapsed = self.run_started_at.map(|t| t.elapsed().as_secs());
+        let mut show_pending_assistant = false;
         if self.model.is_empty() {
             let v_quick = cx.entity();
             msg_list = msg_list.child(render_empty_state(
@@ -320,8 +323,6 @@ impl Render for MessageStreamView {
             ));
         } else {
             let code_callbacks = self.cached_code_callbacks(cx);
-            let is_running = self.is_running;
-            let live_elapsed = self.run_started_at.map(|t| t.elapsed().as_secs());
             let items = self.model.items();
             let expanded_cards = self.model.expanded_cards();
             let group_revision = self.model.group_revision();
@@ -366,6 +367,16 @@ impl Render for MessageStreamView {
             let frame_now = chrono::Utc::now();
 
             let has_streaming_tail = self.streaming_tail_block_info().is_some();
+            let has_active_work_group = blocks.iter().any(|block| {
+                matches!(
+                    block,
+                    DisplayBlock::WorkGroup {
+                        in_progress: true,
+                        ..
+                    }
+                )
+            });
+            show_pending_assistant = is_running && !has_streaming_tail && !has_active_work_group;
             let render_end = if has_streaming_tail {
                 blocks.len().saturating_sub(1)
             } else {
@@ -426,6 +437,14 @@ impl Render for MessageStreamView {
             if has_streaming_tail {
                 msg_list = msg_list.child(self.streaming_tail.clone());
             }
+        }
+
+        if show_pending_assistant {
+            msg_list = msg_list.child(render_pending_assistant(
+                self.active_focus.as_deref(),
+                live_elapsed,
+                p,
+            ));
         }
 
         if let Some(err) = &self.status_error {

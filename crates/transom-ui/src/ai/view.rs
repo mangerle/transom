@@ -366,24 +366,6 @@ impl AiAssistantView {
             container = container.child(q_card);
         }
 
-        if self.state.active_run_is_current()
-            && !has_plan_steps
-            && let Some(focus_bar) = super::plan_card::render_running_focus_bar(
-                self.state.run.active_focus.as_deref(),
-                self.state
-                    .run
-                    .active_plan
-                    .as_ref()
-                    .and_then(|pl| pl.focus.as_deref()),
-                self.state
-                    .current_run_started_at()
-                    .map(|time| time.elapsed().as_secs()),
-                p,
-            )
-        {
-            container = container.child(focus_bar);
-        }
-
         container = container.child(self.render_chat_composer(p, cx));
 
         container.into_any_element()

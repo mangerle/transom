@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
@@ -169,6 +170,49 @@ pub(in crate::app::ai) fn build_code_callbacks(
             });
         }),
     }
+}
+
+/// 渲染等待首个模型增量前的助手暂存占位行。
+///
+/// 设计原理（Why）：发送后到首个文本/思考/工具事件之间可能经历会话落盘、
+/// 模型排队或 ACP 子进程初始化，原先只能看到用户消息而没有任何助理侧反馈。
+/// 在消息流末尾放一个带旋转指示的占位行，用户能立即确认请求已进入执行阶段，
+/// 首个流式块出现后该行自动消失。
+pub(in crate::app::ai) fn render_pending_assistant(
+    focus: Option<&str>,
+    elapsed_secs: Option<u64>,
+    p: &Palette,
+) -> AnyElement {
+    let label = focus
+        .map(str::trim)
+        .filter(|focus| !focus.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| rust_i18n::t!("ai.working_default").to_string());
+    let mut row = h_flex()
+        .w_full()
+        .py(rems(space::XS))
+        .gap(px(8.0))
+        .items_center()
+        .child(Spinner::new().small().color(p.primary))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(rems(typography::CAPTION))
+                .text_color(p.text.muted)
+                .child(label),
+        );
+    if let Some(secs) = elapsed_secs.filter(|secs| *secs > 0) {
+        row = row.child(
+            div()
+                .flex_shrink_0()
+                .text_size(rems(typography::CAPTION))
+                .text_color(p.text.disabled)
+                .child(format!("{secs}s")),
+        );
+    }
+    row.into_any_element()
 }
 
 /// 渲染消息流底部的错误或暂停提示横幅。

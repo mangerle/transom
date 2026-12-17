@@ -195,6 +195,5 @@ pub(in crate::app::ai) fn render_plan_card(
 }
 
 pub(in crate::app::ai) use super::plan_status::{
-    StatusPillsParams, render_running_focus_bar, render_scroll_bottom_button,
-    render_status_pills_row,
+    StatusPillsParams, render_scroll_bottom_button, render_status_pills_row,
 };

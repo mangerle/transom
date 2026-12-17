@@ -266,7 +266,9 @@ impl AiPanelState {
                     self.view.status_error = None;
                     self.view.status_paused = false;
                     self.run.active_plan = None;
-                    self.run.active_focus = None;
+                    // 新运行进入控制器阶段即显示默认准备态，直到 runner 发出更具体的
+                    // 焦点或首个文本/思考增量，避免发送后到首字之间完全无反馈。
+                    self.run.active_focus = Some(rust_i18n::t!("ai.working_default").to_string());
                     self.view.status_panel_expanded = true;
                     self.run.tasks_drawer_expanded = false;
                     self.conversation.metrics.turns =

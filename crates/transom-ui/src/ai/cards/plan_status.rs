@@ -1,4 +1,4 @@
-//! AI 底部运行状态条、计划胶囊与滚动到底部按钮。
+//! AI 计划胶囊与滚动到底部按钮。
 
 use gpui_kit::base::h_flex;
 use gpui_kit::component::progress::ProgressCircle;
@@ -8,56 +8,6 @@ use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
-
-/// 渲染运行中的常驻实时活动状态行（独立于任务清单展开态，仅在运行中显示）。
-pub(in crate::app::ai) fn render_running_focus_bar(
-    focus: Option<&str>,
-    plan_focus: Option<&str>,
-    elapsed_secs: Option<u64>,
-    p: &Palette,
-) -> Option<AnyElement> {
-    let status_text = focus
-        .or(plan_focus)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())?;
-    let dur_label = match elapsed_secs {
-        Some(secs) if secs >= 60 => format!("{}m {}s", secs / 60, secs % 60),
-        Some(secs) if secs > 0 => format!("{secs}s"),
-        _ => String::new(),
-    };
-    let mut row = h_flex()
-        .w_full()
-        .px(rems(space::LG))
-        .py(px(4.0))
-        .justify_between()
-        .items_center()
-        .child(
-            h_flex()
-                .flex_1()
-                .gap(px(6.0))
-                .items_center()
-                .overflow_hidden()
-                .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(p.primary))
-                .child(
-                    div()
-                        .flex_1()
-                        .truncate()
-                        .text_size(rems(typography::CAPTION))
-                        .text_color(p.text.muted)
-                        .child(status_text.to_owned()),
-                ),
-        );
-    if !dur_label.is_empty() {
-        row = row.child(
-            div()
-                .flex_shrink_0()
-                .text_size(rems(typography::CAPTION))
-                .text_color(p.text.muted)
-                .child(dur_label),
-        );
-    }
-    Some(row.into_any_element())
-}
 
 /// 渲染消息流底部居中的“滚动到最底部”悬浮圆形按钮。
 pub(in crate::app::ai) fn render_scroll_bottom_button(
