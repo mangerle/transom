@@ -13,11 +13,12 @@ use crate::compaction::estimate_tokens;
 #[cfg(test)]
 use transom_ai_contracts::policy::ToolRisk;
 use transom_ai_contracts::session::SessionScope;
+use transom_ai_contracts::{AiPanelCapability, BUILTIN_TOOL_CATALOG};
 
 /// 当前运行上下文对应的工具装配计划。
 ///
 /// 注册与 Token 估算共用这份布尔计划，避免工具可用条件在两个入口漂移。
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct ToolRegistrationPlan {
     knowledge_search: bool,
     subagent: bool,
@@ -28,11 +29,24 @@ struct ToolRegistrationPlan {
     remote_fs: bool,
     host_tools: bool,
     bulk_tools: bool,
+    allowed_tools: Option<Vec<String>>,
+    allowed_capabilities: Option<Vec<AiPanelCapability>>,
 }
 
 impl ToolRegistrationPlan {
     fn from_context(ctx: &ToolRuntimeContext) -> Self {
         let app_bridge = ctx.caps.app_bridge.is_some();
+        let allowed_tools = ctx.allowed_tools.as_ref().map(|tools| {
+            let mut sorted = tools.clone();
+            sorted.sort();
+            sorted.dedup();
+            sorted
+        });
+        let mut allowed_capabilities = ctx.allowed_capabilities.clone();
+        if let Some(caps) = &mut allowed_capabilities {
+            caps.sort_by_key(|cap| cap.as_str());
+            caps.dedup();
+        }
         Self {
             knowledge_search: ctx.caps.knowledge_searcher.is_some(),
             subagent: ctx.caps.subagent_runner.is_some(),
@@ -47,8 +61,44 @@ impl ToolRegistrationPlan {
             remote_fs: app_bridge || ctx.caps.remote_fs.is_some(),
             host_tools: matches!(ctx.scope, SessionScope::Host(_)) && ctx.locked_session.is_some(),
             bulk_tools: ctx.bulk_hosts.len() >= 2,
+            allowed_tools,
+            allowed_capabilities,
         }
     }
+}
+
+fn tool_capability(name: &str) -> AiPanelCapability {
+    BUILTIN_TOOL_CATALOG
+        .iter()
+        .find(|entry| entry.name == name)
+        .map(|entry| entry.capability)
+        .unwrap_or(AiPanelCapability::CoreTools)
+}
+
+fn tool_name_allowed(
+    allowed_tools: Option<&[String]>,
+    allowed_capabilities: Option<&[AiPanelCapability]>,
+    name: &str,
+) -> bool {
+    if let Some(tools) = allowed_tools
+        && !tools.iter().any(|tool| tool.trim() == name)
+    {
+        return false;
+    }
+    if let Some(caps) = allowed_capabilities
+        && !caps.contains(&tool_capability(name))
+    {
+        return false;
+    }
+    true
+}
+
+fn tool_allowed_by_plan(plan: &ToolRegistrationPlan, name: &str) -> bool {
+    tool_name_allowed(
+        plan.allowed_tools.as_deref(),
+        plan.allowed_capabilities.as_deref(),
+        name,
+    )
 }
 
 static TOOL_SCHEMA_TOKEN_CACHE: LazyLock<Mutex<HashMap<ToolRegistrationPlan, u32>>> =
@@ -174,11 +224,13 @@ macro_rules! for_each_planned_tool {
 }
 
 /// 按实际装配计划构造当前运行可用的工具 Schema（零运行时上下文依赖）。
-fn context_tool_schemas(plan: ToolRegistrationPlan) -> Vec<serde_json::Value> {
+fn context_tool_schemas(plan: &ToolRegistrationPlan) -> Vec<serde_json::Value> {
     let mut schemas = Vec::with_capacity(24);
     macro_rules! push_schema {
         ($($tool_ty:path),+ $(,)?) => {
-            $(schemas.push(<$tool_ty as ToolMetadata>::mcp_schema());)+
+            $(if tool_allowed_by_plan(plan, <$tool_ty as ToolMetadata>::NAME) {
+                schemas.push(<$tool_ty as ToolMetadata>::mcp_schema());
+            })+
         };
     }
     for_each_planned_tool!(plan, push_schema);
@@ -194,7 +246,7 @@ pub fn estimate_tool_schema_tokens(ctx: &ToolRuntimeContext) -> u32 {
     if let Some(tokens) = TOOL_SCHEMA_TOKEN_CACHE.lock().get(&plan).copied() {
         return tokens;
     }
-    let schemas = context_tool_schemas(plan);
+    let schemas = context_tool_schemas(&plan);
     let tokens = serde_json::to_string(&schemas).map_or_else(
         |err| {
             log::warn!("序列化工具 Schema 以估算上下文占用失败: {err}");
@@ -215,7 +267,9 @@ pub fn attach_tools(
     let shared_ctx = std::sync::Arc::new(ctx.clone());
     macro_rules! attach_tool {
         ($($tool_ty:path),+ $(,)?) => {
-            $(builder = builder.tool(<$tool_ty>::new(shared_ctx.clone()));)+
+            $(if tool_allowed_by_plan(&plan, <$tool_ty as ToolMetadata>::NAME) {
+                builder = builder.tool(<$tool_ty>::new(shared_ctx.clone()));
+            })+
         };
     }
     for_each_planned_tool!(plan, attach_tool);
@@ -287,7 +341,8 @@ fn tool_schema_estimate_uses_the_actual_registration_plan() {
         events,
         tokio_util::sync::CancellationToken::new(),
     );
-    let schemas = context_tool_schemas(ToolRegistrationPlan::from_context(&ctx));
+    let plan = ToolRegistrationPlan::from_context(&ctx);
+    let schemas = context_tool_schemas(&plan);
     assert_eq!(schemas.len(), 3, "全局最小上下文只装配三个基础工具");
 
     let first = estimate_tool_schema_tokens(&ctx);
@@ -312,4 +367,35 @@ fn host_scope_trims_unrelated_dev_app_tools_by_prompt() {
 
     let global = AppToolVisibility::for_prompt(&SessionScope::Global, "随便问个问题", None);
     assert_eq!(global, AppToolVisibility::all());
+}
+
+#[cfg(test)]
+#[test]
+fn allowed_tools_and_capabilities_filter_registered_schemas() {
+    let (events, _rx) = tokio::sync::mpsc::channel(4);
+    let mut ctx = ToolRuntimeContext::minimal(
+        SessionScope::Global,
+        events,
+        tokio_util::sync::CancellationToken::new(),
+    );
+    ctx.allowed_tools = Some(vec!["update_plan".to_owned()]);
+    let plan = ToolRegistrationPlan::from_context(&ctx);
+    let schemas = context_tool_schemas(&plan);
+    let names: Vec<&str> = schemas
+        .iter()
+        .filter_map(|schema| schema.get("name").and_then(|value| value.as_str()))
+        .collect();
+    assert_eq!(names, vec!["update_plan"]);
+
+    ctx.allowed_tools = None;
+    ctx.allowed_capabilities = Some(vec![AiPanelCapability::CoreTools]);
+    let plan = ToolRegistrationPlan::from_context(&ctx);
+    let schemas = context_tool_schemas(&plan);
+    let names: Vec<&str> = schemas
+        .iter()
+        .filter_map(|schema| schema.get("name").and_then(|value| value.as_str()))
+        .collect();
+    assert!(names.contains(&"update_plan"));
+    assert!(!names.contains(&"remote_exec"));
+    assert!(!names.contains(&"load_skill"));
 }

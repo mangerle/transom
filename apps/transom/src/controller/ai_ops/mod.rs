@@ -24,6 +24,7 @@ mod mcp_dispatch;
 pub(in crate::controller) mod process;
 mod recovery;
 mod remote_fs_probe;
+mod resources;
 mod run;
 mod run_recorder;
 mod run_resources;
@@ -74,8 +75,10 @@ pub(super) fn load_and_expand_skills(
     store: &transom_store::AiStore,
     raw_prompt: &str,
     disabled_skills: &[String],
+    scope: &transom_core::AiConversationResourceScope,
 ) -> (Option<String>, String, Vec<SkillSummary>) {
-    let skills = store.load_skills_cached(disabled_skills);
+    let mut skills = store.load_skills_cached(disabled_skills);
+    skills.retain(|skill| scope.allows_skill(&skill.id, &skill.command));
     let (active_skill_prompt, effective_prompt) =
         if let Some((skill, rest)) = extract_skill_command(raw_prompt, &skills) {
             let user_text = if rest.is_empty() {
@@ -102,6 +105,15 @@ pub(in crate::controller) async fn handle_ai_command(
     cmd: AiCommand,
 ) {
     match cmd {
+        AiCommand::LoadConversationResources { .. }
+        | AiCommand::SaveConversationResources { .. }
+        | AiCommand::LoadApprovalGrants { .. }
+        | AiCommand::RevokeApprovalGrant { .. }
+        | AiCommand::ClearConversationApprovalGrants { .. }
+        | AiCommand::LoadResourceDiagnostics { .. }
+        | AiCommand::ReadResourceDetail { .. } => {
+            resources::handle_resource_command(state, ctx, cmd).await;
+        }
         AiCommand::LoadGoals { .. }
         | AiCommand::CreateGoal { .. }
         | AiCommand::UpdateGoal { .. }

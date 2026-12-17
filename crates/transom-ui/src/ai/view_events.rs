@@ -383,6 +383,7 @@ impl AiAssistantView {
             } => Some((conversation_id.clone(), leaf_entry_id.clone())),
             _ => None,
         };
+        let settings_saved_ok = matches!(&event, AiAppEvent::SettingsSaved { error: None, .. });
         let forked_conversation = match &event {
             AiAppEvent::ConversationForked {
                 new_conversation_id,
@@ -453,6 +454,9 @@ impl AiAssistantView {
         }
         if let Some(new_conversation_id) = forked_conversation {
             self.refresh_conversations_and_select(new_conversation_id, cx);
+        }
+        if settings_saved_ok && self.state.view.drawer == super::state::AiDrawerTab::Resources {
+            self.load_resources_panel(cx);
         }
         if let Some(wake_prompt) = subagent_wake {
             if !self.state.active_run_is_current() {

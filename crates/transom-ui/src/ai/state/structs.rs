@@ -10,7 +10,10 @@ use transom_ai_contracts::{
     AiSettings, ConversationSummary, ConversationViewState, ExecutionMode, ProviderProtocol,
     ThinkingEffort,
 };
-use transom_core::{AiApprovalDto, AiGoal, AiPlanDto, SessionId, TabId};
+use transom_core::{
+    AiApprovalDto, AiApprovalGrantDto, AiConversationResourceScope, AiGoal, AiPlanDto,
+    AiResourceDiagnostic, SessionId, TabId,
+};
 
 /// 设置、模型选择与 ACP 探测状态。
 #[derive(Default)]
@@ -69,6 +72,14 @@ pub(crate) struct AiConversationUiState {
     pub(crate) search_include_tools: bool,
     /// 最近一次会话内搜索结果。
     pub(crate) search_results: Vec<transom_ai_contracts::SessionSearchHit>,
+    /// 当前会话资源允许范围（技能/工具/MCP/扩展能力强类型白名单）。
+    pub(crate) resource_scope: AiConversationResourceScope,
+    /// 统一资源诊断列表。
+    pub(crate) resource_diagnostics: Vec<AiResourceDiagnostic>,
+    /// 当前会话可见审批授权缓存。
+    pub(crate) approval_grants: Vec<AiApprovalGrantDto>,
+    /// 资源详情读取内容。
+    pub(crate) resource_detail: Option<String>,
 }
 
 impl Default for AiConversationUiState {
@@ -97,6 +108,10 @@ impl Default for AiConversationUiState {
             search_open: false,
             search_include_tools: false,
             search_results: Vec::new(),
+            resource_scope: AiConversationResourceScope::default(),
+            resource_diagnostics: Vec::new(),
+            approval_grants: Vec::new(),
+            resource_detail: None,
         }
     }
 }

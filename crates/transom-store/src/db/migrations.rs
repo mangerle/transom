@@ -11,6 +11,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (3, include_str!("0003_ai_conversation_view_state.sql")),
     (4, include_str!("0004_ai_run_journal.sql")),
     (5, include_str!("0005_ai_goals.sql")),
+    (6, include_str!("0006_ai_conversation_resources.sql")),
 ];
 
 /// 在写连接上按序执行尚未应用的数据库迁移，并确保 `sync_meta` 初始化行存在。

@@ -122,6 +122,10 @@ pub struct ToolRuntimeContext {
     pub caps: ToolCapabilities,
     /// 用于在策略门前解析跨主机目标的元数据解析器。
     pub target_resolver: Option<Arc<dyn ToolTargetResolver>>,
+    /// 会话级工具名白名单；None 表示继承全局可用工具集合。
+    pub allowed_tools: Option<Vec<String>>,
+    /// 会话级面板扩展能力白名单；None 表示允许全部内置能力。
+    pub allowed_capabilities: Option<Vec<transom_ai_contracts::AiPanelCapability>>,
 }
 
 impl ToolRuntimeContext {
@@ -148,6 +152,8 @@ impl ToolRuntimeContext {
             snapshot_store: None,
             caps: ToolCapabilities::default(),
             target_resolver: None,
+            allowed_tools: None,
+            allowed_capabilities: None,
         }
     }
 

@@ -31,6 +31,10 @@ impl AiPanelState {
         self.conversation.history_loaded_entries = 0;
         self.conversation.search_open = false;
         self.conversation.search_results.clear();
+        self.conversation.resource_scope = transom_core::AiConversationResourceScope::default();
+        self.conversation.resource_diagnostics.clear();
+        self.conversation.approval_grants.clear();
+        self.conversation.resource_detail = None;
     }
 
     /// 当前是否处于分支可切换状态。

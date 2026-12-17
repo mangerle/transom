@@ -6,8 +6,9 @@
 use crate::ids::TabId;
 
 use super::ai::{
-    AiApprovalDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto, AiTerminalContextKind,
-    AiToolCardDto, AiTurnMetricsDto, AiUiActionRequest,
+    AiApprovalDto, AiApprovalGrantDto, AiConversationResourceScope, AiManagedTaskDto,
+    AiManagedTaskStatus, AiPlanDto, AiResourceDiagnostic, AiTerminalContextKind, AiToolCardDto,
+    AiTurnMetricsDto, AiUiActionRequest,
 };
 use super::ai_acp::{AcpCapabilities, AcpConfigOption};
 use super::ai_goal::AiGoal;
@@ -144,6 +145,39 @@ pub enum AiAppEvent {
     ConversationForkFailed {
         conversation_id: String,
         error: String,
+    },
+    /// 会话资源允许范围加载结果。
+    ConversationResourcesLoaded {
+        request_id: String,
+        conversation_id: String,
+        scope: Option<AiConversationResourceScope>,
+        error: Option<String>,
+    },
+    /// 会话资源允许范围保存结果。
+    ConversationResourcesUpdated {
+        conversation_id: String,
+        scope: Option<AiConversationResourceScope>,
+        error: Option<String>,
+    },
+    /// 当前会话可见审批授权缓存列表。
+    ApprovalGrantsLoaded {
+        request_id: String,
+        conversation_id: String,
+        grants: Vec<AiApprovalGrantDto>,
+        error: Option<String>,
+    },
+    /// 统一资源诊断列表。
+    ResourceDiagnosticsLoaded {
+        request_id: String,
+        conversation_id: String,
+        items: Vec<AiResourceDiagnostic>,
+        error: Option<String>,
+    },
+    /// 单个资源详情读取结果。
+    ResourceDetailLoaded {
+        request_id: String,
+        content: Option<String>,
+        error: Option<String>,
     },
     AcpInstallStatus {
         agent_id: String,

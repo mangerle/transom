@@ -11504,6 +11504,99 @@ ai:
   chat_search_failed:
     en: "Conversation search failed: %{error}"
     zh-CN: "会话搜索失败：%{error}"
+  resources_button:
+    en: Resources & Permissions
+    zh-CN: 资源与权限
+  resources_title:
+    en: Resource & Permission Diagnostics
+    zh-CN: 资源与权限诊断
+  resources_hint:
+    en: Configure per-session skill, tool, MCP server and capability allowlists, inspect grants and global resource health.
+    zh-CN: 配置会话级技能、工具、MCP Server 与扩展能力白名单，查看授权缓存与全局资源状态。
+  resources_scope_title:
+    en: Session Allowlist
+    zh-CN: 会话资源范围
+  resources_skills:
+    en: Skills
+    zh-CN: 技能
+  resources_tools:
+    en: Tools
+    zh-CN: 工具
+  resources_mcp:
+    en: MCP Servers
+    zh-CN: MCP Server
+  resources_acp:
+    en: ACP Agents
+    zh-CN: ACP Agent
+  resources_capabilities:
+    en: Extension Capabilities
+    zh-CN: 扩展能力白名单
+  resources_approvals:
+    en: Approval Grants
+    zh-CN: 审批授权缓存
+  resources_approvals_empty:
+    en: No cached approval grants for this conversation.
+    zh-CN: 当前会话暂无审批授权缓存。
+  resources_grant_revoke:
+    en: Revoke
+    zh-CN: 撤销
+  resources_grants_clear:
+    en: Clear All
+    zh-CN: 全部清空
+  resources_read:
+    en: Inspect
+    zh-CN: 读取
+  resources_read_close:
+    en: Close Details
+    zh-CN: 关闭详情
+  resources_enable:
+    en: Enable
+    zh-CN: 启用
+  resources_disable:
+    en: Disable
+    zh-CN: 禁用
+  resources_session_allowed:
+    en: Allowed
+    zh-CN: 会话允许
+  resources_session_denied:
+    en: Denied
+    zh-CN: 会话禁止
+  resources_reset_scope:
+    en: Inherit Global Defaults
+    zh-CN: 继承全局默认
+  resources_no_conversation:
+    en: No active conversation; session scope can be configured after sending a message.
+    zh-CN: 当前没有活动会话，发送消息创建会话后即可配置会话资源范围。
+  resources_install:
+    en: Install
+    zh-CN: 安装
+  resources_remove:
+    en: Remove
+    zh-CN: 移除
+  resources_detail_title:
+    en: Resource Details
+    zh-CN: 资源详情
+  resources_degraded:
+    en: Unavailable
+    zh-CN: 不可用
+  resources_add_mcp:
+    en: Add MCP Server
+    zh-CN: 添加 MCP Server
+  resources_mcp_id:
+    en: Server ID
+    zh-CN: 服务标识
+  resources_mcp_name:
+    en: Display Name
+    zh-CN: 显示名称
+  resources_mcp_command:
+    en: Command
+    zh-CN: 启动命令
+  resources_mcp_args:
+    en: Args (space separated)
+    zh-CN: 参数（空格分隔）
+  resources_mcp_invalid:
+    en: MCP server ID and command are required and must be unique.
+    zh-CN: MCP Server 标识与启动命令必填且标识不能重复。
   status_banner_error:
     en: Run failed
     zh-CN: 运行出错

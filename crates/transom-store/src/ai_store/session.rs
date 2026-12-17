@@ -211,6 +211,11 @@ impl AiStore {
                     [conversation_id],
                 )
                 .map_err(|e| map_sql_err("清理 AI 会话目标", e))?;
+                uow.execute(
+                    "DELETE FROM ai_conversation_resource_scopes WHERE conversation_id = ?1",
+                    [conversation_id],
+                )
+                .map_err(|e| map_sql_err("清理 AI 会话资源范围", e))?;
                 if changed > 0 {
                     uow.record_change(
                         "ai_conversation",

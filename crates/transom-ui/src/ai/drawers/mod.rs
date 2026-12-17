@@ -12,6 +12,8 @@ pub(in crate::app::ai) mod model_picker;
 pub(in crate::app::ai) mod model_table;
 pub(in crate::app::ai) mod policy_hooks_actions;
 pub(in crate::app::ai) mod policy_hooks_drawer;
+pub(in crate::app::ai) mod resources_drawer;
+mod resources_rows;
 pub(in crate::app::ai) mod settings_actions;
 pub(in crate::app::ai) mod skills_drawer;
 pub(in crate::app::ai) mod skills_drawer_render;

@@ -26,6 +26,7 @@ mod stage;
 pub mod tools;
 pub mod working_state;
 
+pub use transom_ai_contracts::AiMcpServerConfig;
 pub use transom_ai_contracts::{
     approval, audit, checkpoint, choices, config, error, exec_policy, journal, memory, policy,
     session, skills, thinking,

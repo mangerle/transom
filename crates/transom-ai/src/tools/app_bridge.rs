@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use transom_ai_contracts::AiPanelCapability;
 use transom_ai_contracts::error::ToolError;
 
 /// 软件操作桥接器支持的强类型领域枚举。
@@ -70,6 +71,25 @@ impl AppBridgeDomain {
             Self::RemoteExec => "remote_exec",
             Self::RemoteFs => "remote_fs",
             Self::TransferFile => "transfer_file",
+        }
+    }
+
+    /// 返回该领域对应的面板扩展能力白名单标识。
+    pub const fn capability(self) -> AiPanelCapability {
+        match self {
+            Self::SessionCatalog => AiPanelCapability::SessionCatalog,
+            Self::WorkspaceControl => AiPanelCapability::WorkspaceControl,
+            Self::HostMonitor => AiPanelCapability::HostMonitor,
+            Self::PortForwardOps => AiPanelCapability::PortForward,
+            Self::SftpTransfer => AiPanelCapability::SftpTransfer,
+            Self::ContainerWorkspace => AiPanelCapability::ContainerWorkspace,
+            Self::GitWorkspace => AiPanelCapability::GitWorkspace,
+            Self::ApiClient => AiPanelCapability::ApiClient,
+            Self::AppSettingsOps => AiPanelCapability::Settings,
+            Self::AiMemorySkills => AiPanelCapability::MemorySkills,
+            Self::RemoteExec => AiPanelCapability::RemoteExec,
+            Self::RemoteFs => AiPanelCapability::RemoteFs,
+            Self::TransferFile => AiPanelCapability::TransferFile,
         }
     }
 

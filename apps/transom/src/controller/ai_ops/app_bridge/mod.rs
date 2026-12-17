@@ -29,8 +29,8 @@ use tokio_util::sync::CancellationToken;
 use transom_ai::{AppActionBridge, AppBridgeDomain, SessionScope, ToolError, ToolIoContext};
 use transom_api::{ApiHttpService, ApiProjectStore};
 use transom_core::{
-    AiAppEvent, AiUiActionRequest, AppEvent, BackupService, ConnectionId, GitProjectStore,
-    KnownHostsStore, SecretStore, SessionId, SessionStore, SettingsStore, TabId,
+    AiAppEvent, AiPanelCapability, AiUiActionRequest, AppEvent, BackupService, ConnectionId,
+    GitProjectStore, KnownHostsStore, SecretStore, SessionId, SessionStore, SettingsStore, TabId,
 };
 
 use transom_git::GitConfig;
@@ -165,6 +165,10 @@ pub(in crate::controller) struct AppBridgeTarget {
     pub(in crate::controller) conversation_id: Option<String>,
     /// 当前工具调用归属的会话长期目标 ID。
     pub(in crate::controller) goal_id: Option<String>,
+    /// 会话级面板扩展能力白名单；None 表示允许全部内置能力。
+    pub(in crate::controller) allowed_capabilities: Option<Vec<AiPanelCapability>>,
+    /// 会话级技能白名单；None 表示继承全局启用技能。
+    pub(in crate::controller) allowed_skills: Option<Vec<String>>,
     pub(in crate::controller) current_turn_entry_id: Arc<parking_lot::RwLock<Option<String>>>,
     pub(in crate::controller) headless_remotes:
         crate::controller::ai_ops::control::AiHeadlessRemoteMap,
@@ -219,6 +223,8 @@ impl AppBridgeDeps {
                 active_sftp,
                 conversation_id: None,
                 goal_id: None,
+                allowed_capabilities: None,
+                allowed_skills: None,
                 current_turn_entry_id: Arc::new(parking_lot::RwLock::new(None)),
                 headless_remotes: state.ai.headless_remotes.clone(),
             },
@@ -319,6 +325,18 @@ impl AppActionBridge for ControllerAppActionBridge {
         action: &str,
         args: Value,
     ) -> Result<String, ToolError> {
+        if let Some(allowed) = self.deps.target.allowed_capabilities.as_deref() {
+            let capability = domain.capability();
+            if !allowed.contains(&capability) {
+                return Err(ToolError::ExecutionFailed {
+                    tool: domain.as_str(),
+                    reason: format!(
+                        "当前会话的扩展能力白名单未允许 `{}` 操作",
+                        capability.as_str()
+                    ),
+                });
+            }
+        }
         match domain {
             AppBridgeDomain::SessionCatalog => sessions::handle(self, action, &args).await,
             AppBridgeDomain::WorkspaceControl => {

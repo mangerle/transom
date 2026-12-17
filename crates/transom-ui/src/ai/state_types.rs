@@ -86,6 +86,7 @@ pub(crate) enum AiDrawerTab {
     Memory,
     Skills,
     Goal,
+    Resources,
 }
 
 /// 设置抽屉顶部分区标签。

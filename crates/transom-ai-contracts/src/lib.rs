@@ -85,4 +85,8 @@ pub use skills::{
 pub use thinking::{
     ThinkingEffort, ThinkingSwitch, build_request_params, fallback_effort, request_params,
 };
+pub use transom_core::{
+    AiApprovalGrantDto, AiConversationResourceScope, AiMcpServerConfig, AiPanelCapability,
+    AiResourceDiagnostic, AiResourceKind, AiToolCatalogEntry, BUILTIN_TOOL_CATALOG,
+};
 pub use view_state::ConversationViewState;

@@ -12,6 +12,7 @@ mod goal;
 mod journal;
 mod knowledge;
 mod memory_usage;
+mod resource_scope;
 mod session;
 mod view_state;
 

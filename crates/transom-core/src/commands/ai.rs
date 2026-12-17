@@ -12,6 +12,9 @@ pub use super::ai_goal::{
     AiGoal, AiGoalDraft, AiGoalLink, AiGoalLinkKind, AiGoalStatus, AiGoalStopReason, AiGoalSummary,
     AiGoalTimelineEvent, AiGoalTimelineKind,
 };
+pub use super::ai_resources::{
+    AiApprovalGrantDto, AiConversationResourceScope, AiResourceDiagnostic, AiResourceKind,
+};
 pub use super::ai_run_state::{AiRunState, AiRunStateMachine, AiRunStateTransitionError};
 pub use super::ai_stage::AiRunStage;
 use crate::ids::{SessionId, TabId};
@@ -302,6 +305,48 @@ pub enum AiCommand {
     ForkConversation {
         conversation_id: String,
         entry_id: String,
+    },
+    /// 加载指定会话的资源允许范围。
+    LoadConversationResources {
+        request_id: String,
+        conversation_id: String,
+    },
+    /// 保存指定会话的资源允许范围。
+    SaveConversationResources {
+        request_id: String,
+        conversation_id: String,
+        scope: AiConversationResourceScope,
+    },
+    /// 列出指定会话可见的审批授权缓存。
+    LoadApprovalGrants {
+        request_id: String,
+        conversation_id: String,
+    },
+    /// 撤销指定审批授权前缀。
+    RevokeApprovalGrant {
+        request_id: String,
+        conversation_id: String,
+        namespace: String,
+        host_id: Option<String>,
+        protection: HostProtection,
+        prefix: String,
+    },
+    /// 清空指定会话及其子代理的全部审批授权缓存。
+    ClearConversationApprovalGrants {
+        request_id: String,
+        conversation_id: String,
+    },
+    /// 加载统一资源诊断列表（技能、工具、MCP Server、ACP Agent）。
+    LoadResourceDiagnostics {
+        request_id: String,
+        conversation_id: String,
+    },
+    /// 读取指定资源的完整详情。
+    ReadResourceDetail {
+        request_id: String,
+        conversation_id: String,
+        kind: AiResourceKind,
+        id: String,
     },
     /// 读取全部会话目标快照；`request_id` 用于界面匹配响应。
     LoadGoals { request_id: String },

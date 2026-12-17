@@ -35,6 +35,7 @@ mod queue;
 mod queue_ops;
 mod queue_submit;
 mod request_builder;
+mod resource_actions;
 mod running_tabs;
 mod stage;
 mod state;
@@ -58,7 +59,7 @@ use composer::{
 };
 use drawers::{
     config_drawer, config_drawer_general, config_form, goal_drawer, memory_drawer, model_picker,
-    model_table, policy_hooks_drawer, skills_drawer,
+    model_table, policy_hooks_drawer, resources_drawer, skills_drawer,
 };
 use markdown::{
     blocks as markdown_blocks, code_card as markdown_code_card, links as markdown_links,

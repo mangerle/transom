@@ -37,6 +37,10 @@ pub use commands::{
     SftpCommand, SyncAppEvent, SyncCommand, SystemStats, SystemStatsCapabilities, TerminalAppEvent,
     TerminalCommand, ZmodemAppEvent, ZmodemCommand,
 };
+pub use commands::{
+    AiApprovalGrantDto, AiConversationResourceScope, AiMcpServerConfig, AiPanelCapability,
+    AiResourceDiagnostic, AiResourceKind, AiToolCatalogEntry, BUILTIN_TOOL_CATALOG,
+};
 pub use error::{AppError, ErrorCode, ErrorContext};
 pub use ids::{
     ConnectionId, ContainerRequestId, EngineProfileId, FolderId, ForwardId, GitFolderId,

@@ -66,15 +66,34 @@ fn resolved_cwd(input: &AcpRunInput) -> String {
 }
 
 fn mcp_servers_param(input: &AcpRunInput) -> Value {
-    match &input.mcp_stdio_exe {
-        Some(exe) if !exe.trim().is_empty() => json!([{
+    let mut servers = Vec::with_capacity(input.extra_mcp_servers.len().saturating_add(1));
+    if let Some(exe) = &input.mcp_stdio_exe
+        && !exe.trim().is_empty()
+    {
+        servers.push(json!({
             "name": "transom",
             "command": exe,
             "args": ["--mcp-stdio"],
             "env": []
-        }]),
-        _ => json!([]),
+        }));
     }
+    for server in &input.extra_mcp_servers {
+        if !server.enabled || server.command.trim().is_empty() {
+            continue;
+        }
+        let name = if server.name.trim().is_empty() {
+            server.id.as_str()
+        } else {
+            server.name.trim()
+        };
+        servers.push(json!({
+            "name": name,
+            "command": server.command.trim(),
+            "args": server.args,
+            "env": []
+        }));
+    }
+    Value::Array(servers)
 }
 
 /// 完成 initialize、会话恢复/新建与可选模型切换，返回实际会话信息。
@@ -421,6 +440,7 @@ done
             }),
             session_capture: None,
             mcp_stdio_exe: None,
+            extra_mcp_servers: Vec::new(),
             events,
             execution_mode: Arc::new(RwLock::new(ExecutionMode::AllowAll)),
             protection: HostProtection::Normal,

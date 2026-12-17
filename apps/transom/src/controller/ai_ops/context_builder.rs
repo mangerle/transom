@@ -9,7 +9,7 @@ use transom_ai::{
     AgentEvent, BulkHostTarget, LockedSession, MAX_BULK_TARGETS, ResolvedToolTarget,
     SessionPromptContext, SessionScope, SnapshotBlobStore, ToolRuntimeContext,
 };
-use transom_core::{AiAppEvent, AiPromptRequest, AppEvent};
+use transom_core::{AiAppEvent, AiConversationResourceScope, AiPromptRequest, AppEvent};
 use uuid::Uuid;
 
 use super::app_bridge::{
@@ -46,6 +46,7 @@ pub(super) struct SubagentConfig<'a> {
     pub(super) parent_run_id: &'a str,
     pub(super) goal_id: Option<String>,
     pub(super) goal_context: Option<String>,
+    pub(super) resource_scope: AiConversationResourceScope,
     pub(super) target: &'a transom_ai::ModelTarget,
     pub(super) fast_target: Option<&'a transom_ai::ModelTarget>,
     pub(super) memory: &'a transom_ai::MemorySnapshot,
@@ -69,6 +70,8 @@ pub(super) struct ToolContextBuildParams<'a> {
     pub(super) current_turn_entry_id: Arc<parking_lot::RwLock<Option<String>>>,
     /// 本次运行归属的会话目标 ID，供托管任务与桥接层标注归属。
     pub(super) goal_id: Option<String>,
+    /// 会话级资源范围（工具/技能/MCP/扩展能力白名单）。
+    pub(super) resource_scope: &'a AiConversationResourceScope,
 }
 
 pub(super) fn build_tool_context(
@@ -86,6 +89,7 @@ pub(super) fn build_tool_context(
         subagent_cfg,
         current_turn_entry_id,
         goal_id,
+        resource_scope,
     } = params;
     let mut locked_session = None;
     let mut default_target =
@@ -252,6 +256,8 @@ pub(super) fn build_tool_context(
         .map(|session| session.connection_id);
     bridge_deps.set_owner_run_id(req.run_id.clone());
     bridge_deps.target.goal_id = goal_id;
+    bridge_deps.target.allowed_capabilities = resource_scope.allowed_capabilities.clone();
+    bridge_deps.target.allowed_skills = resource_scope.allowed_skills.clone();
     bridge_deps.target.conversation_id = Some(conversation_id.to_owned());
     bridge_deps.target.current_turn_entry_id = current_turn_entry_id;
     let subagent_runner: Option<Arc<dyn transom_ai::SubagentRunner>> = subagent_cfg.map(|cfg| {
@@ -260,6 +266,7 @@ pub(super) fn build_tool_context(
             goal_service: ctx.goals.clone(),
             goal_id: cfg.goal_id,
             goal_context: cfg.goal_context,
+            resource_scope: cfg.resource_scope,
             target: cfg.target.clone(),
             fast_target: cfg.fast_target.cloned(),
             memory: cfg.memory.clone(),
@@ -311,6 +318,7 @@ pub(super) fn build_tool_context(
             skill_loader: Some(Arc::new(StoreSkillLoader {
                 store: ctx.ai_store.clone(),
                 ai_config: ctx.ai_config.clone(),
+                allowed_skills: resource_scope.allowed_skills.clone(),
             })),
             app_tool_visibility: transom_ai::AppToolVisibility::for_prompt(
                 scope,
@@ -319,6 +327,8 @@ pub(super) fn build_tool_context(
             ),
         },
         target_resolver: Some(target_resolver),
+        allowed_tools: resource_scope.allowed_tools.clone(),
+        allowed_capabilities: resource_scope.allowed_capabilities.clone(),
     }
 }
 

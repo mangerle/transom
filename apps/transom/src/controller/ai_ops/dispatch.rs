@@ -81,6 +81,8 @@ pub(super) struct PreparedRunBase {
     pub(super) goal_prompt: Option<String>,
     /// 重新生成时复用的既有用户消息；普通提问为 None。
     pub(super) reused_user_entry: Option<SessionEntry>,
+    /// 当前会话的资源允许范围（技能/工具/MCP/扩展能力白名单）。
+    pub(super) resource_scope: transom_core::AiConversationResourceScope,
     pub(super) available_skills: Vec<transom_ai::SkillSummary>,
     pub(super) resource_guard: RunResourceGuard,
     pub(super) cancel: CancellationToken,
@@ -155,45 +157,52 @@ pub(super) async fn prepare_run_base(
         .unwrap_or_else(|| req.prompt.clone());
     let disabled = disabled_skills.to_vec();
     let store = ctx.ai_store.clone();
+    let scope_conversation_id = conversation_id.clone();
     let prompt_context = tokio::task::spawn_blocking(move || {
         let memory = if load_memory {
             store.load_memory(host_id_str.as_deref())?
         } else {
             transom_ai::MemorySnapshot::default()
         };
+        let resource_scope = store
+            .load_conversation_resource_scope(&scope_conversation_id)?
+            .unwrap_or_default()
+            .normalized();
         let (active_skill_prompt, effective_prompt, available_skills) =
-            load_and_expand_skills(&store, &prompt_for_skills, &disabled);
+            load_and_expand_skills(&store, &prompt_for_skills, &disabled, &resource_scope);
         Ok::<_, transom_ai::AiError>((
             memory,
             active_skill_prompt,
             effective_prompt,
             available_skills,
+            resource_scope,
         ))
     })
     .await;
-    let (memory, active_skill_prompt, effective_prompt, available_skills) = match prompt_context {
-        Ok(Ok(context)) => context,
-        Ok(Err(err)) => {
-            emit_run_error(
-                ctx,
-                req.run_id.clone(),
-                conversation_id,
-                format!("加载 AI 记忆或技能失败: {err}"),
-            )
-            .await;
-            return None;
-        }
-        Err(err) => {
-            emit_run_error(
-                ctx,
-                req.run_id.clone(),
-                conversation_id,
-                format!("AI 启动准备任务异常: {err}"),
-            )
-            .await;
-            return None;
-        }
-    };
+    let (memory, active_skill_prompt, effective_prompt, available_skills, resource_scope) =
+        match prompt_context {
+            Ok(Ok(context)) => context,
+            Ok(Err(err)) => {
+                emit_run_error(
+                    ctx,
+                    req.run_id.clone(),
+                    conversation_id,
+                    format!("加载 AI 记忆或技能失败: {err}"),
+                )
+                .await;
+                return None;
+            }
+            Err(err) => {
+                emit_run_error(
+                    ctx,
+                    req.run_id.clone(),
+                    conversation_id,
+                    format!("AI 启动准备任务异常: {err}"),
+                )
+                .await;
+                return None;
+            }
+        };
 
     let (goal_id, goal_prompt) = match ctx
         .goals
@@ -258,6 +267,7 @@ pub(super) async fn prepare_run_base(
         goal_id,
         goal_prompt,
         reused_user_entry,
+        resource_scope,
         available_skills,
         resource_guard,
         cancel,
@@ -361,6 +371,7 @@ pub(super) async fn start_ai_run(
         goal_id,
         goal_prompt,
         reused_user_entry,
+        resource_scope,
         available_skills,
         resource_guard,
         cancel,
@@ -414,9 +425,11 @@ pub(super) async fn start_ai_run(
                 execution_mode: execution_mode.clone(),
                 goal_id: goal_id.clone(),
                 goal_context: goal_prompt.clone(),
+                resource_scope: resource_scope.clone(),
             }),
             current_turn_entry_id: current_turn_entry_id.clone(),
             goal_id: goal_id.clone(),
+            resource_scope: &resource_scope,
         },
     );
     let host_label = tool_ctx.host_label();

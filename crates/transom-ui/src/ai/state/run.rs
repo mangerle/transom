@@ -270,7 +270,12 @@ impl AiPanelState {
             | AiAppEvent::GoalActionFailed { .. }
             | AiAppEvent::ConversationBranchSwitched { .. }
             | AiAppEvent::ConversationForked { .. }
-            | AiAppEvent::ConversationForkFailed { .. } => true,
+            | AiAppEvent::ConversationForkFailed { .. }
+            | AiAppEvent::ConversationResourcesLoaded { .. }
+            | AiAppEvent::ConversationResourcesUpdated { .. }
+            | AiAppEvent::ApprovalGrantsLoaded { .. }
+            | AiAppEvent::ResourceDiagnosticsLoaded { .. }
+            | AiAppEvent::ResourceDetailLoaded { .. } => true,
             AiAppEvent::ContextCompacted {
                 conversation_id, ..
             }

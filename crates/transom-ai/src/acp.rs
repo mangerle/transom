@@ -68,6 +68,8 @@ pub struct AcpRunInput {
     /// 会话建立后写入实际外部会话 ID 与目录，供控制平面回写对话绑定。
     pub session_capture: Option<Arc<Mutex<Option<AcpSessionInfo>>>>,
     pub mcp_stdio_exe: Option<String>,
+    /// 按会话白名单筛选后的外部 MCP Server 配置。
+    pub extra_mcp_servers: Vec<transom_ai_contracts::AiMcpServerConfig>,
     pub events: mpsc::Sender<AgentEvent>,
     pub execution_mode: Arc<parking_lot::RwLock<ExecutionMode>>,
     pub protection: HostProtection,

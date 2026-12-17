@@ -176,6 +176,7 @@ pub(super) async fn start_acp_only_run(
         goal_id,
         goal_prompt,
         reused_user_entry,
+        resource_scope,
         resource_guard,
         cancel,
         steer_queue: _,
@@ -198,6 +199,7 @@ pub(super) async fn start_acp_only_run(
             subagent_cfg: None,
             current_turn_entry_id: current_turn_entry_id.clone(),
             goal_id: goal_id.clone(),
+            resource_scope: &resource_scope,
         },
     );
     let host_label = tool_ctx.host_label();
@@ -228,6 +230,19 @@ pub(super) async fn start_acp_only_run(
     if let Some((label, content)) = req.attachment_text.take() {
         effective_prompt.push_str(&format!("\n\n[附件: {label}]\n{content}"));
     }
+    let extra_mcp_servers: Vec<transom_ai::AiMcpServerConfig> = settings
+        .mcp_servers
+        .iter()
+        .filter(|server| server.enabled && resource_scope.allows_mcp(&server.id))
+        .cloned()
+        .collect();
+    let mcp_stdio_exe = if resource_scope.allows_mcp("transom") {
+        std::env::current_exe()
+            .ok()
+            .map(|path| path.display().to_string())
+    } else {
+        None
+    };
     let images_base64 = if let Some(entry) = &reused_user_entry {
         entry_images_base64(entry)
     } else {
@@ -255,9 +270,8 @@ pub(super) async fn start_acp_only_run(
         cwd: None,
         resume,
         session_capture: None,
-        mcp_stdio_exe: std::env::current_exe()
-            .ok()
-            .map(|path| path.display().to_string()),
+        mcp_stdio_exe,
+        extra_mcp_servers,
         events: event_tx,
         execution_mode,
         protection: tool_ctx.protection(),

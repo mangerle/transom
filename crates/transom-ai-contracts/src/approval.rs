@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use transom_core::AiApprovalGrantDto;
 pub use transom_core::HostProtection;
 
 /// 一条审批授权的作用域。
@@ -121,6 +122,59 @@ impl ApprovalGrantStore {
         before.saturating_sub(self.grants.len())
     }
 
+    /// 撤销指定作用域下的单个命令前缀授权；前缀命中返回 true。
+    pub fn revoke_prefix(&mut self, scope: &ApprovalScope, prefix: &str) -> bool {
+        let prefix = prefix.trim();
+        let Some(prefixes) = self.grants.get_mut(scope) else {
+            return false;
+        };
+        let removed = prefixes.remove(prefix);
+        if prefixes.is_empty() {
+            self.grants.remove(scope);
+        }
+        removed
+    }
+
+    /// 列出指定会话命名空间及其子代理命名空间下的全部授权条目（稳定排序）。
+    pub fn list_grants_for_namespace(&self, namespace: &str) -> Vec<AiApprovalGrantDto> {
+        let mut out = Vec::new();
+        for (scope, prefixes) in &self.grants {
+            let current = scope.namespace();
+            let in_scope = current == namespace
+                || current
+                    .strip_prefix(namespace)
+                    .is_some_and(|suffix| suffix.starts_with("::"));
+            if !in_scope {
+                continue;
+            }
+            let mut sorted: Vec<&String> = prefixes.iter().collect();
+            sorted.sort();
+            for prefix in sorted {
+                out.push(AiApprovalGrantDto {
+                    namespace: current.to_owned(),
+                    host_id: scope.host_id().map(str::to_owned),
+                    protection: scope.protection(),
+                    prefix: prefix.clone(),
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            (
+                &a.namespace,
+                &a.host_id,
+                a.prefix.as_str(),
+                format!("{:?}", a.protection),
+            )
+                .cmp(&(
+                    &b.namespace,
+                    &b.host_id,
+                    b.prefix.as_str(),
+                    format!("{:?}", b.protection),
+                ))
+        });
+        out
+    }
+
     /// 清除全部授权，供停机或全局策略变更使用。
     pub fn clear(&mut self) {
         self.grants.clear();
@@ -172,5 +226,21 @@ mod tests {
         );
         assert_eq!(grants.remove_namespace("chat-1"), 2);
         assert_eq!(grants.scope_count(), 1);
+    }
+    #[test]
+    fn lists_and_revokes_scoped_grants() {
+        let mut grants = ApprovalGrantStore::new();
+        let normal = scope("conv-1", "host-1", HostProtection::Normal);
+        let child = normal.child("subagent-1");
+        let other = scope("conv-2", "host-1", HostProtection::Normal);
+        assert!(grants.grant_prefix(&normal, "systemctl restart"));
+        assert!(grants.grant_prefix(&normal, "docker ps"));
+        assert!(grants.grant_prefix(&child, "systemctl restart"));
+        assert!(grants.grant_prefix(&other, "systemctl restart"));
+        let listed = grants.list_grants_for_namespace("conv-1");
+        assert_eq!(listed.len(), 3);
+        assert!(grants.revoke_prefix(&normal, "docker ps"));
+        assert!(!grants.revoke_prefix(&normal, "docker ps"));
+        assert_eq!(grants.list_grants_for_namespace("conv-1").len(), 2);
     }
 }

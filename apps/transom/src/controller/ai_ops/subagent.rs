@@ -34,6 +34,7 @@ pub(in crate::controller) struct ControllerSubagentRunner {
     pub(in crate::controller) goal_service: AiGoalService,
     pub(in crate::controller) goal_id: Option<String>,
     pub(in crate::controller) goal_context: Option<String>,
+    pub(in crate::controller) resource_scope: transom_core::AiConversationResourceScope,
     pub(in crate::controller) target: ModelTarget,
     pub(in crate::controller) fast_target: Option<ModelTarget>,
     pub(in crate::controller) memory: MemorySnapshot,
@@ -197,6 +198,8 @@ impl SubagentRunner for ControllerSubagentRunner {
         );
         tool_ctx.default_target = self.default_target.clone();
         tool_ctx.target_resolver = Some(target_resolver);
+        tool_ctx.allowed_tools = self.resource_scope.allowed_tools.clone();
+        tool_ctx.allowed_capabilities = self.resource_scope.allowed_capabilities.clone();
         tool_ctx.command_timeout = self
             .app_bridge_deps
             .runtime
@@ -210,6 +213,7 @@ impl SubagentRunner for ControllerSubagentRunner {
             skill_loader: Some(Arc::new(StoreSkillLoader {
                 store: self.app_bridge_deps.stores.ai_store.clone(),
                 ai_config: self.app_bridge_deps.stores.ai_config.clone(),
+                allowed_skills: self.resource_scope.allowed_skills.clone(),
             })),
             ..Default::default()
         };

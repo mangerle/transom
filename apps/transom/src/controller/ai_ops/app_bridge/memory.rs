@@ -19,6 +19,25 @@ use super::ControllerAppActionBridge;
 pub(in crate::controller::ai_ops) struct StoreSkillLoader {
     pub(in crate::controller::ai_ops) store: Arc<AiStore>,
     pub(in crate::controller::ai_ops) ai_config: Arc<AiConfigService>,
+    /// 会话级技能白名单；None 表示仅受全局禁用列表限制。
+    pub(in crate::controller::ai_ops) allowed_skills: Option<Vec<String>>,
+}
+
+/// 判断技能是否在会话白名单允许范围内（大小写无关匹配 ID 与命令名）。
+pub(in crate::controller::ai_ops) fn skill_allowed(
+    allowed: Option<&[String]>,
+    id: &str,
+    command: &str,
+) -> bool {
+    let Some(list) = allowed else {
+        return true;
+    };
+    let id = id.trim().trim_start_matches('/').to_ascii_lowercase();
+    let cmd = command.trim().trim_start_matches('/').to_ascii_lowercase();
+    list.iter().any(|item| {
+        let item = item.trim().trim_start_matches('/').to_ascii_lowercase();
+        item == id || item == cmd
+    })
 }
 
 #[async_trait]
@@ -26,6 +45,7 @@ impl SkillLoader for StoreSkillLoader {
     async fn load_skill(&self, name: &str, resource: Option<&str>) -> Result<String, ToolError> {
         let store = self.store.clone();
         let disabled = self.ai_config.snapshot().disabled_skills;
+        let allowed = self.allowed_skills.clone();
         let wanted = name.trim().trim_start_matches('/').to_owned();
         let res_rel = resource
             .map(str::trim)
@@ -36,14 +56,15 @@ impl SkillLoader for StoreSkillLoader {
             let skill = skills
                 .iter()
                 .find(|s| {
-                    s.id.eq_ignore_ascii_case(&wanted)
+                    (s.id.eq_ignore_ascii_case(&wanted)
                         || s.command
                             .trim_start_matches('/')
-                            .eq_ignore_ascii_case(&wanted)
+                            .eq_ignore_ascii_case(&wanted))
+                        && skill_allowed(allowed.as_deref(), &s.id, &s.command)
                 })
                 .ok_or_else(|| ToolError::InvalidArguments {
                     tool: "load_skill",
-                    reason: format!("未找到名为 `{wanted}` 的技能"),
+                    reason: format!("未找到名为 `{wanted}` 的技能或当前会话未允许该技能"),
                 })?;
             if let Some(rel) = res_rel {
                 return read_skill_resource(skill, &rel).map_err(|e| ToolError::ExecutionFailed {
@@ -206,6 +227,7 @@ pub(super) async fn handle_memory_skills(
     let description = args["description"].as_str().unwrap_or("").to_owned();
     let act = action.to_owned();
     let disabled_skills = bridge.deps.stores.ai_config.snapshot().disabled_skills;
+    let allowed_skills = bridge.deps.target.allowed_skills.clone();
 
     tokio::task::spawn_blocking(move || match act.as_str() {
         "read_memory" => {
@@ -262,6 +284,7 @@ pub(super) async fn handle_memory_skills(
             let all = store.load_skills_cached(&disabled_skills);
             let rows: Vec<Value> = all
                 .into_iter()
+                .filter(|s| skill_allowed(allowed_skills.as_deref(), &s.id, &s.command))
                 .map(|s| {
                     json!({
                         "id": s.id,

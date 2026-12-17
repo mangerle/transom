@@ -29,6 +29,7 @@ fn test_input(events: tokio::sync::mpsc::Sender<AgentEvent>) -> AcpRunInput {
         resume: None,
         session_capture: None::<Arc<parking_lot::Mutex<Option<AcpSessionInfo>>>>,
         mcp_stdio_exe: None,
+        extra_mcp_servers: Vec::new(),
         events,
         execution_mode: Arc::new(RwLock::new(ExecutionMode::AllowAll)),
         protection: HostProtection::Normal,

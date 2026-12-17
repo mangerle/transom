@@ -21,6 +21,7 @@ impl AiAssistantView {
         let v_mem = cx.entity();
         let v_skills = cx.entity();
         let v_goal = cx.entity();
+        let v_resources = cx.entity();
         let v_cfg = cx.entity();
         let v_expand = cx.entity();
         let v_close = cx.entity();
@@ -193,6 +194,24 @@ impl AiAssistantView {
                                     cx.notify();
                                 } else {
                                     this.open_goal_drawer(window, cx);
+                                }
+                            });
+                        },
+                    ))
+                    .child(header_icon_btn(
+                        "ai-resources-btn",
+                        AppIcon::Custom(CustomIcon::SHIELD_CHECK),
+                        rust_i18n::t!("ai.resources_button").to_string(),
+                        self.state.view.drawer == AiDrawerTab::Resources,
+                        p,
+                        move |_, cx| {
+                            v_resources.update(cx, |this, cx| {
+                                this.state.view.active_popup = AiActivePopup::None;
+                                if this.state.view.drawer == AiDrawerTab::Resources {
+                                    this.state.view.drawer = AiDrawerTab::Chat;
+                                    cx.notify();
+                                } else {
+                                    this.open_resources_drawer(cx);
                                 }
                             });
                         },

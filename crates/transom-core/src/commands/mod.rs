@@ -8,6 +8,7 @@ mod ai_acp;
 mod ai_events;
 mod ai_goal;
 mod ai_goal_state;
+mod ai_resources;
 mod ai_run_state;
 mod ai_stage;
 mod domain_commands;
@@ -23,6 +24,10 @@ pub use ai::{
     AiProviderCredentialMutation, AiRunStage, AiRunState, AiRunStateMachine,
     AiRunStateTransitionError, AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto,
     AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel,
+};
+pub use ai_resources::{
+    AiApprovalGrantDto, AiConversationResourceScope, AiMcpServerConfig, AiPanelCapability,
+    AiResourceDiagnostic, AiResourceKind, AiToolCatalogEntry, BUILTIN_TOOL_CATALOG,
 };
 
 pub use domain_commands::{

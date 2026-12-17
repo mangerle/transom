@@ -17,6 +17,7 @@ use super::memory_drawer::MemoryFormState;
 use super::message_stream::MessageStreamView;
 use super::message_stream_types::MessageStreamEvent;
 use super::plan_card::{PlanCardParams, render_plan_card};
+use super::resources_drawer::ResourceFormState;
 use super::skills_drawer::{SkillsDrawerEvent, SkillsDrawerView};
 use super::slash_menu::register_slash_key_interceptor;
 use super::state::{AiActivePopup, AiDrawerTab, AiPanelState, ConversationViewState};
@@ -34,6 +35,7 @@ pub(crate) struct AiAssistantView {
     pub(super) approval_feedback_input: Entity<InputState>,
     pub(super) config_form: ConfigFormState,
     pub(super) goal_form: GoalFormState,
+    pub(super) resource_form: ResourceFormState,
     pub(super) memory_form: MemoryFormState,
     pub(super) last_composer_len: usize,
     pub(super) slash_selected_idx: usize,
@@ -99,6 +101,7 @@ impl AiAssistantView {
         });
         let (config_form, form_subs) = ConfigFormState::new(window, cx);
         let goal_form = GoalFormState::new(window, cx);
+        let resource_form = ResourceFormState::new(window, cx);
         let memory_form = MemoryFormState::new(&state.memory.global_markdown, window, cx);
         let approval_feedback_input = cx.new(|cx| {
             InputState::new(window, cx)
@@ -293,6 +296,7 @@ impl AiAssistantView {
             approval_feedback_input,
             config_form,
             goal_form,
+            resource_form,
             memory_form,
             last_composer_len: 0,
             slash_selected_idx: 0,
@@ -423,6 +427,7 @@ impl Render for AiAssistantView {
             AiDrawerTab::Skills => self.skills_drawer.clone().into_any_element(),
             AiDrawerTab::Memory => self.render_memory_body(&p, cx),
             AiDrawerTab::Goal => self.render_goal_body(&p, cx),
+            AiDrawerTab::Resources => self.render_resources_body(&p, cx),
             AiDrawerTab::Chat => self.render_chat_body(&p, cx),
         };
 

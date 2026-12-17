@@ -1,5 +1,6 @@
 //! AI 助手面板的本地状态模型。
 
+pub(crate) use super::mention_menu::{AiMentionCandidate, AiMentionKind};
 pub(crate) use super::state_types::{
     ActiveAiRun, ActiveAiSessionInfo, ActiveAiSessionKind, AiActivePopup, AiConfigSection,
     AiDrawerTab, AiTargetMode, AiViewUiState, ConversationBranchInfo, UiChatImage, UiChatItem,
@@ -7,10 +8,8 @@ pub(crate) use super::state_types::{
 };
 pub(in crate::app::ai) use stream::MessageStreamModel;
 pub(crate) use transom_ai_contracts::ConversationViewState;
-use transom_ai_contracts::{AiSettings, MemorySnapshot, SessionScope};
-use transom_core::{AiAppEvent, AiGoal};
-
-pub(crate) use super::mention_menu::{AiMentionCandidate, AiMentionKind};
+use transom_ai_contracts::{AiSettings, MemorySnapshot};
+use transom_core::AiAppEvent;
 
 /// 一次 AI 事件处理产生、需要视图层继续同步控件的结果。
 #[derive(Default)]
@@ -41,6 +40,7 @@ mod history;
 mod navigation;
 #[cfg(test)]
 mod pause_tests;
+mod queries;
 mod run;
 mod settings;
 #[cfg(test)]
@@ -52,83 +52,7 @@ mod target_scope_tests;
 #[cfg(test)]
 mod tests;
 
-impl AiConversationUiState {
-    /// 根据当前选择模式、活动标签页与已连接会话列表，解析并同步有效主目标会话。
-    ///
-    /// 返回 `true` 表示最终生效的 `active_session` 发生了变化（需要刷新主机记忆）。
-    pub(crate) fn sync_resolved_session(&mut self) -> bool {
-        if let Some(pending_sid) = self.pending_pin_session_id
-            && let Some(found) = self
-                .connected_sessions
-                .iter()
-                .find(|s| s.session_id == pending_sid)
-        {
-            self.target_mode = AiTargetMode::PinnedTab(found.tab_id);
-            self.pending_pin_session_id = None;
-        }
-        if let AiTargetMode::PinnedTab(tid) = self.target_mode
-            && !self.connected_sessions.iter().any(|s| s.tab_id == tid)
-        {
-            self.target_mode = AiTargetMode::FollowActiveTab;
-        }
-        let next_active = match self.target_mode {
-            AiTargetMode::FollowActiveTab => self.workspace_active_session.clone(),
-            AiTargetMode::GlobalOnly => None,
-            AiTargetMode::PinnedTab(tid) => self
-                .connected_sessions
-                .iter()
-                .find(|s| s.tab_id == tid)
-                .cloned(),
-        };
-        let primary_tab = next_active.as_ref().map(|s| s.tab_id);
-        let primary_sid = next_active.as_ref().map(|s| s.session_id);
-        self.extra_scope_tabs.retain(|tid| {
-            Some(*tid) != primary_tab && self.connected_sessions.iter().any(|s| s.tab_id == *tid)
-        });
-        // 若已保存会话已在终端中打开，从静默协同集合移除，避免重复；未打开的继续保留
-        self.extra_scope_sessions.retain(|sid| {
-            Some(*sid) != primary_sid
-                && !self.connected_sessions.iter().any(|s| s.session_id == *sid)
-        });
-        if self.active_session == next_active {
-            return false;
-        }
-        self.active_session = next_active;
-        true
-    }
-}
-
 impl AiPanelState {
-    /// 返回当前对话绑定的长期目标（若存在）。
-    pub(crate) fn active_goal(&self) -> Option<&AiGoal> {
-        let conversation_id = self.conversation.active_conversation_id.as_deref()?;
-        self.conversation.goals.get(conversation_id)
-    }
-
-    /// 返回指定对话绑定的长期目标（若存在）。
-    pub(crate) fn goal_for_conversation(&self, conversation_id: &str) -> Option<&AiGoal> {
-        self.conversation.goals.get(conversation_id)
-    }
-
-    /// 当前对话的作用域。
-    pub(crate) fn current_scope(&self) -> SessionScope {
-        match &self.conversation.active_session {
-            Some(session) => match session.kind {
-                ActiveAiSessionKind::Ssh => SessionScope::Host(session.session_id.to_string()),
-                ActiveAiSessionKind::Local => SessionScope::Local,
-            },
-            None => SessionScope::Global,
-        }
-    }
-
-    /// 当前选中的模型显示名称。
-    pub(crate) fn active_model_name(&self) -> Option<String> {
-        self.config
-            .settings
-            .resolve_model(&self.config.selected_model_id)
-            .map(|(_, m)| m.name.clone())
-    }
-
     /// 消费来自控制平面的流式事件并更新会话元状态与运行态。
     pub(crate) fn apply_app_event(&mut self, event: AiAppEvent) -> AiEventOutcome {
         if !self.accepts_event(&event) {
@@ -465,6 +389,83 @@ impl AiPanelState {
                 }
             }
             AiAppEvent::ConversationForked { .. } => {}
+            AiAppEvent::ConversationResourcesLoaded {
+                conversation_id,
+                scope,
+                error,
+                ..
+            } => {
+                let relevant = self
+                    .conversation
+                    .active_conversation_id
+                    .as_deref()
+                    .is_none_or(|cid| cid == conversation_id);
+                if let Some(message) = error.filter(|text| !text.trim().is_empty()) {
+                    if relevant {
+                        self.view.status_error = Some(message);
+                    }
+                } else if relevant {
+                    self.conversation.resource_scope = scope.unwrap_or_default();
+                }
+            }
+            AiAppEvent::ConversationResourcesUpdated {
+                conversation_id,
+                scope,
+                error,
+            } => {
+                if let Some(message) = error.filter(|text| !text.trim().is_empty()) {
+                    if self.conversation_is_current(&conversation_id) {
+                        self.view.status_error = Some(message);
+                    }
+                } else if self.conversation_is_current(&conversation_id) {
+                    self.conversation.resource_scope = scope.unwrap_or_default();
+                }
+            }
+            AiAppEvent::ApprovalGrantsLoaded {
+                conversation_id,
+                grants,
+                error,
+                ..
+            } => {
+                let relevant = self
+                    .conversation
+                    .active_conversation_id
+                    .as_deref()
+                    .is_none_or(|cid| cid == conversation_id);
+                if let Some(message) = error.filter(|text| !text.trim().is_empty()) {
+                    if relevant {
+                        self.view.status_error = Some(message);
+                    }
+                } else if relevant {
+                    self.conversation.approval_grants = grants;
+                }
+            }
+            AiAppEvent::ResourceDiagnosticsLoaded {
+                conversation_id,
+                items,
+                error,
+                ..
+            } => {
+                let relevant = self
+                    .conversation
+                    .active_conversation_id
+                    .as_deref()
+                    .is_none_or(|cid| cid == conversation_id);
+                if let Some(message) = error.filter(|text| !text.trim().is_empty()) {
+                    if relevant {
+                        self.view.status_error = Some(message);
+                    }
+                } else if relevant {
+                    self.conversation.resource_diagnostics = items;
+                }
+            }
+            AiAppEvent::ResourceDetailLoaded { content, error, .. } => {
+                if let Some(message) = error.filter(|text| !text.trim().is_empty()) {
+                    self.view.status_error = Some(message);
+                } else {
+                    self.conversation.resource_detail = content;
+                }
+            }
             other @ (AiAppEvent::ManagedTaskStarted(_)
             | AiAppEvent::ManagedTaskOutput { .. }
             | AiAppEvent::ManagedTaskFinished { .. }) => {

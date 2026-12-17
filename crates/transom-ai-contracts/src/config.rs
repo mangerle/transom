@@ -176,6 +176,9 @@ pub struct AiSettings {
     pub active_acp_agent_id: Option<String>,
     #[serde(default = "default_response_language")]
     pub response_language: String,
+    /// 外部 MCP Server 配置；可按会话白名单下发给 ACP 会话。
+    #[serde(default)]
+    pub mcp_servers: Vec<transom_core::AiMcpServerConfig>,
     #[serde(default)]
     pub disabled_skills: Vec<String>,
     #[serde(default)]
@@ -221,6 +224,7 @@ impl Default for AiSettings {
             acp_agents: Vec::new(),
             active_acp_agent_id: None,
             response_language: default_response_language(),
+            mcp_servers: Vec::new(),
             disabled_skills: Vec::new(),
             exec_policy_rules: Vec::new(),
             hooks: Vec::new(),
