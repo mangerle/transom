@@ -1,6 +1,8 @@
 //! AI 会话统计、Token 用量与上下文占用模型及格式化辅助函数。
 
-use transom_ai_contracts::{ChatRole, SessionEntry, SessionEntryKind, estimate_tokens};
+use transom_ai_contracts::{
+    COMPACTION_SUMMARY_PREFIX, ChatRole, SessionEntry, SessionEntryKind, estimate_tokens,
+};
 use transom_core::AiTurnMetricsDto;
 
 /// 当前会话及今日/本月的实时推理指标。
@@ -74,10 +76,9 @@ impl AiSessionMetrics {
                                     self.ttft_ms_sum = self.ttft_ms_sum.saturating_add(ttft);
                                     self.ttft_samples = self.ttft_samples.saturating_add(1);
                                 }
-                                if let Some(context_tokens) = u.context_tokens {
-                                    if context_tokens > 0 {
-                                        self.last_context_tokens = u64::from(context_tokens);
-                                    }
+                                if let Some(breakdown) = &u.context_breakdown {
+                                    self.last_context_tokens = u64::from(breakdown.used_tokens);
+                                    self.last_breakdown = Some(breakdown.clone());
                                 } else {
                                     let turn_ctx = u.input_tokens.saturating_add(u.output_tokens);
                                     if turn_ctx > 0 {
@@ -104,9 +105,18 @@ impl AiSessionMetrics {
                         .saturating_add(u64::from(estimate_tokens(summary)))
                         .saturating_add(u64::from(estimate_tokens(output)));
                 }
-                SessionEntryKind::Compaction { summary, .. } => {
-                    fallback_tokens =
-                        fallback_tokens.saturating_add(u64::from(estimate_tokens(summary)));
+                SessionEntryKind::Compaction {
+                    summary,
+                    context_breakdown,
+                    ..
+                } => {
+                    fallback_tokens = fallback_tokens.saturating_add(u64::from(estimate_tokens(
+                        &format!("{COMPACTION_SUMMARY_PREFIX}{summary}"),
+                    )));
+                    if let Some(breakdown) = context_breakdown {
+                        self.last_context_tokens = u64::from(breakdown.used_tokens);
+                        self.last_breakdown = Some(breakdown.clone());
+                    }
                 }
                 SessionEntryKind::Attachment { content, .. } => {
                     fallback_tokens =
@@ -138,8 +148,7 @@ impl AiSessionMetrics {
             .saturating_add(dto.cached_input_tokens);
         self.output_tokens = self.output_tokens.saturating_add(dto.output_tokens);
         if let Some(breakdown) = &dto.context_breakdown {
-            self.last_context_tokens = u64::from(breakdown.used_tokens);
-            self.last_breakdown = Some(breakdown.clone());
+            self.apply_context_breakdown(breakdown.clone());
         } else {
             let turn_ctx = dto.input_tokens.saturating_add(dto.output_tokens);
             if turn_ctx > 0 {
@@ -171,6 +180,15 @@ impl AiSessionMetrics {
 
     pub(crate) fn avg_ttft_ms(&self) -> Option<u64> {
         self.ttft_ms_sum.checked_div(u64::from(self.ttft_samples))
+    }
+
+    /// 应用后端推送的最新上下文统计快照（回合结束或手动压缩完成时）。
+    pub(crate) fn apply_context_breakdown(
+        &mut self,
+        breakdown: transom_core::AiContextBreakdownDto,
+    ) {
+        self.last_context_tokens = u64::from(breakdown.used_tokens);
+        self.last_breakdown = Some(breakdown);
     }
 
     pub(crate) fn context_percent(&self, context_window: u32) -> u64 {
@@ -297,7 +315,7 @@ mod tests {
                         output_tokens: 1_000,
                         model_duration_ms: 1_600,
                         ttft_ms: Some(240),
-                        context_tokens: None,
+                        context_breakdown: None,
                     }),
                 },
             ),
@@ -362,6 +380,73 @@ fn provider_breakdown_is_authoritative_over_input_output_sum() {
     );
     assert_eq!(m.last_context_tokens, 1_350);
     assert_eq!(m.context_percent(10_000), 13);
-    let breakdown = m.last_breakdown.as_ref().expect("应保存拆解");
+    let breakdown = m
+        .last_breakdown
+        .as_ref()
+        .expect("breakdown should be stored");
     assert_eq!(breakdown.component_sum(), breakdown.used_tokens);
+}
+
+#[cfg(test)]
+#[test]
+fn restores_compacted_context_snapshot_and_usage_breakdown() {
+    use transom_ai_contracts::TurnUsageRecord;
+    use transom_core::{AiContextBreakdownDto, AiContextUsageSource};
+
+    let message_breakdown = AiContextBreakdownDto {
+        used_tokens: 9_000,
+        system_tokens: 300,
+        memory_tokens: 0,
+        tools_tokens: 400,
+        history_tokens: 8_000,
+        tool_output_tokens: 300,
+        image_tokens: 0,
+        other_tokens: 0,
+        context_window: 16_000,
+        source: AiContextUsageSource::ProviderCalibrated,
+    };
+    let compacted_breakdown = AiContextBreakdownDto {
+        used_tokens: 1_200,
+        system_tokens: 300,
+        memory_tokens: 0,
+        tools_tokens: 400,
+        history_tokens: 500,
+        tool_output_tokens: 0,
+        image_tokens: 0,
+        other_tokens: 0,
+        context_window: 16_000,
+        source: AiContextUsageSource::Estimated,
+    };
+    let entries = vec![
+        SessionEntry::new(
+            None,
+            SessionEntryKind::Message {
+                role: ChatRole::Assistant,
+                text: "before compaction".to_owned(),
+                images: Vec::new(),
+                model: None,
+                tokens_per_sec: None,
+                usage: Some(TurnUsageRecord {
+                    input_tokens: 8_000,
+                    cached_input_tokens: 0,
+                    output_tokens: 1_000,
+                    model_duration_ms: 0,
+                    ttft_ms: None,
+                    context_breakdown: Some(message_breakdown),
+                }),
+            },
+        ),
+        SessionEntry::new(
+            None,
+            SessionEntryKind::Compaction {
+                summary: "compacted summary".to_owned(),
+                first_kept_entry_id: String::new(),
+                context_breakdown: Some(compacted_breakdown.clone()),
+            },
+        ),
+    ];
+    let mut metrics = AiSessionMetrics::default();
+    metrics.restore_from_entries(&entries);
+    assert_eq!(metrics.last_context_tokens, 1_200);
+    assert_eq!(metrics.last_breakdown, Some(compacted_breakdown));
 }

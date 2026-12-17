@@ -20,6 +20,7 @@ use crate::compaction::{
     HISTORY_TOOL_OUTPUT_CHAR_LIMIT, entries_since_last_compaction, estimate_tokens,
     truncate_tool_output,
 };
+use transom_ai_contracts::COMPACTION_SUMMARY_PREFIX;
 
 /// 单张图片进入上下文时的保守 Token 估算（供应商未上报用量时使用）。
 pub const IMAGE_TOKEN_ESTIMATE: u32 = 1024;
@@ -125,7 +126,7 @@ impl ContextBudgetTracker {
                 }
             }
             SessionEntryKind::Compaction { summary, .. } => {
-                let rendered = format!("[早期对话压缩摘要]\n{summary}");
+                let rendered = format!("{COMPACTION_SUMMARY_PREFIX}{summary}");
                 self.history_tokens = estimate_tokens(&rendered);
                 self.tool_output_tokens = 0;
             }
@@ -305,6 +306,62 @@ fn build_dto(
     }
 }
 
+/// 手动压缩完成后，基于压缩前快照重新计算压缩后的上下文统计。
+///
+/// 设计原理（Why）：
+/// - 手动压缩只追加一个 `Compaction` 节点，不触发新的模型调用，因此没有供应商用量可校准；
+/// - Rig 上下文在压缩后只剩“系统提示词 + 记忆 + 工具定义 + 压缩摘要”，历史工具输出与
+///   图片被清空，系统/记忆/工具沿用压缩前已校准的分项值；
+/// - ACP 外部 Agent 的上下文由其自行管理，本地压缩不会改变外部上下文，直接保留原快照；
+/// - 结果标记为本地估算来源，直到下一轮模型调用用真实用量再次校准。
+pub fn context_breakdown_after_compaction(
+    previous: Option<&AiContextBreakdownDto>,
+    summary: &str,
+    context_window: u32,
+) -> AiContextBreakdownDto {
+    let Some(previous) = previous else {
+        let rendered = format!("{COMPACTION_SUMMARY_PREFIX}{summary}");
+        let history_tokens = estimate_tokens(&rendered);
+        return build_dto(
+            history_tokens,
+            [0, 0, 0, history_tokens, 0, 0],
+            0,
+            context_window.max(1),
+            AiContextUsageSource::Estimated,
+        );
+    };
+    let external_acp = previous.other_tokens > 0
+        || (previous.system_tokens == 0
+            && previous.memory_tokens == 0
+            && previous.tools_tokens == 0
+            && previous.used_tokens > 0);
+    if external_acp {
+        return previous.clone();
+    }
+    let rendered = format!("{COMPACTION_SUMMARY_PREFIX}{summary}");
+    let history_tokens = estimate_tokens(&rendered);
+    let parts = [
+        previous.system_tokens,
+        previous.memory_tokens,
+        previous.tools_tokens,
+        history_tokens,
+        0,
+        0,
+    ];
+    let used_tokens = parts.iter().copied().fold(0u32, u32::saturating_add);
+    build_dto(
+        used_tokens,
+        parts,
+        0,
+        if previous.context_window > 0 {
+            previous.context_window
+        } else {
+            context_window.max(1)
+        },
+        AiContextUsageSource::Estimated,
+    )
+}
+
 /// 生成本地结构化压缩摘要（支持附带用户指定的保留重点 `focus_instructions`）。
 pub fn build_local_compaction_summary(
     entries: &[&SessionEntry],
@@ -362,6 +419,7 @@ mod tests {
         AcpContextSeed, ContextBudgetTracker, ContextTurnUsage, IMAGE_TOKEN_ESTIMATE,
         RigContextSeed,
     };
+    use transom_ai_contracts::COMPACTION_SUMMARY_PREFIX;
     use transom_ai_contracts::session::{ChatRole, SessionEntry, SessionEntryKind};
     use transom_core::AiContextUsageSource;
 
@@ -507,13 +565,52 @@ mod tests {
             SessionEntryKind::Compaction {
                 summary: "摘要".to_owned(),
                 first_kept_entry_id: String::new(),
+                context_breakdown: None,
             },
         ));
         let dto = tracker.finalize_turn(ContextTurnUsage::default());
         assert_eq!(
             dto.history_tokens,
-            crate::compaction::estimate_tokens("[早期对话压缩摘要]\n摘要")
+            crate::compaction::estimate_tokens(&format!("{COMPACTION_SUMMARY_PREFIX}摘要"))
         );
         assert_eq!(dto.tool_output_tokens, 0);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn compaction_snapshot_drops_history_outputs_but_keeps_prompt_buckets() {
+    use super::context_breakdown_after_compaction;
+    use transom_core::{AiContextBreakdownDto, AiContextUsageSource};
+    let previous = AiContextBreakdownDto {
+        used_tokens: 4_000,
+        system_tokens: 500,
+        memory_tokens: 100,
+        tools_tokens: 600,
+        history_tokens: 1_500,
+        tool_output_tokens: 1_100,
+        image_tokens: 200,
+        other_tokens: 0,
+        context_window: 64_000,
+        source: AiContextUsageSource::ProviderCalibrated,
+    };
+    let next = context_breakdown_after_compaction(Some(&previous), "压缩摘要", 32_000);
+    assert_eq!(next.system_tokens, 500);
+    assert_eq!(next.memory_tokens, 100);
+    assert_eq!(next.tools_tokens, 600);
+    assert_eq!(next.tool_output_tokens, 0);
+    assert_eq!(next.image_tokens, 0);
+    assert_eq!(next.context_window, 64_000);
+    assert_eq!(next.used_tokens, next.component_sum());
+    assert_eq!(next.source, AiContextUsageSource::Estimated);
+
+    let acp_previous = AiContextBreakdownDto {
+        used_tokens: 5_000,
+        other_tokens: 4_000,
+        history_tokens: 1_000,
+        ..Default::default()
+    };
+    let acp_next =
+        super::context_breakdown_after_compaction(Some(&acp_previous), "压缩摘要", 128_000);
+    assert_eq!(acp_next, acp_previous);
 }

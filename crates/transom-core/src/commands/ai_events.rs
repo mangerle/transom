@@ -6,9 +6,9 @@
 use crate::ids::TabId;
 
 use super::ai::{
-    AiApprovalDto, AiApprovalGrantDto, AiConversationResourceScope, AiManagedTaskDto,
-    AiManagedTaskStatus, AiPlanDto, AiResourceDiagnostic, AiTerminalContextKind, AiToolCardDto,
-    AiTurnMetricsDto, AiUiActionRequest,
+    AiApprovalDto, AiApprovalGrantDto, AiContextBreakdownDto, AiConversationResourceScope,
+    AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto, AiResourceDiagnostic, AiTerminalContextKind,
+    AiToolCardDto, AiTurnMetricsDto, AiUiActionRequest,
 };
 use super::ai_acp::{AcpCapabilities, AcpConfigOption};
 use super::ai_goal::AiGoal;
@@ -208,6 +208,8 @@ pub enum AiAppEvent {
     ContextCompacted {
         conversation_id: String,
         summary: String,
+        /// 压缩完成后重新计算的上下文统计快照。
+        context_breakdown: Option<AiContextBreakdownDto>,
     },
     ConversationRolledBack {
         conversation_id: String,

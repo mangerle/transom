@@ -53,7 +53,7 @@ pub use config::{
 };
 pub use context_budget::{
     AcpContextSeed, ContextBudgetTracker, ContextTurnUsage, IMAGE_TOKEN_ESTIMATE, RigContextSeed,
-    build_local_compaction_summary,
+    build_local_compaction_summary, context_breakdown_after_compaction,
 };
 pub use discovery::{
     ConnectionTestResult, DiscoveredModel, discover_models, infer_context_window,

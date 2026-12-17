@@ -11,6 +11,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use transom_core::AiContextBreakdownDto;
+
 use crate::acp::AcpSessionBinding;
 use crate::error::AiError;
 use crate::thinking::ThinkingEffort;
@@ -84,9 +86,9 @@ pub struct TurnUsageRecord {
     pub model_duration_ms: u64,
     #[serde(default)]
     pub ttft_ms: Option<u64>,
-    /// 本轮结束时的上下文占用 Token（用于重开历史会话后保持统计一致）。
+    /// 本轮结束时的完整上下文统计快照（重开历史会话后保持总量与构成一致）。
     #[serde(default)]
-    pub context_tokens: Option<u32>,
+    pub context_breakdown: Option<AiContextBreakdownDto>,
 }
 
 /// 会话条目的具体载荷类型。
@@ -136,6 +138,9 @@ pub enum SessionEntryKind {
     Compaction {
         summary: String,
         first_kept_entry_id: String,
+        /// 压缩完成后的上下文统计快照，用于界面与历史恢复直接展示压缩后占用。
+        #[serde(default)]
+        context_breakdown: Option<AiContextBreakdownDto>,
     },
     /// 附加的终端命令块或本地参考快照。
     Attachment { label: String, content: String },

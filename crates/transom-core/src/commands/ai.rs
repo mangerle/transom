@@ -98,7 +98,8 @@ pub enum AiApprovalDecision {
 }
 
 /// 上下文统计数值的来源。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AiContextUsageSource {
     /// 供应商未返回可靠 prompt 用量，全部由本地模型可见上下文估算。
     #[default]
@@ -111,7 +112,8 @@ pub enum AiContextUsageSource {
 ///
 /// 不变量：在有效统计中 `used_tokens` 等于下列各分项之和：
 /// `system_tokens + memory_tokens + tools_tokens + history_tokens + tool_output_tokens + image_tokens + other_tokens`。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AiContextBreakdownDto {
     /// 当前上下文占用总量（供应商校准或本地模型可见估算）。
     pub used_tokens: u32,

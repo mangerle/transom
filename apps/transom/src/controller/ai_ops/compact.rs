@@ -10,7 +10,7 @@ use transom_ai::{
     AiSettings, SessionEntry, SessionEntryKind, build_local_compaction_summary,
     summarize_for_compaction,
 };
-use transom_core::{AiAppEvent, AppEvent, SecretStore};
+use transom_core::{AiAppEvent, AiContextBreakdownDto, AppEvent, SecretStore};
 use transom_store::AiStore;
 
 use super::AiConfigService;
@@ -57,12 +57,30 @@ pub(super) fn spawn_compact_conversation(
         .await
         .unwrap_or(local_fallback);
 
+        let previous_breakdown = latest_context_breakdown(&branch).cloned();
+        let fallback_window = settings
+            .acp_agents
+            .iter()
+            .find(|agent| settings.active_acp_agent_id.as_deref() == Some(agent.id.as_str()))
+            .map(|agent| agent.context_window)
+            .unwrap_or_else(|| {
+                settings
+                    .resolve_model("")
+                    .and_then(|(_, model)| model.context_window)
+                    .unwrap_or(128_000)
+            });
+        let context_breakdown = transom_ai::context_breakdown_after_compaction(
+            previous_breakdown.as_ref(),
+            &summary,
+            fallback_window,
+        );
         let parent_id = tree.active_leaf_id().map(str::to_owned);
         let entry = SessionEntry::new(
             parent_id,
             SessionEntryKind::Compaction {
                 summary: summary.clone(),
                 first_kept_entry_id: first_kept,
+                context_breakdown: Some(context_breakdown.clone()),
             },
         );
         let conv_id_write = conversation_id.clone();
@@ -90,12 +108,26 @@ pub(super) fn spawn_compact_conversation(
             .send_async(AppEvent::Ai(Box::new(AiAppEvent::ContextCompacted {
                 conversation_id,
                 summary,
+                context_breakdown: Some(context_breakdown),
             })))
             .await
         {
             log::warn!("发送上下文压缩完成事件失败: {error}");
         }
     });
+}
+
+/// 从当前分支最近一条带上下文快照的助手消息或压缩节点读取压缩前统计。
+fn latest_context_breakdown<'a>(branch: &[&'a SessionEntry]) -> Option<&'a AiContextBreakdownDto> {
+    branch.iter().rev().find_map(|entry| match &entry.kind {
+        SessionEntryKind::Message {
+            usage: Some(usage), ..
+        } => usage.context_breakdown.as_ref(),
+        SessionEntryKind::Compaction {
+            context_breakdown, ..
+        } => context_breakdown.as_ref(),
+        _ => None,
+    })
 }
 
 async fn try_llm_summary(

@@ -4,6 +4,9 @@
 //! 确定性估算规则，否则同一段文本在实时与恢复路径下会得到不同数值。估算器放在
 //! 契约层后，`transom-ai` 与 `transom-ui` 共享单一实现。
 
+/// 压缩摘要注入模型历史时使用的统一前缀。
+pub const COMPACTION_SUMMARY_PREFIX: &str = "[早期对话压缩摘要]\n";
+
 /// 判断字符是否属于按单 Token 估算的东亚宽字符范围。
 fn is_wide_token_char(ch: char) -> bool {
     matches!(

@@ -11,6 +11,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::redact::redact_secrets_for_model;
+use transom_ai_contracts::COMPACTION_SUMMARY_PREFIX;
 use transom_ai_contracts::policy::HostProtection;
 use transom_ai_contracts::session::{ChatRole, SessionEntry, SessionEntryKind};
 
@@ -124,7 +125,7 @@ pub fn extract_turn_pairs(entries: &[&SessionEntry]) -> Vec<(ChatRole, String)> 
             SessionEntryKind::Compaction { summary, .. } => {
                 turns.push((
                     ChatRole::Assistant,
-                    format!("[早期对话压缩摘要]\n{summary}"),
+                    format!("{COMPACTION_SUMMARY_PREFIX}{summary}"),
                 ));
             }
             SessionEntryKind::Message { role, text, .. } => {
@@ -190,6 +191,7 @@ mod tests {
             SessionEntryKind::Compaction {
                 summary: "摘要".to_owned(),
                 first_kept_entry_id: e1.id.clone(),
+                context_breakdown: None,
             },
         );
         let e3 = SessionEntry::new(

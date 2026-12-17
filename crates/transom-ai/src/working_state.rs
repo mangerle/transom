@@ -135,6 +135,7 @@ pub fn aggressive_compact_history(
         SessionEntryKind::Compaction {
             summary: summary_text,
             first_kept_entry_id: first_kept,
+            context_breakdown: None,
         },
     ));
 

@@ -1,5 +1,4 @@
 //! AI 助手面板的本地状态模型。
-
 pub(crate) use super::mention_menu::{AiMentionCandidate, AiMentionKind};
 pub(crate) use super::state_types::{
     ActiveAiRun, ActiveAiSessionInfo, ActiveAiSessionKind, AiActivePopup, AiConfigSection,
@@ -10,7 +9,6 @@ pub(in crate::app::ai) use stream::MessageStreamModel;
 pub(crate) use transom_ai_contracts::ConversationViewState;
 use transom_ai_contracts::{AiSettings, MemorySnapshot};
 use transom_core::AiAppEvent;
-
 /// 一次 AI 事件处理产生、需要视图层继续同步控件的结果。
 #[derive(Default)]
 pub(crate) struct AiEventOutcome {
@@ -487,9 +485,11 @@ impl AiPanelState {
             } => {
                 self.run.handoff_pending = Some((run_id, host_label, command));
             }
-            AiAppEvent::ContextCompacted { summary, .. } => {
-                self.run.active_stage = Some(transom_core::AiRunStage::Notice { text: summary });
-            }
+            AiAppEvent::ContextCompacted {
+                summary,
+                context_breakdown,
+                ..
+            } => self.apply_context_compacted(summary, context_breakdown),
             AiAppEvent::ConversationRolledBack { summary, .. } => {
                 self.run.active_stage = Some(transom_core::AiRunStage::Notice { text: summary });
             }

@@ -43,7 +43,7 @@ pub(super) async fn handle_turn_end(
                     output_tokens: turn.output_tokens,
                     model_duration_ms: turn.model_duration_ms,
                     ttft_ms: turn.ttft_ms,
-                    context_tokens: None,
+                    context_breakdown: None,
                 }),
             },
         );
@@ -71,7 +71,7 @@ pub(super) async fn handle_turn_end(
         usage: Some(usage), ..
     } = &mut entry.kind
     {
-        usage.context_tokens = Some(breakdown.used_tokens);
+        usage.context_breakdown = Some(breakdown.clone());
     }
     let added = turn.input_tokens.saturating_add(turn.output_tokens);
     let (today_tokens, month_tokens) = ctx.recorder.append_turn(to_append, added).await?;

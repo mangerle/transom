@@ -1,7 +1,7 @@
 //! AI 面板状态纯查询辅助：目标查询、作用域解析与活动会话同步。
 
 use transom_ai_contracts::SessionScope;
-use transom_core::AiGoal;
+use transom_core::{AiContextBreakdownDto, AiGoal};
 
 use super::{ActiveAiSessionKind, AiConversationUiState, AiPanelState, AiTargetMode};
 
@@ -52,6 +52,18 @@ impl AiConversationUiState {
 }
 
 impl AiPanelState {
+    /// 应用手动压缩完成事件：同步压缩后上下文统计快照与阶段提示。
+    pub(crate) fn apply_context_compacted(
+        &mut self,
+        summary: String,
+        context_breakdown: Option<AiContextBreakdownDto>,
+    ) {
+        if let Some(breakdown) = context_breakdown {
+            self.conversation.metrics.apply_context_breakdown(breakdown);
+        }
+        self.run.active_stage = Some(transom_core::AiRunStage::Notice { text: summary });
+    }
+
     /// 返回当前对话绑定的长期目标（若存在）。
     pub(crate) fn active_goal(&self) -> Option<&AiGoal> {
         let conversation_id = self.conversation.active_conversation_id.as_deref()?;
