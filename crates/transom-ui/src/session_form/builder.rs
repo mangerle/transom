@@ -434,7 +434,10 @@ impl SessionForm {
             return Err(rust_i18n::t!("form.error_username").to_string());
         }
 
-        let key_path = self.key_path.read(cx).value().trim().to_string();
+        // 私钥路径与 SSH 表单同口径展开 `~`，避免手写家目录简写导致加载失败。
+        let key_path = crate::keys::expand_home(self.key_path.read(cx).value().trim())
+            .to_string_lossy()
+            .to_string();
         if self.auth == AuthChoice::PrivateKey && key_path.is_empty() {
             return Err(rust_i18n::t!("form.error_key").to_string());
         }
