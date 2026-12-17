@@ -13,9 +13,14 @@ use serde_json::{Value, json};
 use tokio::io::BufReader;
 use tokio::process::{ChildStdin, ChildStdout};
 
-use crate::acp_parse::{format_acp_rpc_error, wait_response, wait_response_raw, write_json_line};
+use crate::acp_parse::{format_acp_rpc_error, wait_response, write_json_line};
 use crate::protocol_lines::{MAX_PROTOCOL_LINE_BYTES, read_bounded_line};
+use transom_ai_contracts::acp::{
+    AcpCapabilities, AcpConfigOption, parse_acp_capabilities, parse_acp_config_options,
+};
 use transom_ai_contracts::error::AiError;
+
+use super::capabilities::apply_session_config;
 
 use super::{AcpRunInput, AcpSessionInfo};
 
@@ -33,27 +38,6 @@ impl RpcIdSeq {
     pub(super) fn next(&mut self) -> i64 {
         self.0 += 1;
         self.0
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct AcpCapabilities {
-    load_session: bool,
-    resume_session: bool,
-}
-
-fn parse_capabilities(initialize_response: &Value) -> AcpCapabilities {
-    let root = initialize_response
-        .get("result")
-        .unwrap_or(initialize_response);
-    AcpCapabilities {
-        load_session: root
-            .pointer("/agentCapabilities/loadSession")
-            .and_then(Value::as_bool)
-            == Some(true),
-        resume_session: root
-            .pointer("/agentCapabilities/sessionCapabilities/resume")
-            .is_some(),
     }
 }
 
@@ -125,11 +109,11 @@ pub(super) async fn initialize_acp_session(
         server_name,
     )
     .await?;
-    let capabilities = parse_capabilities(&init_response);
+    let capabilities: AcpCapabilities = parse_acp_capabilities(&init_response);
     let cwd = resolved_cwd(input);
     let mcp_servers = mcp_servers_param(input);
 
-    let (session_id, resumed, session_cwd) = match input
+    let (session_id, resumed, session_cwd, config_options) = match input
         .resume
         .as_ref()
         .filter(|resume| !resume.external_session_id.trim().is_empty())
@@ -188,12 +172,13 @@ pub(super) async fn initialize_acp_session(
                     .filter(|id| !id.is_empty())
                     .map(str::to_owned)
                     .unwrap_or_else(|| resume.external_session_id.clone());
-                (restored_id, true, restore_cwd)
+                let opts = parse_acp_config_options(&response);
+                (restored_id, true, restore_cwd, opts)
             } else {
                 log::warn!(
                     "ACP Agent（{server_name}）未声明 session/load 或 session/resume 能力，将为当前轮次新建外部会话"
                 );
-                let id = create_session(
+                let (id, options) = create_session(
                     input,
                     stdin,
                     reader,
@@ -203,11 +188,11 @@ pub(super) async fn initialize_acp_session(
                     &mcp_servers,
                 )
                 .await?;
-                (id, false, cwd)
+                (id, false, cwd, options)
             }
         }
         None => {
-            let id = create_session(
+            let (id, options) = create_session(
                 input,
                 stdin,
                 reader,
@@ -217,22 +202,17 @@ pub(super) async fn initialize_acp_session(
                 &mcp_servers,
             )
             .await?;
-            (id, false, cwd)
+            (id, false, cwd, options)
         }
     };
 
-    if let Some(model_id) = input
-        .model
-        .as_deref()
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-    {
-        set_session_model(input, stdin, reader, id_seq, &session_id, model_id).await?;
-    }
+    apply_session_config(input, stdin, reader, id_seq, &session_id, &config_options).await?;
     Ok(AcpSessionInfo {
         external_session_id: session_id,
         cwd: session_cwd,
         resumed,
+        capabilities,
+        config_options,
     })
 }
 
@@ -244,7 +224,7 @@ async fn create_session(
     server_name: &str,
     cwd: &str,
     mcp_servers: &Value,
-) -> Result<String, AiError> {
+) -> Result<(String, Vec<AcpConfigOption>), AiError> {
     let request_id = id_seq.next();
     write_json_line(
         stdin,
@@ -268,13 +248,14 @@ async fn create_session(
         server_name,
     )
     .await?;
-    Ok(response
+    let session_id = response
         .pointer("/result/sessionId")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .unwrap_or("default")
-        .to_owned())
+        .to_owned();
+    Ok((session_id, parse_acp_config_options(&response)))
 }
 
 /// 等待 `session/load` 或 `session/resume` 响应。
@@ -344,62 +325,12 @@ async fn wait_restore_response(
     }
 }
 
-async fn set_session_model(
-    input: &AcpRunInput,
-    stdin: &mut ChildStdin,
-    reader: &mut BufReader<ChildStdout>,
-    id_seq: &mut RpcIdSeq,
-    session_id: &str,
-    model_id: &str,
-) -> Result<(), AiError> {
-    let server_name = &input.agent.name;
-    let set_model_id = id_seq.next();
-    write_json_line(
-        stdin,
-        &json!({
-            "jsonrpc": "2.0",
-            "id": set_model_id,
-            "method": "session/set_model",
-            "params": {
-                "sessionId": session_id,
-                "modelId": model_id
-            }
-        }),
-        server_name,
-    )
-    .await?;
-    let response = wait_response_raw(
-        reader,
-        set_model_id,
-        ACP_HANDSHAKE_TIMEOUT,
-        &input.cancel,
-        server_name,
-    )
-    .await?;
-    let Some(error) = response.get("error") else {
-        return Ok(());
-    };
-    if error.get("code").and_then(Value::as_i64) == Some(-32601) {
-        log::warn!(
-            "ACP Agent（{server_name}）不支持 session/set_model，将沿用默认模型: {}",
-            format_acp_rpc_error(error, false)
-        );
-        return Ok(());
-    }
-    Err(AiError::AcpFailed {
-        agent: server_name.clone(),
-        reason: format!(
-            "切换 ACP 模型（{model_id}）失败: {}",
-            format_acp_rpc_error(error, false)
-        ),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{RpcIdSeq, initialize_acp_session, parse_capabilities};
+    use super::{RpcIdSeq, initialize_acp_session};
+    use transom_ai_contracts::acp::parse_acp_capabilities as parse_capabilities;
 
     #[test]
     fn rpc_id_seq_is_strictly_monotonic_and_unique() {
@@ -481,6 +412,8 @@ done
             },
             prompt: "hello".to_owned(),
             model: None,
+            effort: None,
+            images_base64: Vec::new(),
             cwd: None,
             resume: Some(AcpSessionResume {
                 external_session_id: "ext-old".to_owned(),

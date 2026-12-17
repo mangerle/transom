@@ -332,9 +332,14 @@ impl AiPanelState {
                 agent_id,
                 current_model,
                 models,
+                config_options,
+                capabilities,
                 warnings,
                 error,
             } => {
+                let probe_had_error = error
+                    .as_ref()
+                    .is_some_and(|message| !message.trim().is_empty());
                 if let Some(message) = error.as_ref().filter(|message| !message.trim().is_empty()) {
                     self.config.discovery_status = Some(message.clone());
                     self.view.status_error = Some(message.clone());
@@ -367,6 +372,12 @@ impl AiPanelState {
                 {
                     if !models.is_empty() {
                         agent.available_models = models;
+                    }
+                    if !probe_had_error {
+                        agent.config_options = config_options;
+                    }
+                    if let Some(caps) = capabilities {
+                        agent.capabilities = caps;
                     }
                     if let Some(cur) = current_model
                         && !cur.trim().is_empty()

@@ -23,6 +23,7 @@ use transom_ai_contracts::error::AiError;
 use transom_core::AiRunStage;
 
 use super::AcpRunInput;
+use super::capabilities::build_prompt_blocks;
 use super::session::{RpcIdSeq, initialize_acp_session};
 
 const ACP_TURN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -45,6 +46,12 @@ pub(super) async fn drive_acp_protocol(
     }
     let session = initialize_acp_session(input, stdin, reader, &mut id_seq).await?;
     let session_id = session.external_session_id.clone();
+    let prompt_blocks = build_prompt_blocks(
+        &input.prompt,
+        &input.images_base64,
+        session.capabilities.image_input,
+        &input.agent.name,
+    )?;
     if let Some(capture) = &input.session_capture {
         *capture.lock() = Some(session.clone());
     }
@@ -63,7 +70,7 @@ pub(super) async fn drive_acp_protocol(
     let mut state = AcpTurnState::new();
 
     'retry: loop {
-        write_prompt(input, stdin, &session_id, prompt_req_id).await?;
+        write_prompt(input, stdin, &session_id, prompt_req_id, &prompt_blocks).await?;
         loop {
             if input.cancel.is_cancelled() {
                 return Err(AiError::Cancelled);
@@ -114,6 +121,7 @@ async fn write_prompt(
     stdin: &mut ChildStdin,
     session_id: &str,
     prompt_req_id: i64,
+    prompt_blocks: &[Value],
 ) -> Result<(), AiError> {
     write_json_line(
         stdin,
@@ -123,7 +131,7 @@ async fn write_prompt(
             "method": "session/prompt",
             "params": {
                 "sessionId": session_id,
-                "prompt": [{ "type": "text", "text": input.prompt }]
+                "prompt": prompt_blocks
             }
         }),
         &input.agent.name,

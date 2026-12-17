@@ -26,8 +26,12 @@ pub(super) fn read_local_cli_models(agent_id: &str) -> AcpModelProbeResult {
         read_claude_models(&mut out, home.as_deref());
     } else if agent_id.contains("codex") {
         read_codex_models(&mut out, home.as_deref());
-    } else if agent_id.contains("kimi")
-        && let Ok(model) = env::var("KIMI_MODEL")
+    } else if let Some(var) = match agent_id {
+        id if id.contains("kimi") => Some("KIMI_MODEL"),
+        id if id.contains("opencode") => Some("OPENCODE_MODEL"),
+        id if id.contains("pi") => Some("PI_MODEL"),
+        _ => None,
+    } && let Ok(model) = env::var(var)
         && !model.trim().is_empty()
     {
         out.current_model = Some(model.trim().to_owned());

@@ -7,7 +7,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::Command;
-use transom_ai_contracts::acp::is_acp_command_available;
+use transom_ai_contracts::acp::{
+    AcpCapabilities, AcpConfigOption, is_acp_command_available, parse_acp_capabilities,
+    parse_acp_config_options,
+};
 
 use crate::acp::configure_acp_process;
 use crate::process_cleanup::terminate_child_and_reap;
@@ -40,6 +43,10 @@ pub struct AcpModelProbeResult {
     pub current_model: Option<String>,
     /// 探测到的可用模型列表。
     pub models: Vec<String>,
+    /// 会话响应返回的动态配置项（模型、推理等级等）。
+    pub config_options: Vec<AcpConfigOption>,
+    /// initialize 协商得到的 Agent 能力；ACP 协议探测失败时为 `None`。
+    pub capabilities: Option<AcpCapabilities>,
     /// 模型信息主要来源。
     pub source: AcpModelProbeSource,
     /// 可恢复的本地配置或探测告警。
@@ -57,7 +64,10 @@ fn push_unique(list: &mut Vec<String>, model: &str) {
 
 /// 从 ACP `session/new` 的 `result` 对象中提取当前模型与可用模型列表。
 pub(crate) fn parse_session_new_models(result: &Value) -> AcpModelProbeResult {
-    let mut out = AcpModelProbeResult::default();
+    let mut out = AcpModelProbeResult {
+        config_options: parse_acp_config_options(result),
+        ..Default::default()
+    };
 
     if let Some(models_obj) = result.get("models") {
         if let Some(cur) = models_obj
@@ -181,6 +191,7 @@ async fn probe_via_acp_stdio(agent: &AcpAgentConfig) -> Result<AcpModelProbeResu
         })?;
 
         let mut new_sent = false;
+        let mut capabilities = None;
         while let Some(line) = read_bounded_line(&mut reader, MAX_PROTOCOL_LINE_BYTES)
             .await
             .map_err(|e| AiError::AcpFailed {
@@ -194,6 +205,7 @@ async fn probe_via_acp_stdio(agent: &AcpAgentConfig) -> Result<AcpModelProbeResu
             let id = msg.get("id").and_then(Value::as_i64);
             if id == Some(1) && !new_sent {
                 new_sent = true;
+                capabilities = Some(parse_acp_capabilities(&msg));
                 let req = json!({
                     "jsonrpc": "2.0",
                     "id": 2,
@@ -220,9 +232,14 @@ async fn probe_via_acp_stdio(agent: &AcpAgentConfig) -> Result<AcpModelProbeResu
                     });
                 }
                 if let Some(result) = msg.get("result") {
-                    return Ok(parse_session_new_models(result));
+                    let mut out = parse_session_new_models(result);
+                    out.capabilities = capabilities;
+                    return Ok(out);
                 }
-                return Ok(AcpModelProbeResult::default());
+                return Ok(AcpModelProbeResult {
+                    capabilities,
+                    ..Default::default()
+                });
             }
         }
         Ok(AcpModelProbeResult::default())
@@ -351,5 +368,7 @@ mod tests {
             parsed_fallback.models,
             vec!["gpt-5.3-codex".to_owned(), "o4-mini".to_owned()]
         );
+        assert_eq!(parsed_fallback.config_options.len(), 1);
+        assert_eq!(parsed_fallback.config_options[0].category, "model");
     }
 }

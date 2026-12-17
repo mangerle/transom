@@ -1,5 +1,6 @@
 //! AI 面板右侧抽屉与设置表单子域（模型配置、历史、记忆、技能与策略钩子）。
 
+pub(in crate::app::ai) mod acp_actions;
 pub(in crate::app::ai) mod config_drawer;
 pub(in crate::app::ai) mod config_drawer_general;
 pub(in crate::app::ai) mod config_form;

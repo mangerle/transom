@@ -220,6 +220,8 @@ pub(super) async fn start_acp_only_run(
     if let Some((label, content)) = req.attachment_text.take() {
         effective_prompt.push_str(&format!("\n\n[附件: {label}]\n{content}"));
     }
+    let images_base64 = std::mem::take(&mut req.images_base64);
+    let effort = req.effort.clone();
     let initial_leaf_id = history_branch.last().map(|entry| entry.id.clone());
     let existing_binding = load_acp_binding(ctx.ai_store.clone(), conversation_id.clone()).await;
     let resume = existing_binding.and_then(|binding| {
@@ -235,6 +237,8 @@ pub(super) async fn start_acp_only_run(
         agent,
         prompt: effective_prompt,
         model: (!effective_model.is_empty()).then_some(effective_model.clone()),
+        effort,
+        images_base64,
         cwd: None,
         resume,
         session_capture: None,
@@ -411,6 +415,8 @@ pub(super) fn spawn_probe_acp_models(
                         agent_id,
                         current_model: res.current_model,
                         models: res.models,
+                        config_options: res.config_options,
+                        capabilities: res.capabilities,
                         warnings: res.warnings,
                         error: res.acp_error,
                     },
@@ -425,6 +431,8 @@ pub(super) fn spawn_probe_acp_models(
                         agent_id,
                         current_model: None,
                         models: Vec::new(),
+                        config_options: Vec::new(),
+                        capabilities: None,
                         warnings: Vec::new(),
                         error: Some(err.to_string()),
                     },

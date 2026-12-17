@@ -23,6 +23,8 @@ fn test_input(events: tokio::sync::mpsc::Sender<AgentEvent>) -> AcpRunInput {
         },
         prompt: "hello".to_owned(),
         model: None,
+        effort: None,
+        images_base64: Vec::new(),
         cwd: None,
         resume: None,
         session_capture: None::<Arc<parking_lot::Mutex<Option<AcpSessionInfo>>>>,

@@ -79,6 +79,21 @@ impl AiAssistantView {
         mut draft: QueuedPrompt,
         cx: &mut Context<Self>,
     ) -> bool {
+        if draft
+            .attachments
+            .iter()
+            .any(|attachment| matches!(attachment, ComposerAttachment::Image { .. }))
+            && !self.image_input_allowed()
+        {
+            let reason = rust_i18n::t!("ai.image_input_unsupported_acp").to_string();
+            draft.status = QueueItemStatus::SendFailed {
+                reason: reason.clone(),
+            };
+            self.state.run.queued_messages.push(draft);
+            self.state.view.status_error = Some(reason);
+            cx.notify();
+            return true;
+        }
         let packed = match pack_attachments_for_request(&draft.attachments) {
             Ok(packed) => packed,
             Err(error) => {
@@ -186,11 +201,14 @@ impl AiAssistantView {
                 .map(|s| s.protection)
                 .unwrap_or(HostProtection::Normal),
             model_id: effective_model_id,
-            effort: self
-                .state
-                .config
-                .selected_effort
-                .map(|e| e.as_str().to_owned()),
+            effort: if let Some(agent) = self.active_acp_agent() {
+                agent.default_effort
+            } else {
+                self.state
+                    .config
+                    .selected_effort
+                    .map(|e| e.as_str().to_owned())
+            },
             prompt: draft.prompt.clone(),
             images_base64,
             attachment_text,

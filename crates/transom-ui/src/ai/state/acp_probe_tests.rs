@@ -11,6 +11,8 @@ fn acp_probe_error_is_visible_to_the_user() {
         agent_id: "claude".to_owned(),
         current_model: None,
         models: Vec::new(),
+        config_options: Vec::new(),
+        capabilities: None,
         warnings: Vec::new(),
         error: Some("ACP 协议探测失败: 命令不存在".to_owned()),
     });
@@ -31,13 +33,35 @@ fn successful_probe_clears_previous_visible_error() {
     state.view.status_error = Some("旧探测错误".to_owned());
     state.config.discovery_status = Some("旧探测错误".to_owned());
     state.apply_app_event(AiAppEvent::AcpModelsProbed {
-        agent_id: "claude".to_owned(),
+        agent_id: "claude-code".to_owned(),
         current_model: Some("claude-sonnet".to_owned()),
         models: vec!["claude-sonnet".to_owned()],
+        capabilities: Some(transom_core::AcpCapabilities {
+            image_input: true,
+            ..Default::default()
+        }),
+        config_options: vec![transom_core::AcpConfigOption {
+            id: "model".to_owned(),
+            category: "model".to_owned(),
+            options: vec![transom_core::AcpSelectOption {
+                value: "claude-sonnet".to_owned(),
+                label: "Claude Sonnet".to_owned(),
+            }],
+            ..Default::default()
+        }],
         warnings: Vec::new(),
         error: None,
     });
 
     assert!(state.view.status_error.is_none());
     assert!(state.config.discovery_status.is_none());
+    let agent = state
+        .config
+        .settings
+        .acp_agents
+        .iter()
+        .find(|agent| agent.id == "claude-code")
+        .expect("探测成功后应创建 ACP Agent 配置");
+    assert!(agent.capabilities.image_input);
+    assert_eq!(agent.config_options.len(), 1);
 }

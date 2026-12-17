@@ -21,6 +21,7 @@ enum AttachmentLimitKind {
     PayloadBytes,
     Base64Bytes,
     ContextTokens,
+    ImageUnsupported,
 }
 
 /// 附件消息级预算超限原因。
@@ -32,6 +33,15 @@ pub(in crate::app::ai) struct AttachmentBudgetError {
 }
 
 impl AttachmentBudgetError {
+    /// 当前模型或 ACP Agent 未声明图片能力时返回明确拒绝错误。
+    pub(in crate::app::ai) fn image_unsupported() -> Self {
+        Self {
+            kind: AttachmentLimitKind::ImageUnsupported,
+            actual: 0,
+            limit: 0,
+        }
+    }
+
     /// 构造本地化用户提示；错误本身不直接记录日志，避免重复报告。
     pub(in crate::app::ai) fn user_message(self) -> String {
         match self.kind {
@@ -55,6 +65,9 @@ impl AttachmentBudgetError {
                 actual = self.actual,
                 limit = self.limit
             ),
+            AttachmentLimitKind::ImageUnsupported => {
+                rust_i18n::t!("ai.image_input_unsupported_acp")
+            }
         }
         .to_string()
     }

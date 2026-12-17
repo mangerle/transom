@@ -273,11 +273,26 @@ pub(in crate::app::ai) fn render_attachment_chips(
 }
 
 impl AiAssistantView {
+    /// 当前后端是否声明支持图片输入。
+    pub(in crate::app::ai) fn image_input_allowed(&self) -> bool {
+        if let Some(agent) = self.active_acp_agent() {
+            return agent.capabilities.image_input;
+        }
+        self.state
+            .config
+            .settings
+            .resolve_model(&self.state.config.selected_model_id)
+            .is_some_and(|(_, model)| model.vision)
+    }
+
     /// 按消息级预算追加单个附件；失败时保留原附件集合并返回明确原因。
     pub(in crate::app::ai) fn try_append_attachment(
         &mut self,
         attachment: ComposerAttachment,
     ) -> Result<(), AttachmentBudgetError> {
+        if matches!(attachment, ComposerAttachment::Image { .. }) && !self.image_input_allowed() {
+            return Err(AttachmentBudgetError::image_unsupported());
+        }
         validate_attachment_addition(&self.state.composer.pending_attachments, &attachment)?;
         self.state.composer.pending_attachments.push(attachment);
         Ok(())

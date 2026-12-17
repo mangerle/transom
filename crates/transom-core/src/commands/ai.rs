@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+pub use super::ai_acp::{AcpCapabilities, AcpConfigOption, AcpSelectOption};
 pub use super::ai_run_state::{AiRunState, AiRunStateMachine, AiRunStateTransitionError};
 pub use super::ai_stage::AiRunStage;
 use crate::ids::{SessionId, TabId};
@@ -449,6 +450,8 @@ pub enum AiAppEvent {
         agent_id: String,
         current_model: Option<String>,
         models: Vec<String>,
+        config_options: Vec<AcpConfigOption>,
+        capabilities: Option<AcpCapabilities>,
         warnings: Vec<String>,
         error: Option<String>,
     },

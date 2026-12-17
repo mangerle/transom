@@ -194,6 +194,7 @@ pub(in crate::app::ai) fn render_model_popup(
     params: ModelPopupParams<'_>,
     on_select_model: impl Fn(String, &mut Window, &mut App) + Clone + 'static,
     on_select_effort: impl Fn(Option<ThinkingEffort>, &mut Window, &mut App) + Clone + 'static,
+    on_select_acp_effort: impl Fn(String, &mut Window, &mut App) + Clone + 'static,
     on_open_config: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let ModelPopupParams {
@@ -205,25 +206,51 @@ pub(in crate::app::ai) fn render_model_popup(
     } = params;
     let mut card = popup_card_shell(p);
     if let Some(agent) = active_acp {
-        let mut choices = agent.available_models.clone();
-        if choices.is_empty()
-            && let Some(preset) = default_acp_presets().into_iter().find(|p| p.id == agent.id)
-        {
-            choices = preset.available_models;
-        }
-        if !agent.default_model.trim().is_empty() && !choices.contains(&agent.default_model) {
-            choices.insert(0, agent.default_model.clone());
-        }
+        let model_option = agent
+            .config_options
+            .iter()
+            .find(|option| option.is_model_option() && !option.options.is_empty());
+        let mut choices: Vec<(String, String)> = if let Some(option) = model_option {
+            option
+                .options
+                .iter()
+                .map(|item| (item.value.clone(), item.display_label().to_owned()))
+                .collect()
+        } else {
+            let mut models = agent.available_models.clone();
+            if models.is_empty()
+                && let Some(preset) = default_acp_presets().into_iter().find(|p| p.id == agent.id)
+            {
+                models = preset.available_models;
+            }
+            models
+                .into_iter()
+                .map(|model| (model.clone(), model))
+                .collect()
+        };
         let current_acp_model = if !agent.default_model.trim().is_empty() {
             agent.default_model.clone()
         } else {
-            choices.first().cloned().unwrap_or_default()
+            model_option
+                .and_then(|option| option.current_value.clone())
+                .or_else(|| choices.first().map(|(value, _)| value.clone()))
+                .unwrap_or_default()
         };
+        if !current_acp_model.is_empty()
+            && !choices.iter().any(|(value, _)| value == &current_acp_model)
+        {
+            choices.insert(0, (current_acp_model.clone(), current_acp_model.clone()));
+        }
         let mut list = v_flex().w_full().max_h(px(200.0)).overflow_y_scrollbar();
-        for (idx, model_name) in choices.into_iter().enumerate() {
-            let active = model_name == current_acp_model;
+        for (idx, (value, label)) in choices.into_iter().enumerate() {
+            let active = value == current_acp_model;
             let pick = on_select_model.clone();
-            let id_val = model_name.clone();
+            let option_value = value.clone();
+            let caption = if label == value {
+                agent.name.clone()
+            } else {
+                format!("{} · {value}", agent.name)
+            };
             let mut row = h_flex()
                 .id(("ai-acp-model-opt", idx))
                 .w_full()
@@ -234,7 +261,7 @@ pub(in crate::app::ai) fn render_model_popup(
                 .rounded(p.radius.sm)
                 .cursor_pointer()
                 .hover(|s| s.bg(p.surface.hover))
-                .on_click(move |_, w, cx| pick(id_val.clone(), w, cx));
+                .on_click(move |_, w, cx| pick(option_value.clone(), w, cx));
             if active {
                 row = row.bg(p.surface.selected);
             }
@@ -250,13 +277,13 @@ pub(in crate::app::ai) fn render_model_popup(
                                 FontWeight::NORMAL
                             })
                             .text_color(p.foreground)
-                            .child(model_name),
+                            .child(label),
                     )
                     .child(
                         div()
                             .text_size(rems(typography::CAPTION))
                             .text_color(p.text.muted)
-                            .child(agent.name.clone()),
+                            .child(caption),
                     ),
             );
             if active {
@@ -268,9 +295,65 @@ pub(in crate::app::ai) fn render_model_popup(
             }
             list = list.child(row);
         }
-        return card.child(list).into_any_element();
+        card = card.child(list);
+        let thought_option = agent
+            .config_options
+            .iter()
+            .find(|option| option.is_reasoning_option() && !option.options.is_empty());
+        if let Some(option) = thought_option {
+            let selected = agent
+                .default_effort
+                .clone()
+                .or_else(|| option.current_value.clone())
+                .unwrap_or_default();
+            let mut effort_bar = v_flex()
+                .w_full()
+                .px(rems(space::SM))
+                .py(rems(space::XS))
+                .gap(rems(space::COMPACT))
+                .child(
+                    div()
+                        .text_size(rems(typography::CAPTION))
+                        .text_color(p.text.muted)
+                        .child(option.name.clone()),
+                );
+            let mut btns = h_flex().w_full().gap(rems(space::XS)).flex_wrap();
+            for (idx, choice) in option.options.iter().enumerate() {
+                let pick = on_select_acp_effort.clone();
+                let active = choice.value == selected;
+                let value = choice.value.clone();
+                let mut opt = h_flex()
+                    .id(("ai-acp-effort-opt", idx))
+                    .px(rems(space::SM))
+                    .py(rems(space::XS))
+                    .rounded(p.radius.sm)
+                    .cursor_pointer()
+                    .text_size(rems(typography::CAPTION))
+                    .on_click(move |_, w, cx| pick(value.clone(), w, cx))
+                    .child(div().truncate().child(choice.display_label().to_owned()));
+                opt = if active {
+                    opt.bg(p.border.opacity(0.42))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.foreground)
+                } else {
+                    opt.text_color(p.text.muted)
+                        .hover(|s| s.bg(p.surface.hover).text_color(p.foreground))
+                };
+                btns = btns.child(opt);
+            }
+            effort_bar = effort_bar.child(btns);
+            card = card
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(1.0))
+                        .my(px(2.0))
+                        .bg(p.divider(p.border)),
+                )
+                .child(effort_bar);
+        }
+        return card.into_any_element();
     }
-
     let models: Vec<_> = settings.models().collect();
     if models.is_empty() {
         card = card.child(

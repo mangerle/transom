@@ -26,6 +26,7 @@ use transom_ai_contracts::exec_policy::ExecPolicyRule;
 use transom_ai_contracts::policy::{ExecutionMode, HostProtection};
 use transom_core::AiRunStage;
 
+mod capabilities;
 mod process;
 mod protocol;
 mod session;
@@ -46,6 +47,10 @@ pub struct AcpSessionInfo {
     pub cwd: String,
     /// 是否通过 `session/load` 或 `session/resume` 恢复了既有会话。
     pub resumed: bool,
+    /// initialize 协商得到的 Agent 能力。
+    pub capabilities: transom_ai_contracts::acp::AcpCapabilities,
+    /// 会话响应声明的动态配置项。
+    pub config_options: Vec<transom_ai_contracts::acp::AcpConfigOption>,
 }
 
 /// 启动一次 ACP 外部 Agent 对话的输入参数。
@@ -53,6 +58,10 @@ pub struct AcpRunInput {
     pub agent: AcpAgentConfig,
     pub prompt: String,
     pub model: Option<String>,
+    /// ACP 动态推理等级选项值（对应 configOptions 的 thought_level）。
+    pub effort: Option<String>,
+    /// 结构化图片附件：`(media_type, base64)`。
+    pub images_base64: Vec<(String, String)>,
     pub cwd: Option<String>,
     /// 既有外部会话信息；存在且 Agent 支持恢复时复用同一外部会话。
     pub resume: Option<AcpSessionResume>,

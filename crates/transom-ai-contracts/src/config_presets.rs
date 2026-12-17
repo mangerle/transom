@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::acp::{AcpCapabilities, AcpConfigOption};
 use crate::config::{ModelConfig, ProviderConfig, ProviderProtocol, provider_model_id};
 use crate::thinking::ThinkingEffort;
 use crate::thinking::ThinkingSwitch;
@@ -23,6 +24,15 @@ pub struct AcpAgentConfig {
     pub default_model: String,
     #[serde(default)]
     pub available_models: Vec<String>,
+    /// 最近一次协议协商得到的 ACP 能力声明。
+    #[serde(default)]
+    pub capabilities: AcpCapabilities,
+    /// 最近一次协议协商返回的动态配置项（模型、推理等级等）。
+    #[serde(default)]
+    pub config_options: Vec<AcpConfigOption>,
+    /// ACP 动态推理等级/思考选项的当前选择值。
+    #[serde(default)]
+    pub default_effort: Option<String>,
     #[serde(default)]
     pub enabled: bool,
 }
@@ -43,6 +53,7 @@ pub fn default_acp_presets() -> Vec<AcpAgentConfig> {
                 "claude-haiku-4-5".to_owned(),
             ],
             enabled: true,
+            ..Default::default()
         },
         AcpAgentConfig {
             id: "codex".to_owned(),
@@ -57,6 +68,7 @@ pub fn default_acp_presets() -> Vec<AcpAgentConfig> {
                 "o3".to_owned(),
             ],
             enabled: true,
+            ..Default::default()
         },
         AcpAgentConfig {
             id: "kimi".to_owned(),
@@ -70,6 +82,24 @@ pub fn default_acp_presets() -> Vec<AcpAgentConfig> {
                 "kimi-k2-thinking".to_owned(),
             ],
             enabled: true,
+            ..Default::default()
+        },
+        AcpAgentConfig {
+            id: "opencode".to_owned(),
+            name: "OpenCode (ACP)".to_owned(),
+            command: "opencode".to_owned(),
+            args: vec!["acp".to_owned()],
+            install_command: "npm install -g opencode-ai".to_owned(),
+            enabled: true,
+            ..Default::default()
+        },
+        AcpAgentConfig {
+            id: "pi".to_owned(),
+            name: "Pi Coding Agent (ACP)".to_owned(),
+            command: "pi-acp".to_owned(),
+            install_command: "npm install -g pi-acp".to_owned(),
+            enabled: true,
+            ..Default::default()
         },
     ]
 }
@@ -215,5 +245,26 @@ pub fn provider_from_preset(preset: &ProviderPreset, unique_suffix: &str) -> Pro
         base_url: preset.base_url.to_owned(),
         thinking_switch: preset.thinking_switch,
         models,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_acp_presets;
+
+    #[test]
+    fn presets_cover_open_code_and_pi_backends_with_unique_ids() {
+        let presets = default_acp_presets();
+        let mut ids: Vec<&str> = presets.iter().map(|agent| agent.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), presets.len());
+        assert!(presets.iter().any(|agent| agent.id == "opencode"));
+        assert!(presets.iter().any(|agent| agent.id == "pi"));
+        assert!(
+            presets
+                .iter()
+                .all(|agent| !agent.install_command.trim().is_empty())
+        );
     }
 }

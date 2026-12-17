@@ -8,6 +8,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub use transom_core::{AcpCapabilities, AcpConfigOption, AcpSelectOption};
 
 use crate::config_presets::AcpAgentConfig;
 
@@ -30,6 +33,111 @@ pub struct AcpSessionBinding {
     /// 会话当前使用的模型 ID；为空表示沿用 Agent 默认值。
     #[serde(default)]
     pub model_id: String,
+}
+
+/// 解析 ACP `initialize` 响应中的能力声明。
+pub fn parse_acp_capabilities(initialize_response: &Value) -> AcpCapabilities {
+    let root = initialize_response
+        .get("result")
+        .unwrap_or(initialize_response);
+    let caps = root.get("agentCapabilities").unwrap_or(root);
+    AcpCapabilities {
+        load_session: caps
+            .get("loadSession")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        resume_session: caps.pointer("/sessionCapabilities/resume").is_some(),
+        image_input: caps
+            .pointer("/promptCapabilities/image")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || caps
+                .get("imageInput")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+    }
+}
+
+/// 解析 ACP `session/new`、`session/load` 或 `session/resume` 响应中的动态配置项。
+pub fn parse_acp_config_options(payload: &Value) -> Vec<AcpConfigOption> {
+    let root = payload.get("result").unwrap_or(payload);
+    let Some(opts) = root.get("configOptions").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(opts.len());
+    for opt in opts {
+        let category_raw = opt
+            .get("category")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let id = opt
+            .get("id")
+            .or_else(|| opt.get("configId"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .or_else(|| (!category_raw.is_empty()).then(|| category_raw.clone()));
+        let Some(id) = id else {
+            continue;
+        };
+        let category = category_raw;
+        let name = opt
+            .get("name")
+            .or_else(|| opt.get("label"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| id.clone());
+        let current_value = opt
+            .get("currentValue")
+            .or_else(|| opt.get("current_value"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let mut options = Vec::new();
+        if let Some(choices) = opt.get("options").and_then(Value::as_array) {
+            options.reserve(choices.len());
+            for choice in choices {
+                let Some(value) = choice
+                    .get("value")
+                    .or_else(|| choice.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                else {
+                    continue;
+                };
+                if options
+                    .iter()
+                    .any(|existing: &AcpSelectOption| existing.value == value)
+                {
+                    continue;
+                }
+                let label = choice
+                    .get("name")
+                    .or_else(|| choice.get("label"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| value.to_owned());
+                options.push(AcpSelectOption {
+                    value: value.to_owned(),
+                    label,
+                });
+            }
+        }
+        out.push(AcpConfigOption {
+            id,
+            category,
+            name,
+            current_value,
+            options,
+        });
+    }
+    out
 }
 
 /// Claude Code ACP 预设的稳定标识。
@@ -171,5 +279,41 @@ mod tests {
             resolve_acp_command("/bin/sh"),
             Some(PathBuf::from("/bin/sh"))
         );
+    }
+
+    #[test]
+    fn parses_capabilities_and_dynamic_config_options() {
+        let init = serde_json::json!({
+            "result": {
+                "agentCapabilities": {
+                    "loadSession": true,
+                    "sessionCapabilities": { "resume": {} },
+                    "promptCapabilities": { "image": true }
+                }
+            }
+        });
+        let caps = super::parse_acp_capabilities(&init);
+        assert!(caps.load_session && caps.resume_session && caps.image_input);
+
+        let session = serde_json::json!({
+            "result": {
+                "configOptions": [{
+                    "id": "reasoning",
+                    "category": "thought_level",
+                    "name": "推理等级",
+                    "currentValue": "high",
+                    "options": [
+                        {"value": "low", "name": "低"},
+                        {"value": "high", "name": "高"}
+                    ]
+                }]
+            }
+        });
+        let options = super::parse_acp_config_options(&session);
+        assert_eq!(options.len(), 1);
+        assert_eq!(options[0].id, "reasoning");
+        assert!(options[0].accepts_value("high"));
+        assert!(!options[0].accepts_value("medium"));
+        assert_eq!(options[0].current_label().as_deref(), Some("高"));
     }
 }

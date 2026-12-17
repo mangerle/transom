@@ -55,6 +55,7 @@ impl AiAssistantView {
             )),
             AiActivePopup::Model => {
                 let v_eff = view.clone();
+                let v_acp_eff = view.clone();
                 let v_cfg = view.clone();
                 let active_acp = self.active_acp_agent();
                 Some(render_model_popup(
@@ -70,6 +71,9 @@ impl AiAssistantView {
                     },
                     move |eff, _, cx| {
                         v_eff.update(cx, |this, cx| this.select_effort(eff, cx));
+                    },
+                    move |value, _, cx| {
+                        v_acp_eff.update(cx, |this, cx| this.select_acp_effort(value, cx));
                     },
                     move |_, cx| {
                         v_cfg.update(cx, |this, cx| {
