@@ -7,6 +7,24 @@ use transom_core::{
     SerialDataBits, SerialFlowControl, SerialParity, SerialStopBits, TextEncoding,
 };
 
+/// 既有会话原认证方式上的（密码已保存，私钥口令已保存）标记。
+///
+/// 编辑表单口令框留空时沿用它，保证钥匙串中已有口令在连接时仍被读取。
+pub(super) fn base_save_flags(base: Option<&transom_core::Session>) -> (bool, bool) {
+    let auth = base.and_then(|session| match &session.connection {
+        Connection::Ssh(ssh) => Some(&ssh.auth),
+        Connection::Mosh(mosh) => Some(&mosh.auth),
+        _ => None,
+    });
+    match auth {
+        Some(AuthMethod::Password { save }) => (*save, false),
+        Some(AuthMethod::PrivateKey {
+            save_passphrase, ..
+        }) => (false, *save_passphrase),
+        _ => (false, false),
+    }
+}
+
 /// 由认证方式推导表单默认值：选择、保存开关、私钥与证书路径。
 fn auth_defaults(
     auth_source: Option<&transom_core::AuthMethod>,
@@ -449,3 +467,7 @@ fn proxy_defaults(
         ),
     }
 }
+
+#[cfg(test)]
+#[path = "defaults_tests.rs"]
+mod tests;

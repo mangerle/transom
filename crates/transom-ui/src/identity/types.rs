@@ -89,18 +89,26 @@ pub(crate) fn build_identity(form: &IdentityForm<'_>) -> Result<BuiltIdentity, S
         None => Identity::new(name, username, method),
     };
     let owner = SecretOwner::Identity(identity.id);
+    let editing = base.is_some();
     let mut writes = Vec::new();
     match &identity.auth {
         AuthMethod::Password { save } => {
-            let value = (*save && !password.is_empty()).then(|| password.to_string());
-            writes.push((SecretKey::new(owner, SecretKind::Password), value));
+            if !password.is_empty() {
+                let value = save.then(|| password.to_string());
+                writes.push((SecretKey::new(owner, SecretKind::Password), value));
+            } else if !editing {
+                writes.push((SecretKey::new(owner, SecretKind::Password), None));
+            }
         }
         AuthMethod::PrivateKey {
             save_passphrase, ..
         } => {
-            let value =
-                (*save_passphrase && !passphrase.is_empty()).then(|| passphrase.to_string());
-            writes.push((SecretKey::new(owner, SecretKind::KeyPassphrase), value));
+            if !passphrase.is_empty() {
+                let value = save_passphrase.then(|| passphrase.to_string());
+                writes.push((SecretKey::new(owner, SecretKind::KeyPassphrase), value));
+            } else if !editing {
+                writes.push((SecretKey::new(owner, SecretKind::KeyPassphrase), None));
+            }
         }
         AuthMethod::Agent => {}
         _ => {}

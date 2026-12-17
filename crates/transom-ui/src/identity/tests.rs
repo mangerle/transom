@@ -163,3 +163,28 @@ fn inline_editor_blank_password_deletes_secret() {
     assert_eq!(built.writes.len(), 1);
     assert!(built.writes[0].1.is_none());
 }
+
+/// 编辑既有模板时口令框为空（如钥匙串回填未完成）不得产出删除指令或关闭保存标记。
+#[test]
+fn editing_with_blank_passphrase_keeps_stored_secret() {
+    let built = build_identity(&IdentityForm {
+        name: "ops",
+        username: "ops",
+        auth: AuthChoice::PrivateKey,
+        key_path: "/home/ops/.ssh/id_ed25519",
+        save_password: false,
+        save_passphrase: true,
+        password: "",
+        passphrase: "",
+        base: Some(IdentityId::new()),
+    })
+    .expect("编辑模板应通过校验");
+    assert!(built.writes.is_empty(), "空口令框不得产生钥匙串删除或写入");
+    assert!(matches!(
+        built.identity.auth,
+        AuthMethod::PrivateKey {
+            save_passphrase: true,
+            ..
+        }
+    ));
+}

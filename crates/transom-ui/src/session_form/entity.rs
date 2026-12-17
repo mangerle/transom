@@ -138,8 +138,16 @@ impl SessionFormView {
         let Some(edit) = form.identity_edit.as_mut() else {
             return;
         };
-        edit.save_password = !edit.password.read(cx).value().is_empty();
-        edit.save_passphrase = !edit.passphrase.read(cx).value().is_empty();
+        let password = edit.password.read(cx).value().to_string();
+        let passphrase = edit.passphrase.read(cx).value().to_string();
+        // 编辑既有模板时口令框可能因后台回填未完成而暂时为空，沿用原保存开关，
+        // 避免空输入框把已有钥匙串口令的保存标记关掉。
+        if edit.base.is_none() || !password.is_empty() {
+            edit.save_password = !password.is_empty();
+        }
+        if edit.base.is_none() || !passphrase.is_empty() {
+            edit.save_passphrase = !passphrase.is_empty();
+        }
         match build_identity_from_edit(edit, cx) {
             Ok(built) => {
                 let option = IdentityOption {

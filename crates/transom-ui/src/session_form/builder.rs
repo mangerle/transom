@@ -1,5 +1,6 @@
 //! 会话表单配置验证与模型组装逻辑。
 
+use super::defaults::base_save_flags;
 use super::types::{
     AuthChoice, BuiltSession, ConnectionChoice, IdentityOption, ProxyChoice, SessionForm,
     SshConnectionBuild,
@@ -334,9 +335,10 @@ impl SessionForm {
         let key_path = crate::keys::expand_home(self.key_path.read(cx).value().trim())
             .to_string_lossy()
             .to_string();
+        let (saved_password, saved_passphrase) = base_save_flags(self.base.as_ref());
         let auth = match self.auth {
             AuthChoice::Password => AuthMethod::Password {
-                save: !self.password.read(cx).value().is_empty(),
+                save: !self.password.read(cx).value().is_empty() || saved_password,
             },
             AuthChoice::PrivateKey => AuthMethod::PrivateKey {
                 path: PathBuf::from(&key_path),
@@ -347,7 +349,7 @@ impl SessionForm {
                         PathBuf::from(crate::keys::expand_home(&raw).to_string_lossy().to_string())
                     })
                 },
-                save_passphrase: !self.passphrase.read(cx).value().is_empty(),
+                save_passphrase: !self.passphrase.read(cx).value().is_empty() || saved_passphrase,
             },
             AuthChoice::Agent => AuthMethod::Agent,
         };
@@ -449,14 +451,15 @@ impl SessionForm {
         options.auto_reconnect = self.auto_reconnect;
         options.agent_forward = self.agent_forward;
 
+        let (saved_password, saved_passphrase) = base_save_flags(self.base.as_ref());
         let auth = match self.auth {
             AuthChoice::Password => AuthMethod::Password {
-                save: !self.password.read(cx).value().is_empty(),
+                save: !self.password.read(cx).value().is_empty() || saved_password,
             },
             AuthChoice::PrivateKey => AuthMethod::PrivateKey {
                 path: PathBuf::from(&key_path),
                 cert_path: None,
-                save_passphrase: !self.passphrase.read(cx).value().is_empty(),
+                save_passphrase: !self.passphrase.read(cx).value().is_empty() || saved_passphrase,
             },
             AuthChoice::Agent => AuthMethod::Agent,
         };

@@ -360,37 +360,8 @@ impl AppShell {
             .as_deref()
             .and_then(|path| self.state.session.catalog.ensure_folder_path(path));
         let folder_created = self.state.session.catalog.folders.len() != folder_count_before;
-        let password_key = SecretKey::new(built.session.id, SecretKind::Password);
-        let passphrase_key = SecretKey::new(built.session.id, SecretKind::KeyPassphrase);
 
-        let mut secret_writes = Vec::new();
-        if built.session.identity_id.is_none() {
-            let preserve_existing_password =
-                editing && !matches!(built.session.connection, Connection::Ssh(_));
-            if save_password {
-                match &built.password {
-                    Some(password) => {
-                        secret_writes.push(SecretWrite::Set(password_key, password.clone()))
-                    }
-                    None if !preserve_existing_password => {
-                        secret_writes.push(SecretWrite::Delete(password_key))
-                    }
-                    None => {}
-                }
-            } else if !preserve_existing_password {
-                secret_writes.push(SecretWrite::Delete(password_key));
-            }
-            if save_passphrase {
-                match &built.key_passphrase {
-                    Some(passphrase) => {
-                        secret_writes.push(SecretWrite::Set(passphrase_key, passphrase.clone()))
-                    }
-                    None => secret_writes.push(SecretWrite::Delete(passphrase_key)),
-                }
-            } else {
-                secret_writes.push(SecretWrite::Delete(passphrase_key));
-            }
-        }
+        let secret_writes = session_secret_writes(&built, save_password, save_passphrase);
         self.spawn_secret_writes(secret_writes, cx);
 
         let session_id = built.session.id;
@@ -460,6 +431,36 @@ impl AppShell {
     }
 }
 
+/// 根据会话表单构建结果生成钥匙串写操作。
+///
+/// 只在本次输入了新口令时写入，空输入框绝不产出删除：编辑表单打开后
+/// 口令由后台异步回填，回填未完成、钥匙串读取失败或用户只改了其他字段时，
+/// 若按空输入框删除条目，会把原本可用的凭据清掉。引用凭据模板的会话
+/// 口令归属模板槽位，这里不写会话自身槽位。
+fn session_secret_writes(
+    built: &crate::session_form::BuiltSession,
+    save_password: bool,
+    save_passphrase: bool,
+) -> Vec<SecretWrite> {
+    let mut writes = Vec::new();
+    if built.session.identity_id.is_some() {
+        return writes;
+    }
+    if save_password && let Some(password) = &built.password {
+        writes.push(SecretWrite::Set(
+            SecretKey::new(built.session.id, SecretKind::Password),
+            password.clone(),
+        ));
+    }
+    if save_passphrase && let Some(passphrase) = &built.key_passphrase {
+        writes.push(SecretWrite::Set(
+            SecretKey::new(built.session.id, SecretKind::KeyPassphrase),
+            passphrase.clone(),
+        ));
+    }
+    writes
+}
+
 /// 会话表单保存时需要执行的钥匙串写操作。
 enum SecretWrite {
     Set(SecretKey, Zeroizing<String>),
@@ -483,3 +484,7 @@ fn apply_secret_writes(secret_store: &dyn SecretStore, writes: &[SecretWrite]) -
     }
     last_error
 }
+
+#[cfg(test)]
+#[path = "session_ops_tests.rs"]
+mod tests;
