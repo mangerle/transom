@@ -6,6 +6,15 @@
 //!   仅扫描最后一个未闭合尾部，将流式解析复杂度从 O(N²) 降至均摊 O(N)；
 //! - `parse_markdown_segments` 直接复用增量缓存的状态机，杜绝双份围栏解析逻辑漂移。
 
+/// 富 Markdown 解析的字节数上限；超过后降级为纯文本，避免高复杂度 AST 卡死界面。
+pub(in crate::app::ai) const MAX_MARKDOWN_BYTES: usize = 128 * 1024;
+/// 富 Markdown 解析允许的最大段落/代码块分段数。
+pub(in crate::app::ai) const MAX_MARKDOWN_SEGMENTS: usize = 256;
+/// 块引用、列表缩进或行内括号允许的最大嵌套深度。
+pub(in crate::app::ai) const MAX_MARKDOWN_NESTING_DEPTH: usize = 12;
+/// 纯文本回退模式下最多展示的字节数，其余内容截断并提示用户复制原文。
+const MAX_MARKDOWN_PLAIN_BYTES: usize = 32 * 1024;
+
 /// Markdown 解析分段结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::app::ai) enum MarkdownSegment {
@@ -15,6 +24,11 @@ pub(in crate::app::ai) enum MarkdownSegment {
         code: String,
         unclosed: bool,
     },
+    /// 超过字节数、分段数或嵌套深度上限后的纯文本安全回退。
+    PlainText {
+        text: String,
+        truncated: bool,
+    },
 }
 
 /// 流式 Markdown 增量解析缓存：已闭合的代码块与稳定正文段落永不重解析。
@@ -23,6 +37,7 @@ pub(in crate::app::ai) struct StreamingMarkdownCache {
     segments: Vec<MarkdownSegment>,
     committed_count: usize,
     committed_bytes: usize,
+    fallback_plain: bool,
 }
 
 impl StreamingMarkdownCache {
@@ -41,7 +56,36 @@ impl StreamingMarkdownCache {
     }
 
     /// 增量解析追加后的完整文本，仅重解析 `committed_bytes` 之后的尾部区间。
+    ///
+    /// 超过字节数、分段数或嵌套深度上限时整体降级为 [`MarkdownSegment::PlainText`]；
+    /// 已进入纯文本回退时只增量维护截断前缀，避免每个流式增量重复解析大文本。
     pub(in crate::app::ai) fn update(&mut self, full_text: &str) {
+        if self.fallback_plain {
+            if full_text.len() < self.committed_bytes {
+                *self = Self::default();
+            } else {
+                let prefix = plain_text_prefix(full_text);
+                if let Some(MarkdownSegment::PlainText { text, truncated }) =
+                    self.segments.first_mut()
+                {
+                    if prefix.starts_with(text.as_str()) {
+                        if prefix.len() > text.len() {
+                            text.push_str(&prefix[text.len()..]);
+                        }
+                    } else {
+                        *text = prefix.to_owned();
+                    }
+                    *truncated = prefix.len() < full_text.len();
+                    self.committed_bytes = full_text.len();
+                    return;
+                }
+                *self = Self::default();
+            }
+        }
+        if full_text.len() > MAX_MARKDOWN_BYTES {
+            self.enter_plain_fallback(full_text);
+            return;
+        }
         if self.committed_bytes > full_text.len()
             || !full_text.is_char_boundary(self.committed_bytes)
         {
@@ -55,6 +99,8 @@ impl StreamingMarkdownCache {
         let mut code_lines: Vec<&str> = Vec::new();
         let mut cursor = 0usize;
         let mut safe_commit_end = 0usize;
+        let mut inline_depth = 0usize;
+        let mut limited = false;
 
         for raw_line in tail.split_inclusive('\n') {
             let line_end = cursor + raw_line.len();
@@ -71,6 +117,7 @@ impl StreamingMarkdownCache {
                         });
                     }
                     code_lines.clear();
+                    inline_depth = 0;
                     // 只有遇到完整行结束符（\n）才推进提交边界，防止流式半行干扰
                     if raw_line.ends_with('\n') {
                         self.committed_count = self.segments.len();
@@ -80,31 +127,51 @@ impl StreamingMarkdownCache {
                     code_lines.push(line);
                 }
                 cursor = line_end;
+                if self.segments.len() > MAX_MARKDOWN_SEGMENTS {
+                    limited = true;
+                    break;
+                }
                 continue;
             }
 
             if let Some((ch, len, lang)) = parse_opening_fence(line) {
                 flush_prose(&mut prose_lines, &mut self.segments);
+                inline_depth = 0;
                 if raw_line.ends_with('\n') {
                     self.committed_count = self.segments.len();
                     safe_commit_end = cursor;
                 }
                 active_fence = Some((ch, len, lang));
                 cursor = line_end;
+                if self.segments.len() > MAX_MARKDOWN_SEGMENTS {
+                    limited = true;
+                    break;
+                }
                 continue;
             }
 
+            if exceeds_line_nesting(line, &mut inline_depth) {
+                limited = true;
+                break;
+            }
             prose_lines.push(line);
             cursor = line_end;
-            // 空行意味着段落与列表块已完整结束，可以提交稳定前缀；继续保留它
-            // 会让长正文在每次增量时从 committed_bytes 起重复扫描，退化为 O(N²)。
             if line.trim().is_empty() && raw_line.ends_with('\n') {
                 flush_prose(&mut prose_lines, &mut self.segments);
+                inline_depth = 0;
                 self.committed_count = self.segments.len();
                 safe_commit_end = line_end;
+                if self.segments.len() > MAX_MARKDOWN_SEGMENTS {
+                    limited = true;
+                    break;
+                }
             }
         }
 
+        if limited || self.segments.len() > MAX_MARKDOWN_SEGMENTS {
+            self.enter_plain_fallback(full_text);
+            return;
+        }
         if let Some((_, _, lang)) = active_fence {
             self.segments.push(MarkdownSegment::CodeBlock {
                 lang,
@@ -114,7 +181,24 @@ impl StreamingMarkdownCache {
         } else {
             flush_prose(&mut prose_lines, &mut self.segments);
         }
+        if self.segments.len() > MAX_MARKDOWN_SEGMENTS {
+            self.enter_plain_fallback(full_text);
+            return;
+        }
         self.committed_bytes += safe_commit_end;
+    }
+
+    fn enter_plain_fallback(&mut self, full_text: &str) {
+        let prefix = plain_text_prefix(full_text);
+        let truncated = prefix.len() < full_text.len();
+        self.segments.clear();
+        self.segments.push(MarkdownSegment::PlainText {
+            text: prefix.to_owned(),
+            truncated,
+        });
+        self.committed_count = 1;
+        self.committed_bytes = full_text.len();
+        self.fallback_plain = true;
     }
 }
 
@@ -127,6 +211,61 @@ pub(in crate::app::ai) fn is_shell_language(lang: Option<&str>) -> bool {
         raw.trim().to_ascii_lowercase().as_str(),
         "sh" | "bash" | "zsh" | "shell" | "console" | "fish" | "powershell" | "pwsh" | "cmd"
     )
+}
+
+fn plain_text_prefix(full_text: &str) -> &str {
+    if full_text.len() <= MAX_MARKDOWN_PLAIN_BYTES {
+        return full_text;
+    }
+    let mut end = MAX_MARKDOWN_PLAIN_BYTES;
+    while end > 0 && !full_text.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    &full_text[..end]
+}
+
+fn exceeds_line_nesting(line: &str, inline_depth: &mut usize) -> bool {
+    let mut rest = line.trim_start();
+    let mut quote_depth = 0usize;
+    while let Some(after) = rest.strip_prefix('>') {
+        quote_depth = quote_depth.saturating_add(1);
+        if quote_depth > MAX_MARKDOWN_NESTING_DEPTH {
+            return true;
+        }
+        rest = after.trim_start();
+    }
+    let indent = line
+        .chars()
+        .take_while(|ch| *ch == ' ' || *ch == '\t')
+        .map(|ch| if ch == '\t' { 4 } else { 1 })
+        .sum::<usize>();
+    if indent > MAX_MARKDOWN_NESTING_DEPTH * 2 {
+        return true;
+    }
+    let mut escaped = false;
+    for ch in line.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        match ch {
+            '[' | '(' | '{' => {
+                *inline_depth = inline_depth.saturating_add(1);
+                if *inline_depth > MAX_MARKDOWN_NESTING_DEPTH {
+                    return true;
+                }
+            }
+            ']' | ')' | '}' => {
+                *inline_depth = inline_depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// 将 Markdown 文本切分为正文段落与围栏代码块（容忍流式输出中未闭合的代码块）。
@@ -190,7 +329,8 @@ fn trim_up_to_3_spaces(line: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::{
-        MarkdownSegment, StreamingMarkdownCache, is_shell_language, parse_markdown_segments,
+        MAX_MARKDOWN_BYTES, MAX_MARKDOWN_NESTING_DEPTH, MAX_MARKDOWN_SEGMENTS, MarkdownSegment,
+        StreamingMarkdownCache, is_shell_language, parse_markdown_segments,
     };
 
     #[test]
@@ -267,5 +407,62 @@ mod tests {
         assert!(is_shell_language(Some("PowerShell")));
         assert!(!is_shell_language(Some("rust")));
         assert!(!is_shell_language(None));
+    }
+    #[test]
+    fn falls_back_to_plain_text_when_limits_exceeded() {
+        let huge = format!("{}尾", "a".repeat(MAX_MARKDOWN_BYTES));
+        let huge_segments = parse_markdown_segments(&huge);
+        assert_eq!(huge_segments.len(), 1);
+        match &huge_segments[0] {
+            MarkdownSegment::PlainText { text, truncated } => {
+                assert!(text.ends_with('尾') || *truncated);
+                assert!(text.len() <= MAX_MARKDOWN_BYTES);
+                assert!(*truncated || text.len() == huge.len());
+            }
+            other => panic!("超大 Markdown 应回退纯文本，实际为 {other:?}"),
+        }
+
+        let many = "段落\n\n".repeat(MAX_MARKDOWN_SEGMENTS + 20);
+        let many_segments = parse_markdown_segments(&many);
+        assert!(matches!(
+            many_segments.as_slice(),
+            [MarkdownSegment::PlainText { .. }]
+        ));
+
+        let deep = format!("{}deep", "> ".repeat(MAX_MARKDOWN_NESTING_DEPTH + 2));
+        assert!(matches!(
+            parse_markdown_segments(&deep).as_slice(),
+            [MarkdownSegment::PlainText { .. }]
+        ));
+        let deep_brackets = format!("{}x", "[".repeat(MAX_MARKDOWN_NESTING_DEPTH + 2));
+        assert!(matches!(
+            parse_markdown_segments(&deep_brackets).as_slice(),
+            [MarkdownSegment::PlainText { .. }]
+        ));
+    }
+
+    #[test]
+    fn plain_fallback_stays_incremental_while_streaming() {
+        let mut full = "x".repeat(MAX_MARKDOWN_BYTES + 16);
+        let mut cache = StreamingMarkdownCache::default();
+        cache.update(&full);
+        assert!(matches!(
+            cache.as_slice(),
+            [MarkdownSegment::PlainText {
+                truncated: true,
+                ..
+            }]
+        ));
+        let before = cache.committed_bytes;
+        full.push_str("后续");
+        cache.update(&full);
+        assert!(cache.committed_bytes > before);
+        assert!(matches!(
+            cache.as_slice(),
+            [MarkdownSegment::PlainText {
+                truncated: true,
+                ..
+            }]
+        ));
     }
 }

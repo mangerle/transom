@@ -15,35 +15,41 @@ use parking_lot::Mutex;
 use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, DomainIcon, UiIcon};
 
 use crate::app::ai::markdown_blocks::{MarkdownRenderParams, is_shell_language};
+use crate::app::ai::output_pager::render_output_pager;
+use crate::app::ai::output_pages::CODE_BLOCK_PAGE_LINES;
 use crate::theme::tokens::{space, typography};
 
 const MAX_CACHED_LINE_NUMBERS: usize = 512;
+const MAX_LINE_NUMBER_CACHE_ENTRIES: usize = 256;
 
-static LINE_NUMBERS_CACHE: LazyLock<Mutex<HashMap<usize, SharedString>>> =
+static LINE_NUMBERS_CACHE: LazyLock<Mutex<HashMap<(usize, usize), SharedString>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn format_line_numbers(line_count: usize) -> SharedString {
+fn format_line_numbers(start_line: usize, line_count: usize) -> SharedString {
     let mut buf = String::with_capacity(line_count.saturating_mul(4));
-    for n in 1..=line_count {
-        if n > 1 {
+    for offset in 0..line_count {
+        if offset > 0 {
             buf.push('\n');
         }
-        let _ = write!(&mut buf, "{n}");
+        let _ = write!(&mut buf, "{}", start_line.saturating_add(offset));
     }
     SharedString::from(buf)
 }
 
-fn cached_line_numbers(line_count: usize) -> SharedString {
+fn cached_line_numbers(start_line: usize, line_count: usize) -> SharedString {
     if line_count > MAX_CACHED_LINE_NUMBERS {
-        return format_line_numbers(line_count);
+        return format_line_numbers(start_line, line_count);
     }
-    if let Some(hit) = LINE_NUMBERS_CACHE.lock().get(&line_count) {
+    let key = (start_line, line_count);
+    if let Some(hit) = LINE_NUMBERS_CACHE.lock().get(&key) {
         return hit.clone();
     }
-    let formatted = format_line_numbers(line_count);
-    LINE_NUMBERS_CACHE
-        .lock()
-        .insert(line_count, formatted.clone());
+    let formatted = format_line_numbers(start_line, line_count);
+    let mut cache = LINE_NUMBERS_CACHE.lock();
+    if cache.len() >= MAX_LINE_NUMBER_CACHE_ENTRIES {
+        cache.clear();
+    }
+    cache.insert(key, formatted.clone());
     formatted
 }
 
@@ -70,7 +76,17 @@ pub(in crate::app::ai) fn render_code_card(
         AppIcon::Custom(CustomIcon::CPU)
     };
 
-    let line_count = code.lines().count().max(1);
+    let all_lines: Vec<&str> = if code.is_empty() {
+        vec![""]
+    } else {
+        code.lines().collect()
+    };
+    let line_count = all_lines.len().max(1);
+    let page_window =
+        params
+            .callbacks
+            .pages
+            .window(&block_key, line_count, CODE_BLOCK_PAGE_LINES, unclosed);
     let mut left = h_flex().gap(px(6.0)).items_center().child(
         h_flex()
             .gap(px(5.0))
@@ -187,14 +203,18 @@ pub(in crate::app::ai) fn render_code_card(
         .child(left)
         .child(actions);
 
-    let line_numbers = cached_line_numbers(line_count);
+    let visible_lines = &all_lines[page_window.start_line..page_window.end_line];
+    let line_numbers = cached_line_numbers(
+        page_window.start_line.saturating_add(1),
+        page_window.end_line.saturating_sub(page_window.start_line),
+    );
     let body_text = if code.is_empty() {
         " ".to_owned()
     } else {
-        code.to_owned()
+        visible_lines.join("\n")
     };
 
-    v_flex()
+    let mut card = v_flex()
         .w_full()
         .rounded(p.radius.md)
         .overflow_hidden()
@@ -242,6 +262,18 @@ pub(in crate::app::ai) fn render_code_card(
                         .text_color(p.foreground)
                         .child(body_text),
                 ),
-        )
-        .into_any_element()
+        );
+    if page_window.page_count > 1 {
+        let on_page = params.callbacks.on_page.clone();
+        let page_key = block_key.clone();
+        card = card.child(render_output_pager(
+            &format!("ai-code-pager-{block_key}"),
+            &page_window,
+            p,
+            Rc::new(move |page, window, cx| {
+                on_page(page_key.clone(), page, window, cx);
+            }),
+        ));
+    }
+    card.into_any_element()
 }

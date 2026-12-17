@@ -22,6 +22,7 @@ use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
 use super::message_stream_types::{AiStatusBanner, MessageStreamEvent};
+use crate::app::ai::output_pages::OutputPages;
 use crate::app::ai::tool_output_scroll::ToolOutputSessions;
 
 /// 单条消息块渲染所需的完整数据快照。
@@ -130,12 +131,14 @@ pub(in crate::app::ai) fn render_single_stream_block(
 /// 构造供消息流代码块与工具卡片复用、向上转发事件到 [`MessageStreamView`] 的回调集合。
 pub(in crate::app::ai) fn build_code_callbacks(
     view: Entity<MessageStreamView>,
+    pages: OutputPages,
 ) -> CodeBlockCallbacks {
     let v_copy = view.clone();
     let v_send = view.clone();
     let v_snip = view.clone();
     let v_rev = view.clone();
     let v_jump = view.clone();
+    let v_page = view.clone();
     let v_sub = view;
     CodeBlockCallbacks {
         on_copy: Rc::new(move |key, text, _, cx| {
@@ -171,6 +174,10 @@ pub(in crate::app::ai) fn build_code_callbacks(
             v_sub.update(cx, |_, cx| {
                 cx.emit(MessageStreamEvent::SubagentAction { action, task_id });
             });
+        }),
+        pages,
+        on_page: Rc::new(move |key, page, _, cx| {
+            v_page.update(cx, |stream, cx| stream.set_output_page(key, page, cx));
         }),
     }
 }

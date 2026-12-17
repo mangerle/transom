@@ -5,6 +5,7 @@ mod assistant_card;
 pub(in crate::app::ai) mod bulk_matrix;
 pub(in crate::app::ai) mod choice_card;
 pub(in crate::app::ai) mod diff_view;
+pub(in crate::app::ai) mod output_pager;
 pub(in crate::app::ai) mod plan_card;
 mod plan_status;
 pub(in crate::app::ai) mod queue_card;

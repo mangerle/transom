@@ -3,14 +3,95 @@
 use std::rc::Rc;
 
 use gpui_kit::base::{h_flex, v_flex};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, DomainIcon, UiIcon};
 
 use crate::app::ai::cards::ChatItemRenderParams;
+use crate::app::ai::markdown_blocks::CodeBlockCallbacks;
+use crate::app::ai::output_pages::{LIVE_OUTPUT_TAIL_LINES, bounded_output_tail};
+use crate::app::ai::tool_output_scroll::ToolOutputState;
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
 pub(in crate::app::ai) type ToggleOutputFn = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// 运行中工具卡片折叠预览参数。
+pub(in crate::app::ai) struct LiveToolBoxParams<'a> {
+    pub(in crate::app::ai) id: &'a str,
+    pub(in crate::app::ai) is_cmd: bool,
+    pub(in crate::app::ai) summary: &'a str,
+    pub(in crate::app::ai) tool_name: &'a str,
+    pub(in crate::app::ai) output: &'a str,
+    pub(in crate::app::ai) subagent_task: Option<&'a crate::app::ai::task_bar::UiManagedTask>,
+    pub(in crate::app::ai) output_state: &'a ToolOutputState,
+    pub(in crate::app::ai) p: &'a Palette,
+}
+
+/// 渲染运行中工具卡片的自动跟随输出预览框。
+pub(in crate::app::ai) fn render_live_tool_box(params: LiveToolBoxParams<'_>) -> AnyElement {
+    let LiveToolBoxParams {
+        id,
+        is_cmd,
+        summary,
+        tool_name,
+        output,
+        subagent_task,
+        output_state,
+        p,
+    } = params;
+    let live_handle = output_state.scroll_handle();
+    let live_state = output_state.clone();
+    let mut live_box = v_flex()
+        .id(SharedString::from(format!("ai-tool-live-{id}")))
+        .w_full()
+        .max_h(rems(7.5))
+        .track_scroll(&live_handle)
+        .overflow_y_scrollbar()
+        .on_scroll(move |event, _, cx| {
+            cx.stop_propagation();
+            live_state.on_scroll(event);
+        })
+        .px(rems(space::SM))
+        .py(rems(space::XS))
+        .gap(px(2.0))
+        .rounded(p.radius.md)
+        .bg(p.secondary)
+        .border_1()
+        .border_color(p.primary.opacity(0.3))
+        .font_family("monospace")
+        .text_size(rems(typography::CAPTION));
+    if is_cmd && !summary.trim().is_empty() {
+        live_box = live_box.child(div().text_color(p.text.muted).child(format!("$ {summary}")));
+    }
+    let live_output = if tool_name == "delegate_task"
+        && output.trim().is_empty()
+        && let Some(sub) = subagent_task
+    {
+        let tail: Vec<&str> = sub.log.lines().rev().take(4).collect();
+        tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+    } else {
+        bounded_output_tail(output, LIVE_OUTPUT_TAIL_LINES)
+    };
+    if live_output.trim().is_empty() {
+        live_box = live_box.child(
+            h_flex()
+                .gap(px(5.0))
+                .items_center()
+                .child(Spinner::new().xsmall().color(p.primary))
+                .child(
+                    div()
+                        .text_color(p.text.muted)
+                        .child(rust_i18n::t!("ai.tool_waiting_output").to_string()),
+                ),
+        );
+    } else {
+        live_box = live_box.child(div().text_color(p.foreground).child(live_output));
+    }
+    live_box.into_any_element()
+}
 
 pub(in crate::app::ai) fn tool_row_icon(tool_name: &str) -> AppIcon {
     match tool_name {
@@ -30,6 +111,7 @@ pub(in crate::app::ai) fn tool_row_icon(tool_name: &str) -> AppIcon {
 pub(in crate::app::ai) fn render_subagent_task_block(
     params: &ChatItemRenderParams<'_>,
     on_toggle_full: ToggleOutputFn,
+    code: &CodeBlockCallbacks,
     p: &Palette,
 ) -> Option<AnyElement> {
     let sub = params.subagent_task?;
@@ -85,11 +167,16 @@ pub(in crate::app::ai) fn render_subagent_task_block(
     );
     if !sub.log.trim().is_empty() {
         col = col.child(crate::app::ai::diff_view::render_log_output(
-            &sub.dto.task_id,
-            &sub.log,
-            params.full_output_expanded,
-            p,
-            move |w, cx| on_toggle_full(w, cx),
+            crate::app::ai::diff_view::LogOutputParams {
+                id: &sub.dto.task_id,
+                output: &sub.log,
+                show_full: params.full_output_expanded,
+                prefer_tail: false,
+                p,
+                on_toggle_full,
+                pages: &code.pages,
+                on_page: code.on_page.clone(),
+            },
         ));
     }
     Some(col.into_any_element())

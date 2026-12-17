@@ -226,6 +226,13 @@ impl StreamingMarkdownView {
         }
     }
 
+    /// 分页等共享状态变化时通知所有块视图重新读取状态绘制。
+    pub(in crate::app::ai) fn notify_blocks(&mut self, cx: &mut Context<Self>) {
+        for slot in &self.blocks {
+            slot.view.update(cx, |_, cx| cx.notify());
+        }
+    }
+
     /// 清空全部块并释放实体引用。
     pub(in crate::app::ai) fn clear(&mut self, cx: &mut Context<Self>) {
         if self.blocks.is_empty() {

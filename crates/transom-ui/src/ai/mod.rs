@@ -24,6 +24,7 @@ mod message_stream_render;
 mod message_stream_types;
 mod metrics;
 mod metrics_model;
+mod output_pages;
 pub(crate) mod panel_events;
 mod pending_reply;
 mod running_tabs;
@@ -40,7 +41,7 @@ mod view_overlays;
 mod view_state;
 
 use cards::{
-    approval, bulk_matrix, choice_card, diff_view, plan_card, queue_card, tool_card,
+    approval, bulk_matrix, choice_card, diff_view, output_pager, plan_card, queue_card, tool_card,
     tool_card_body, tool_output_scroll, work_group, work_group_summary,
 };
 use composer::{
@@ -52,7 +53,8 @@ use drawers::{
     policy_hooks_drawer, skills_drawer,
 };
 use markdown::{
-    blocks as markdown_blocks, code_card as markdown_code_card, parser as markdown_parser,
+    blocks as markdown_blocks, code_card as markdown_code_card, links as markdown_links,
+    parser as markdown_parser,
 };
 
 pub(crate) use state::ActiveAiSessionInfo;

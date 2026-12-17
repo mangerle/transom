@@ -151,6 +151,21 @@ impl MessageStreamView {
         cx.notify();
     }
 
+    /// 记录输出分页变化并刷新消息流及流式 Markdown 块子视图。
+    pub(in crate::app::ai) fn set_output_page(
+        &mut self,
+        key: String,
+        page: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.output_pages.set_page(&key, page);
+        if self.streaming_tail_block_info().is_some() {
+            self.streaming_tail
+                .update(cx, |tail, cx| tail.refresh_markdown_blocks(cx));
+        }
+        cx.notify();
+    }
+
     /// 采样指定工作组的展开进度（0 折叠到 1 展开），状态独立于屏幕挂载保持稳定。
     pub(super) fn sample_workgroup_reveal(
         &self,
@@ -178,6 +193,7 @@ impl MessageStreamView {
     pub(super) fn reset_virtual_state(&mut self) {
         self.height_cache.borrow_mut().clear();
         self.tool_outputs.clear();
+        self.output_pages.clear();
         self.workgroup_reveals.borrow_mut().clear();
         self.pending_anchor = None;
         self.last_layout = None;

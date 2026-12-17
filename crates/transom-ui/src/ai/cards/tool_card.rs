@@ -13,8 +13,8 @@ use transom_ui_icons::{AppIcon, AppIconElement, DomainIcon, UiIcon};
 use crate::app::ai::cards::{ChatItemCallbacks, ChatItemRenderParams};
 use crate::app::ai::state::UiChatItem;
 use crate::app::ai::tool_card_body::{
-    render_compare_equal_banner, render_subagent_footer_actions, render_subagent_task_block,
-    tool_row_icon,
+    LiveToolBoxParams, render_compare_equal_banner, render_live_tool_box,
+    render_subagent_footer_actions, render_subagent_task_block, tool_row_icon,
 };
 use crate::theme::tokens::{space, typography};
 
@@ -180,56 +180,16 @@ pub(in crate::app::ai) fn render_tool_card(
     }
     if !params.expanded {
         if *running {
-            let live_handle = output_state.scroll_handle();
-            let live_state = output_state.clone();
-            let mut live_box = v_flex()
-                .id(SharedString::from(format!("ai-tool-live-{id}")))
-                .w_full()
-                .max_h(rems(7.5))
-                .track_scroll(&live_handle)
-                .overflow_y_scrollbar()
-                .on_scroll(move |event, _, cx| {
-                    cx.stop_propagation();
-                    live_state.on_scroll(event);
-                })
-                .px(rems(space::SM))
-                .py(rems(space::XS))
-                .gap(px(2.0))
-                .rounded(p.radius.md)
-                .bg(p.secondary)
-                .border_1()
-                .border_color(p.primary.opacity(0.3))
-                .font_family("monospace")
-                .text_size(rems(typography::CAPTION));
-            if is_cmd && !summary.trim().is_empty() {
-                live_box =
-                    live_box.child(div().text_color(p.text.muted).child(format!("$ {summary}")));
-            }
-            let live_output = if tool_name == "delegate_task"
-                && output.trim().is_empty()
-                && let Some(sub) = params.subagent_task
-            {
-                let tail: Vec<&str> = sub.log.lines().rev().take(4).collect();
-                tail.into_iter().rev().collect::<Vec<_>>().join("\n")
-            } else {
-                output.clone()
-            };
-            if live_output.trim().is_empty() {
-                live_box = live_box.child(
-                    h_flex()
-                        .gap(px(5.0))
-                        .items_center()
-                        .child(Spinner::new().xsmall().color(p.primary))
-                        .child(
-                            div()
-                                .text_color(p.text.muted)
-                                .child(rust_i18n::t!("ai.tool_waiting_output").to_string()),
-                        ),
-                );
-            } else {
-                live_box = live_box.child(div().text_color(p.foreground).child(live_output));
-            }
-            root = root.child(live_box);
+            root = root.child(render_live_tool_box(LiveToolBoxParams {
+                id,
+                is_cmd,
+                summary,
+                tool_name,
+                output,
+                subagent_task: params.subagent_task,
+                output_state: &output_state,
+                p,
+            }));
         }
         return root.into_any_element();
     }
@@ -304,8 +264,12 @@ pub(in crate::app::ai) fn render_tool_card(
         body = body.child(div().text_color(p.text.muted).child(format!("$ {summary}")));
     }
     if tool_name == "delegate_task"
-        && let Some(sub_el) =
-            render_subagent_task_block(params, callbacks.on_toggle_full_output.clone(), p)
+        && let Some(sub_el) = render_subagent_task_block(
+            params,
+            callbacks.on_toggle_full_output.clone(),
+            &callbacks.code,
+            p,
+        )
     {
         body = body.child(sub_el);
     }
@@ -315,13 +279,17 @@ pub(in crate::app::ai) fn render_tool_card(
         body = body.child(render_compare_equal_banner(p));
     }
     if !output.trim().is_empty() {
-        let on_full = callbacks.on_toggle_full_output;
         body = body.child(crate::app::ai::diff_view::render_log_output(
-            id,
-            output,
-            params.full_output_expanded,
-            p,
-            move |w, cx| on_full(w, cx),
+            crate::app::ai::diff_view::LogOutputParams {
+                id,
+                output,
+                show_full: params.full_output_expanded,
+                prefer_tail: *running,
+                p,
+                on_toggle_full: callbacks.on_toggle_full_output,
+                pages: &callbacks.code.pages,
+                on_page: callbacks.code.on_page.clone(),
+            },
         ));
     }
 

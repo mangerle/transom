@@ -5,11 +5,13 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::app::ai::markdown_links::{is_safe_markdown_link, open_markdown_link};
 pub(in crate::app::ai) use crate::app::ai::markdown_parser::{
     MarkdownSegment, StreamingMarkdownCache, is_shell_language, parse_markdown_segments,
 };
+use crate::app::ai::output_pages::{OutputPageCallback, OutputPages};
 use crate::palette::Palette;
-use crate::theme::tokens::space;
+use crate::theme::tokens::{space, typography};
 
 /// 带键与文本双参数的回调类型（用于复制、存为快捷指令）。
 pub(in crate::app::ai) type KeyTextCallback = Rc<dyn Fn(String, String, &mut Window, &mut App)>;
@@ -28,6 +30,10 @@ pub(in crate::app::ai) struct CodeBlockCallbacks {
     pub(in crate::app::ai) on_revert_remote_file: RevertFileCallback,
     pub(in crate::app::ai) on_jump_to_terminal: TextCallback,
     pub(in crate::app::ai) on_subagent_action: KeyTextCallback,
+    /// 消息流共享分页状态，按代码块稳定键记录当前页。
+    pub(in crate::app::ai) pages: OutputPages,
+    /// 翻页时通知消息流更新共享分页状态并刷新相关视图。
+    pub(in crate::app::ai) on_page: OutputPageCallback,
 }
 
 /// 渲染 Markdown 正文的入参对象。
@@ -188,7 +194,9 @@ pub(in crate::app::ai) fn render_markdown_segment(
                 prose.clone(),
             )
             .style(md_style)
-            .selectable(true);
+            .selectable(true)
+            .link(|link, _| is_safe_markdown_link(link.url.as_ref()).then(|| link.clone()))
+            .on_link_click(|url, _, _, _| open_markdown_link(url.as_ref()));
             div()
                 .w_full()
                 .line_height(relative(1.62))
@@ -206,5 +214,24 @@ pub(in crate::app::ai) fn render_markdown_segment(
             code,
             *unclosed,
         ),
+        MarkdownSegment::PlainText { text, truncated } => {
+            let mut col = v_flex().w_full().gap(rems(space::XS)).child(
+                div()
+                    .w_full()
+                    .line_height(relative(1.55))
+                    .text_size(rems(typography::BODY))
+                    .text_color(p.foreground)
+                    .child(text.clone()),
+            );
+            if *truncated {
+                col = col.child(
+                    div()
+                        .text_size(rems(typography::CAPTION))
+                        .text_color(p.text.muted)
+                        .child(rust_i18n::t!("ai.markdown_plain_truncated").to_string()),
+                );
+            }
+            col.into_any_element()
+        }
     }
 }

@@ -131,6 +131,12 @@ impl StreamingTailView {
         }
     }
 
+    /// 分页状态变化时刷新流式 Markdown 块子视图，无需重建整条条目。
+    pub(in crate::app::ai) fn refresh_markdown_blocks(&mut self, cx: &mut Context<Self>) {
+        self.streaming_markdown
+            .update(cx, |view, cx| view.notify_blocks(cx));
+    }
+
     /// 工具执行期间隐藏正文“生成中”提示，避免与工作组进度重复。
     pub(in crate::app::ai) fn set_show_streaming_hint(
         &mut self,

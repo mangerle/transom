@@ -4,9 +4,13 @@
 //! - 将 Diff 解析与日志着色逻辑从 `tool_card.rs` 剥离，控制单文件复杂度并支持审批卡片复用；
 //! - 对超长输出默认折叠前部行，仅展示末尾关键行与折叠统计提示，避免窄面板下大日志阻塞滚动。
 
+use std::rc::Rc;
+
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::*;
 
+use crate::app::ai::output_pager::render_output_pager;
+use crate::app::ai::output_pages::{OutputPageCallback, OutputPages, TOOL_OUTPUT_PAGE_LINES};
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
@@ -253,23 +257,48 @@ pub(in crate::app::ai) fn render_diff_block(raw: &str, p: &Palette) -> AnyElemen
         .into_any_element()
 }
 
-/// 渲染命令/工具文本输出（支持超长行折叠摘要与错误/警告关键字高亮）。
-pub(in crate::app::ai) fn render_log_output(
-    id: &str,
-    output: &str,
-    show_full: bool,
-    p: &Palette,
-    on_toggle_full: impl Fn(&mut Window, &mut App) + 'static,
-) -> AnyElement {
+/// 切换日志完整输出展开状态的回调类型。
+pub(in crate::app::ai) type ToggleLogFullCallback = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// 长日志输出渲染参数。
+pub(in crate::app::ai) struct LogOutputParams<'a> {
+    pub(in crate::app::ai) id: &'a str,
+    pub(in crate::app::ai) output: &'a str,
+    pub(in crate::app::ai) show_full: bool,
+    /// 运行中输出默认跟随最后一页。
+    pub(in crate::app::ai) prefer_tail: bool,
+    pub(in crate::app::ai) p: &'a Palette,
+    pub(in crate::app::ai) on_toggle_full: ToggleLogFullCallback,
+    pub(in crate::app::ai) pages: &'a OutputPages,
+    pub(in crate::app::ai) on_page: OutputPageCallback,
+}
+
+/// 渲染命令/工具文本输出（支持超长行折叠摘要、分页与错误/警告关键字高亮）。
+pub(in crate::app::ai) fn render_log_output(params: LogOutputParams<'_>) -> AnyElement {
+    let LogOutputParams {
+        id,
+        output,
+        show_full,
+        prefer_tail,
+        p,
+        on_toggle_full,
+        pages,
+        on_page,
+    } = params;
     let all_lines: Vec<&str> = output.lines().collect();
     let total_lines = all_lines.len();
     let need_collapse = total_lines > LOG_COLLAPSE_THRESHOLD;
-    let hidden_count = if need_collapse && !show_full {
-        total_lines.saturating_sub(LOG_TAIL_LINES)
+    let page_key = format!("log-{id}");
+    let page_window = (show_full && total_lines > TOOL_OUTPUT_PAGE_LINES)
+        .then(|| pages.window(&page_key, total_lines, TOOL_OUTPUT_PAGE_LINES, prefer_tail));
+    let (hidden_count, visible_end) = if let Some(window) = &page_window {
+        (window.start_line, window.end_line)
+    } else if need_collapse && !show_full {
+        (total_lines.saturating_sub(LOG_TAIL_LINES), total_lines)
     } else {
-        0
+        (0, total_lines)
     };
-    let visible_slice = &all_lines[hidden_count..];
+    let visible_slice = &all_lines[hidden_count..visible_end];
 
     let mut box_el = v_flex()
         .w_full()
@@ -313,6 +342,19 @@ pub(in crate::app::ai) fn render_log_output(
             LogLineLevel::Normal => p.foreground,
         };
         box_el = box_el.child(div().text_color(color).child((*line).to_owned()));
+    }
+    if let Some(window) = page_window
+        && window.page_count > 1
+    {
+        let key = page_key.clone();
+        box_el = box_el.child(render_output_pager(
+            &format!("ai-log-pager-{id}"),
+            &window,
+            p,
+            Rc::new(move |page, window, cx| {
+                on_page(key.clone(), page, window, cx);
+            }),
+        ));
     }
 
     box_el.into_any_element()

@@ -10562,6 +10562,18 @@ ai:
   msg_status_waiting:
     en: Waiting to receive
     zh-CN: 等待接收
+  markdown_plain_truncated:
+    en: Content is too large and has been switched to plain-text preview; copy the message to view the full content.
+    zh-CN: 内容过长，已切换为纯文本预览并截断显示；可复制消息查看完整内容。
+  page_prev:
+    en: Previous page
+    zh-CN: 上一页
+  page_next:
+    en: Next page
+    zh-CN: 下一页
+  page_summary:
+    en: "Page %{page}/%{total_pages} · lines %{start}-%{end} of %{total}"
+    zh-CN: "第 %{page}/%{total_pages} 页 · 第 %{start}-%{end} 行，共 %{total} 行"
   sent_to_terminal:
     en: Command inserted into terminal
     zh-CN: 已填入终端输入框

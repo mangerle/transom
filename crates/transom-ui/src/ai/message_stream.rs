@@ -17,6 +17,7 @@ use transom_core::{AiAppEvent, AiRunStage};
 use super::markdown_blocks::CodeBlockCallbacks;
 use super::message_stream_render::build_code_callbacks;
 use super::message_stream_types::{AiStatusBanner, MessageStreamEvent};
+use super::output_pages::OutputPages;
 use super::pending_reply::PendingReplyView;
 use super::state::{MessageStreamModel, UiChatItem};
 use super::streaming_tail::StreamingTailView;
@@ -50,6 +51,7 @@ pub(in crate::app::ai) struct MessageStreamView {
     last_follow_scroll: Option<Instant>,
     height_cache: HeightCache,
     tool_outputs: ToolOutputSessions,
+    output_pages: OutputPages,
     workgroup_reveals: Rc<RefCell<HashMap<String, TransitionState<f32>>>>,
     pending_anchor: Option<ScrollAnchor>,
     last_layout: Option<LayoutSnapshot>,
@@ -82,6 +84,7 @@ impl MessageStreamView {
             last_follow_scroll: None,
             height_cache: new_height_cache(),
             tool_outputs: ToolOutputSessions::default(),
+            output_pages: OutputPages::default(),
             workgroup_reveals: Rc::new(RefCell::new(HashMap::new())),
             pending_anchor: None,
             last_layout: None,
@@ -276,7 +279,7 @@ impl MessageStreamView {
         if let Some(cb) = &self.code_callbacks {
             return cb.clone();
         }
-        let cb = build_code_callbacks(cx.entity());
+        let cb = build_code_callbacks(cx.entity(), self.output_pages.clone());
         self.code_callbacks = Some(cb.clone());
         cb
     }
