@@ -32,6 +32,8 @@ pub(in crate::app::ai) enum MessageStreamEvent {
     },
     LoadOlderMessages,
     ContinueAfterPause,
+    /// 请求停止当前可见运行（由等待占位行上的停止按钮触发）。
+    StopCurrentRun,
     PreviewImage {
         title: String,
         base64: String,

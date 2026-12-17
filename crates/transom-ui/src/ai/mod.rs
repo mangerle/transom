@@ -24,6 +24,7 @@ mod message_stream_types;
 mod metrics;
 mod metrics_model;
 pub(crate) mod panel_events;
+mod pending_reply;
 mod running_tabs;
 mod stage;
 mod state;

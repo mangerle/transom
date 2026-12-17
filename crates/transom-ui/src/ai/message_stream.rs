@@ -18,10 +18,11 @@ use transom_core::{AiAppEvent, AiRunStage};
 use super::empty_state::render_empty_state;
 use super::markdown_blocks::CodeBlockCallbacks;
 use super::message_stream_render::{
-    SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_pending_assistant,
-    render_single_stream_block, render_status_error_banner, wrap_stream_with_nav_and_scroll,
+    SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_single_stream_block,
+    render_status_error_banner, wrap_stream_with_nav_and_scroll,
 };
 use super::message_stream_types::MessageStreamEvent;
+use super::pending_reply::PendingReplyView;
 use super::stage::stage_label;
 use super::state::{MessageStreamModel, STREAMING_RENDER_WINDOW_BLOCKS, UiChatItem};
 use super::streaming_tail::StreamingTailView;
@@ -32,6 +33,7 @@ use super::work_group::{
 };
 use crate::palette::Palette;
 use crate::theme::tokens::space;
+mod pending;
 mod reading;
 mod snapshot;
 mod tail;
@@ -51,6 +53,7 @@ pub(in crate::app::ai) struct MessageStreamView {
     block_cache: Option<MessageBlockCache>,
     code_callbacks: Option<CodeBlockCallbacks>,
     streaming_tail: Entity<StreamingTailView>,
+    pending_reply: Entity<PendingReplyView>,
     last_follow_scroll: Option<Instant>,
     pub(in crate::app::ai) scroll_handle: ScrollHandle,
     pub(in crate::app::ai) auto_scroll_locked: bool,
@@ -62,6 +65,7 @@ impl EventEmitter<MessageStreamEvent> for MessageStreamView {}
 impl MessageStreamView {
     pub(in crate::app::ai) fn new(cx: &mut Context<Self>) -> Self {
         let streaming_tail = cx.new(|_| StreamingTailView::new());
+        let pending_reply = cx.new(|_| PendingReplyView::new());
         Self {
             model: MessageStreamModel::default(),
             is_running: false,
@@ -76,6 +80,7 @@ impl MessageStreamView {
             block_cache: None,
             code_callbacks: None,
             streaming_tail,
+            pending_reply,
             last_follow_scroll: None,
             scroll_handle: ScrollHandle::new(),
             auto_scroll_locked: false,
@@ -309,7 +314,6 @@ impl Render for MessageStreamView {
         let is_running = self.is_running;
         let active_stage_label = self.active_stage.as_ref().map(stage_label);
         let live_elapsed = self.run_started_at.map(|t| t.elapsed().as_secs());
-        let mut show_pending_assistant = false;
         if self.model.is_empty() {
             let v_quick = cx.entity();
             msg_list = msg_list.child(render_empty_state(
@@ -369,16 +373,6 @@ impl Render for MessageStreamView {
             let frame_now = chrono::Utc::now();
 
             let has_streaming_tail = self.streaming_tail_block_info().is_some();
-            let has_active_work_group = blocks.iter().any(|block| {
-                matches!(
-                    block,
-                    DisplayBlock::WorkGroup {
-                        in_progress: true,
-                        ..
-                    }
-                )
-            });
-            show_pending_assistant = is_running && !has_streaming_tail && !has_active_work_group;
             let render_end = if has_streaming_tail {
                 blocks.len().saturating_sub(1)
             } else {
@@ -441,13 +435,7 @@ impl Render for MessageStreamView {
             }
         }
 
-        if show_pending_assistant {
-            msg_list = msg_list.child(render_pending_assistant(
-                active_stage_label.as_deref(),
-                live_elapsed,
-                p,
-            ));
-        }
+        msg_list = msg_list.child(self.pending_reply.clone());
 
         if let Some(err) = &self.status_error {
             let view = self.status_paused.then(|| cx.entity());

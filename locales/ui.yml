@@ -11216,6 +11216,15 @@ ai:
   stage_stopping:
     en: Stopping…
     zh-CN: 正在停止…
+  stage_wait_slow_10:
+    en: Taking longer than usual, still waiting…
+    zh-CN: 等待时间较长，仍在等待响应…
+  stage_wait_slow_30:
+    en: Still waiting for a response; you can keep waiting or stop this run.
+    zh-CN: 仍在等待响应，可继续等待或停止本次运行。
+  stage_wait_slow_acp_30:
+    en: ACP agent startup is taking longer than expected; check the agent state or stop this run.
+    zh-CN: ACP Agent 启动或恢复耗时较长，可检查 Agent 状态或停止本次运行。
   worked_for:
     en: "Worked for %{duration}"
     zh-CN: "耗时 %{duration}"

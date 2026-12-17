@@ -11,6 +11,7 @@ impl MessageStreamView {
     pub(super) fn sync_streaming_tail(&mut self, cx: &mut Context<Self>) {
         let Some(tail_block) = self.streaming_tail_block_info() else {
             self.streaming_tail.update(cx, |tail, cx| tail.clear(cx));
+            self.sync_pending_reply(cx);
             return;
         };
         let (item_idx, after_work_group) = tail_block;
@@ -41,5 +42,6 @@ impl MessageStreamView {
                 cx,
             );
         });
+        self.sync_pending_reply(cx);
     }
 }

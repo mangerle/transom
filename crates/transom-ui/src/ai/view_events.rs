@@ -109,6 +109,7 @@ impl AiAssistantView {
                 });
             }
             MessageStreamEvent::ContinueAfterPause => self.continue_after_pause(cx),
+            MessageStreamEvent::StopCurrentRun => self.cancel_running(cx),
         }
     }
 
