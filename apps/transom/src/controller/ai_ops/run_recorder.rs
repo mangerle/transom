@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::OnceCell;
+use transom_ai::RunJournalCheckpoint;
 use transom_ai::{AcpSessionBinding, AiAuditEntry, AiError, SessionEntry};
 use transom_store::AiStore;
 
@@ -128,6 +129,25 @@ impl RunRecorder {
         tokio::task::spawn_blocking(move || store.set_acp_binding(&conversation_id, Some(binding)))
             .await
             .map_err(|err| join_error("保存 ACP 会话绑定", err))?
+    }
+
+    /// 保存运行期检查点。
+    pub(super) async fn save_run_checkpoint(
+        &self,
+        checkpoint: RunJournalCheckpoint,
+    ) -> Result<(), AiError> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || store.save_run_checkpoint(&checkpoint))
+            .await
+            .map_err(|err| join_error("保存 AI 运行检查点", err))?
+    }
+
+    /// 删除运行期检查点。
+    pub(super) async fn remove_run_checkpoint(&self, run_id: String) -> Result<(), AiError> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || store.remove_run_checkpoint(&run_id))
+            .await
+            .map_err(|err| join_error("清理 AI 运行检查点", err))?
     }
 
     /// 一次性落盘本次运行累计的 Token 用量并更新对话索引活动叶节点。

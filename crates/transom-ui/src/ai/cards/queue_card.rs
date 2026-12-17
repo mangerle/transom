@@ -365,9 +365,11 @@ impl AiAssistantView {
             .as_ref()
             .map(|a| a.detail.clone())
             .unwrap_or_default();
+        let run_generation = matched.as_ref().map(|a| a.run_generation).unwrap_or(0);
         if !self.send_ai_command(
             AiCommand::RespondApproval {
                 request_id: request_id.to_owned(),
+                run_generation,
                 decision: decision.clone(),
             },
             cx,

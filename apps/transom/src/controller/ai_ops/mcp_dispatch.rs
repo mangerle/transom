@@ -126,9 +126,10 @@ pub(super) async fn enforce_decision(
             let (tx, rx) = oneshot::channel();
             let approval_id = ApprovalRequestId::from(request_id.as_str());
             snap.run_resources
-                .register_approval(None, approval_id.clone(), tx);
+                .register_approval(None, 0, approval_id.clone(), tx);
             let dto = AiApprovalDto {
                 request_id: request_id.clone(),
+                run_generation: 0,
                 owner_run_id: "mcp-external".to_owned(),
                 conversation_id: None,
                 run_id: "mcp-external".to_owned(),
@@ -150,12 +151,12 @@ pub(super) async fn enforce_decision(
                 .await
                 .is_err()
             {
-                snap.run_resources.take_approval(&approval_id);
+                snap.run_resources.remove_approval(&approval_id);
                 return Err("UI 事件通道已关闭，无法请求人工审批".to_owned());
             }
             tokio::select! {
                 _ = cancel.cancelled() => {
-                    snap.run_resources.take_approval(&approval_id);
+                    snap.run_resources.remove_approval(&approval_id);
                     Err("Transom 正在退出，审批已取消".to_owned())
                 }
                 res = tokio::time::timeout(MCP_APPROVAL_TIMEOUT, rx) => match res {
@@ -166,7 +167,7 @@ pub(super) async fn enforce_decision(
                     Ok(Ok(_)) => Err("用户拒绝了来自外部 MCP 的操作请求".to_owned()),
                     Ok(Err(_)) => Err("审批通道已断开".to_owned()),
                     Err(_) => {
-                        snap.run_resources.take_approval(&approval_id);
+                        snap.run_resources.remove_approval(&approval_id);
                         Err("外部 MCP 审批等待超时（120 秒），用户未响应，已自动拒绝".to_owned())
                     }
                 }

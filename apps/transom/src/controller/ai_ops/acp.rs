@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
@@ -232,14 +231,13 @@ pub(super) async fn start_acp_only_run(
         )
     });
     let agent_id = agent.id.clone();
-    let session_capture = Arc::new(Mutex::new(None));
     let input = AcpRunInput {
         agent,
         prompt: effective_prompt,
         model: (!effective_model.is_empty()).then_some(effective_model.clone()),
         cwd: None,
         resume,
-        session_capture: Some(session_capture.clone()),
+        session_capture: None,
         mcp_stdio_exe: std::env::current_exe()
             .ok()
             .map(|path| path.display().to_string()),
@@ -277,7 +275,6 @@ pub(super) async fn start_acp_only_run(
         acp_binding: Some(AcpBindingUpdate {
             agent_id,
             model_id: effective_model,
-            session_capture,
         }),
         cancel,
         state_machine: AiRunStateMachine::new(AiRunState::Accepted),

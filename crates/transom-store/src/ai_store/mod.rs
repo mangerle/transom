@@ -7,6 +7,7 @@
 
 mod audit;
 mod checkpoint;
+mod journal;
 mod knowledge;
 mod memory_usage;
 mod session;

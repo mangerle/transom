@@ -19,6 +19,7 @@ mod mcp_bridge;
 mod mcp_bridge_exec;
 mod mcp_dispatch;
 pub(in crate::controller) mod process;
+mod recovery;
 mod remote_fs_probe;
 mod run;
 mod run_recorder;
@@ -39,6 +40,7 @@ pub(in crate::controller) use dispatch::shutdown_ai_runs;
 pub(in crate::controller) use mcp_bridge::{
     McpControllerSnapshot, handle_mcp_snapshot, spawn_mcp_server,
 };
+pub(in crate::controller) use recovery::recover_interrupted_runs;
 pub(in crate::controller) use run_resources::{AiRunResources, RunResourceGuard};
 
 /// 将后台任务 panic 载荷转换为便于日志与 UI 诊断的中文文本。

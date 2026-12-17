@@ -67,6 +67,8 @@ pub enum AgentEvent {
     Plan(PlanSnapshot),
     Approval(ApprovalRequest),
     TerminalHandoff(HandoffRequest),
+    /// 外部 ACP 会话已建立或恢复，携带实际外部会话 ID 供控制平面立即持久化绑定。
+    AcpSessionEstablished(crate::acp::AcpSessionInfo),
 }
 
 /// 一轮模型响应的规范化收尾结果。

@@ -71,7 +71,10 @@ impl AgentPumpSink for SubagentPumpSink {
                     card.tool_name, card.summary
                 ));
             }
-            AgentEvent::Plan(_) | AgentEvent::Stage(_) | AgentEvent::TerminalHandoff(_) => {}
+            AgentEvent::Plan(_)
+            | AgentEvent::Stage(_)
+            | AgentEvent::TerminalHandoff(_)
+            | AgentEvent::AcpSessionEstablished(_) => {}
             AgentEvent::TurnEnd(turn) => {
                 if !turn.text.trim().is_empty() {
                     self.final_text = turn.text;
@@ -93,13 +96,16 @@ impl AgentPumpSink for SubagentPumpSink {
                 } else {
                     let request_id = Uuid::new_v4().to_string();
                     let owner = self.task_handle.task_id.clone();
+                    let run_generation = self.run_resources.generation_for(&self.parent_run_id);
                     self.run_resources.register_approval(
                         Some(&owner),
+                        run_generation,
                         ApprovalRequestId::from(request_id.as_str()),
                         approval.respond,
                     );
                     let dto = AiApprovalDto {
                         request_id,
+                        run_generation,
                         owner_run_id: self.parent_run_id.clone(),
                         conversation_id: self.conversation_id.clone(),
                         run_id: self.task_handle.task_id.clone(),

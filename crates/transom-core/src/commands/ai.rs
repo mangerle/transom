@@ -101,6 +101,8 @@ pub struct AiContextBreakdownDto {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiApprovalDto {
     pub request_id: String,
+    /// 发起本次审批的运行世代；控制器拒绝旧世代迟到的审批响应。
+    pub run_generation: u64,
     /// 发起本次审批的工具运行 ID；子 Agent 使用父运行 ID 关联 UI。
     pub owner_run_id: String,
     /// 审批所属对话；外部 MCP 请求不绑定具体对话。
@@ -219,6 +221,7 @@ pub enum AiCommand {
     /// 用户对审批卡片做出结构化裁决。
     RespondApproval {
         request_id: String,
+        run_generation: u64,
         decision: AiApprovalDecision,
     },
     /// 手动触发上下文压缩并指定保留重点。

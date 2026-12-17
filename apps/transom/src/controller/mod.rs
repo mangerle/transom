@@ -398,6 +398,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
             transom_platform::system::ProcessSampler::new(),
         )),
     };
+    ai_ops::recover_interrupted_runs(ctx.ai_store.clone()).await;
     let mut state = ControllerState::new(ctx.event_tx.clone());
     ai_ops::spawn_mcp_server(&ctx, &mut state);
 

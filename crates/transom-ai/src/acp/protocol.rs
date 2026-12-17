@@ -17,6 +17,7 @@ use crate::acp_parse::{
     format_acp_rpc_error, is_retryable_acp_error, parse_acp_update, write_json_line,
 };
 use crate::protocol_lines::{MAX_PROTOCOL_LINE_BYTES, read_bounded_line};
+use crate::runner::AgentEvent;
 use crate::stage::try_emit_stage;
 use transom_ai_contracts::error::AiError;
 use transom_core::AiRunStage;
@@ -45,8 +46,16 @@ pub(super) async fn drive_acp_protocol(
     let session = initialize_acp_session(input, stdin, reader, &mut id_seq).await?;
     let session_id = session.external_session_id.clone();
     if let Some(capture) = &input.session_capture {
-        *capture.lock() = Some(session);
+        *capture.lock() = Some(session.clone());
     }
+    input
+        .events
+        .send(AgentEvent::AcpSessionEstablished(session))
+        .await
+        .map_err(|_| AiError::AcpFailed {
+            agent: input.agent.name.clone(),
+            reason: "ACP 事件接收端已关闭，运行已终止".to_owned(),
+        })?;
     try_emit_stage(&input.events, AiRunStage::WaitingModel);
 
     let mut prompt_req_id = id_seq.next();
@@ -93,7 +102,7 @@ pub(super) async fn drive_acp_protocol(
                 }
             }
 
-            dispatch_notification(input, stdin, &message, &mut state).await?;
+            dispatch_notification(input, stdin, &message, &mut state, &session_id).await?;
         }
     }
 
@@ -170,17 +179,58 @@ async fn dispatch_notification(
     stdin: &mut ChildStdin,
     message: &Value,
     state: &mut AcpTurnState,
+    session_id: &str,
 ) -> Result<(), AiError> {
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
-    if method == "session/update"
-        && let Some(params) = message.get("params")
-        && let Some(chunk) = parse_acp_update(params)
-    {
-        handle_acp_update(input, state, chunk).await?;
+    let targets_current_session = notification_targets_session(message, session_id);
+    if method == "session/update" {
+        if !targets_current_session {
+            return Ok(());
+        }
+        if let Some(params) = message.get("params")
+            && let Some(chunk) = parse_acp_update(params)
+        {
+            handle_acp_update(input, state, chunk).await?;
+        }
     } else if method == "session/request_permission"
         && let Some(request_id) = message.get("id").cloned()
     {
+        if !targets_current_session {
+            // 历史会话或恢复回放的权限请求直接回复取消，禁止进入当前运行审批流。
+            let reply = json!({
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "result": { "outcome": { "outcome": "cancelled" } }
+            });
+            write_json_line(stdin, &reply, &input.agent.name).await?;
+            return Ok(());
+        }
         handle_acp_permission(input, stdin, message, request_id).await?;
     }
     Ok(())
+}
+
+/// 判断通知是否属于当前外部会话；未携带 sessionId 的旧式通知默认属于当前会话。
+fn notification_targets_session(message: &Value, session_id: &str) -> bool {
+    message
+        .pointer("/params/sessionId")
+        .and_then(Value::as_str)
+        .is_none_or(|id| id == session_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::notification_targets_session;
+
+    #[test]
+    fn filters_notifications_from_other_sessions_during_resume() {
+        let current = json!({"params": {"sessionId": "ext-new"}});
+        let stale = json!({"params": {"sessionId": "ext-old"}});
+        let legacy = json!({"params": {}});
+        assert!(notification_targets_session(&current, "ext-new"));
+        assert!(!notification_targets_session(&stale, "ext-new"));
+        assert!(notification_targets_session(&legacy, "ext-new"));
+    }
 }

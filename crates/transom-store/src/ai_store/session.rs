@@ -201,6 +201,11 @@ impl AiStore {
                     [conversation_id],
                 )
                 .map_err(|e| map_sql_err("清理 AI 对话阅读状态", e))?;
+                uow.execute(
+                    "DELETE FROM ai_run_journals WHERE conversation_id = ?1",
+                    [conversation_id],
+                )
+                .map_err(|e| map_sql_err("清理 AI 运行检查点", e))?;
                 if changed > 0 {
                     uow.record_change(
                         "ai_conversation",

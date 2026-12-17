@@ -32,6 +32,7 @@ pub(in crate::controller) struct RunResourceGuard {
 
 #[derive(Default)]
 struct RunResourceTable {
+    next_generation: u64,
     runs: HashMap<String, RunControl>,
     approvals: HashMap<ApprovalRequestId, OwnedSender<AiApprovalDecision>>,
     handoffs: HashMap<String, OwnedSender<Result<Option<String>, ()>>>,
@@ -40,12 +41,14 @@ struct RunResourceTable {
 }
 
 struct RunControl {
+    generation: u64,
     cancel: CancellationToken,
     steer_queue: Arc<Mutex<VecDeque<String>>>,
 }
 
 struct OwnedSender<T> {
     owner: Option<String>,
+    generation: u64,
     sender: oneshot::Sender<T>,
 }
 
@@ -70,14 +73,27 @@ impl AiRunResources {
         if table.runs.contains_key(run_id) {
             return false;
         }
+        let generation = table.next_generation.saturating_add(1);
+        table.next_generation = generation;
         table.runs.insert(
             run_id.to_owned(),
             RunControl {
+                generation,
                 cancel,
                 steer_queue,
             },
         );
         true
+    }
+
+    /// 返回指定运行当前的世代号；不存在的运行返回 0。
+    pub(in crate::controller) fn generation_for(&self, run_id: &str) -> u64 {
+        self.inner
+            .lock()
+            .runs
+            .get(run_id)
+            .map(|run| run.generation)
+            .unwrap_or(0)
     }
 
     /// 取消指定运行；运行不存在时返回 `false`。
@@ -114,10 +130,11 @@ impl AiRunResources {
         true
     }
 
-    /// 登记运行级审批通道。
+    /// 登记运行级审批通道，并绑定请求所属运行世代。
     pub(in crate::controller) fn register_approval(
         &self,
         owner: Option<&str>,
+        run_generation: u64,
         request_id: ApprovalRequestId,
         sender: oneshot::Sender<AiApprovalDecision>,
     ) {
@@ -125,13 +142,32 @@ impl AiRunResources {
             request_id,
             OwnedSender {
                 owner: owner.map(str::to_owned),
+                generation: run_generation,
                 sender,
             },
         );
     }
 
-    /// 取出审批通道；请求已被清理或响应过时返回 `None`。
+    /// 按请求 ID 与运行世代取出审批通道；世代不匹配或请求已清理时返回 `None`。
     pub(in crate::controller) fn take_approval(
+        &self,
+        request_id: &ApprovalRequestId,
+        run_generation: u64,
+    ) -> Option<oneshot::Sender<AiApprovalDecision>> {
+        let mut table = self.inner.lock();
+        if table
+            .approvals
+            .get(request_id)
+            .is_some_and(|entry| entry.generation != run_generation)
+        {
+            log::warn!("拒绝旧运行世代提交的审批响应（request_id: {request_id:?}）");
+            return None;
+        }
+        table.approvals.remove(request_id).map(|entry| entry.sender)
+    }
+
+    /// 无条件移除审批通道，用于超时或取消后的资源清理。
+    pub(in crate::controller) fn remove_approval(
         &self,
         request_id: &ApprovalRequestId,
     ) -> Option<oneshot::Sender<AiApprovalDecision>> {
@@ -152,6 +188,7 @@ impl AiRunResources {
             run_id.to_owned(),
             OwnedSender {
                 owner: Some(run_id.to_owned()),
+                generation: 0,
                 sender,
             },
         );
@@ -180,6 +217,7 @@ impl AiRunResources {
             request_id,
             OwnedSender {
                 owner: owner.map(str::to_owned),
+                generation: 0,
                 sender,
             },
         );
@@ -208,6 +246,7 @@ impl AiRunResources {
             request_id,
             OwnedSender {
                 owner: owner.map(str::to_owned),
+                generation: 0,
                 sender,
             },
         );
@@ -305,7 +344,7 @@ mod tests {
 
         let (approval_tx, _approval_rx) = oneshot::channel();
         let approval_id = ApprovalRequestId::from("approval-1");
-        resources.register_approval(Some("run-1"), approval_id.clone(), approval_tx);
+        resources.register_approval(Some("run-1"), 1, approval_id.clone(), approval_tx);
 
         let (handoff_tx, _handoff_rx) = oneshot::channel();
         resources.register_handoff("run-1", handoff_tx);
@@ -319,19 +358,20 @@ mod tests {
         let (other_tx, _other_rx) = oneshot::channel();
         resources.register_approval(
             Some("run-2"),
+            2,
             ApprovalRequestId::from("approval-2"),
             other_tx,
         );
 
         assert_eq!(resources.finish_owner("run-1"), 4);
         assert!(!resources.cancel_run("run-1"));
-        assert!(resources.take_approval(&approval_id).is_none());
+        assert!(resources.take_approval(&approval_id, 1).is_none());
         assert!(resources.take_handoff("run-1").is_none());
         assert!(resources.take_terminal_request("terminal-1").is_none());
         assert!(resources.take_app_action_request("action-1").is_none());
         assert!(
             resources
-                .take_approval(&ApprovalRequestId::from("approval-2"))
+                .take_approval(&ApprovalRequestId::from("approval-2"), 2)
                 .is_some()
         );
     }
@@ -372,5 +412,20 @@ mod tests {
 
         assert!(!resources.cancel_run("run-1"));
         assert!(resources.take_terminal_request("request-1").is_none());
+    }
+
+    #[test]
+    fn stale_run_generation_cannot_take_approval_channel() {
+        let resources = AiRunResources::default();
+        let cancel = CancellationToken::new();
+        let queue = std::sync::Arc::new(Mutex::new(std::collections::VecDeque::new()));
+        assert!(resources.register_run("run-1", cancel, queue));
+        let generation = resources.generation_for("run-1");
+        assert!(generation > 0);
+        let (tx, _rx) = oneshot::channel();
+        let id = ApprovalRequestId::from("approval-gen");
+        resources.register_approval(Some("run-1"), generation, id.clone(), tx);
+        assert!(resources.take_approval(&id, generation + 1).is_none());
+        assert!(resources.take_approval(&id, generation).is_some());
     }
 }

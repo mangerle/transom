@@ -12,6 +12,7 @@ use transom_ai::{
 use transom_core::{AiAppEvent, AiRunState, AiRunStateMachine, AppEvent};
 
 mod events;
+mod journal;
 mod persistence;
 mod sink;
 
@@ -21,11 +22,10 @@ use crate::controller::ai_ops::{AiRunResources, RunResourceGuard};
 use events::{emit_run_state, emit_ui_event, transition_run_state};
 use sink::MainAgentPumpSink;
 
-/// ACP 会话建立后需要回写对话绑定的信息。
+/// ACP 会话建立后需要回写对话绑定的稳定元信息。
 pub(super) struct AcpBindingUpdate {
     pub(super) agent_id: String,
     pub(super) model_id: String,
-    pub(super) session_capture: Arc<parking_lot::Mutex<Option<transom_ai::AcpSessionInfo>>>,
 }
 
 /// 控制平面启动一次 AI 运行后的事件泵参数。
@@ -160,6 +160,7 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     let runner_future = driver.into_future();
 
     let mut sink = MainAgentPumpSink::new(ctx, last_leaf_id);
+    sink.start_journal().await;
     let runner_failure = drive_agent_pump(
         Some(runner_future),
         event_rx,
@@ -169,7 +170,7 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     )
     .await;
 
-    let (mut ctx, last_leaf_id, mut persistence_error) = sink.into_parts();
+    let (mut ctx, last_leaf_id, mut persistence_error, mut journal) = sink.into_parts();
     let cancel_requested = ctx.cancel.is_cancelled()
         || matches!(&runner_failure, Some(RunFailure::Agent(AiError::Cancelled)));
     if cancel_requested {
@@ -193,21 +194,12 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
             Err(err) => log::warn!("忽略非法 AI 运行结算状态迁移: {err}"),
         }
     }
-    if persistence_error.is_none()
-        && let Some(acp) = &ctx.acp_binding
+    if !cancel_requested
+        && runner_failure.is_none()
+        && persistence_error.is_none()
+        && let Err(err) = journal.mark_settlement().await
     {
-        let captured = acp.session_capture.lock().clone();
-        if let Some(info) = captured {
-            let binding = transom_ai::AcpSessionBinding {
-                agent_id: acp.agent_id.clone(),
-                external_session_id: info.external_session_id,
-                cwd: info.cwd,
-                model_id: acp.model_id.clone(),
-            };
-            if let Err(err) = ctx.recorder.save_acp_binding(binding).await {
-                persistence_error = Some(format!("保存 ACP 会话绑定失败: {err}"));
-            }
-        }
+        persistence_error = Some(format!("写入 AI 运行结算检查点失败: {err}"));
     }
 
     let had_persistence_error = persistence_error.is_some();
@@ -233,6 +225,12 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     let terminal = AiRunState::terminal_for(runner_err.as_deref(), cancelled, paused);
     if let Err(err) = ctx.state_machine.transition(terminal) {
         log::warn!("记录 AI 运行终态失败: {err}");
+    }
+    if let Err(err) = journal.clear().await {
+        log::warn!(
+            "清理 AI 运行检查点失败（run_id: {}）: {err}",
+            journal.run_id()
+        );
     }
     ctx.resource_guard.finish();
     emit_ui_event(

@@ -27,8 +27,8 @@ pub mod tools;
 pub mod working_state;
 
 pub use transom_ai_contracts::{
-    approval, audit, checkpoint, choices, config, error, exec_policy, memory, policy, session,
-    skills, thinking,
+    approval, audit, checkpoint, choices, config, error, exec_policy, journal, memory, policy,
+    session, skills, thinking,
 };
 
 pub use acp::{
@@ -66,6 +66,7 @@ pub use hooks::{
     HookAction, HookContext, HookEvent, HookExecutor, HookMatcher, HookOutcome, HookRule,
     rule_matches, send_webhook_json,
 };
+pub use journal::{RunJournalCheckpoint, RunJournalEventKind};
 pub use mcp_server::{
     MCP_PROTOCOL_VERSION, McpServer, McpServerBackend, McpSessionInfo, serve_local_socket,
     serve_stream,

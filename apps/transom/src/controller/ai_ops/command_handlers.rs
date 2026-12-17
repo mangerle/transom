@@ -238,10 +238,14 @@ pub(super) async fn handle_runtime_and_tasks(
         }
         AiCommand::RespondApproval {
             request_id,
+            run_generation,
             decision,
         } => {
             let request_id = transom_ai::ApprovalRequestId::from(request_id.as_str());
-            if let Some(sender) = state.ai.run_resources.take_approval(&request_id)
+            if let Some(sender) = state
+                .ai
+                .run_resources
+                .take_approval(&request_id, run_generation)
                 && sender.send(decision).is_err()
             {
                 log::debug!("AI 审批接收方已取消，决策结果被丢弃");

@@ -220,6 +220,7 @@ fn approval_routing_accepts_active_or_external_owner_only() {
     state.conversation.active_conversation_id = Some("conv-1".to_owned());
     let approval = |owner: &str, run_id: &str| AiApprovalDto {
         request_id: "request-1".to_owned(),
+        run_generation: 1,
         owner_run_id: owner.to_owned(),
         conversation_id: Some("conv-1".to_owned()),
         run_id: run_id.to_owned(),

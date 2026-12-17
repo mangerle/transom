@@ -18,6 +18,7 @@ pub mod error;
 pub mod exec_policy;
 pub mod hooks;
 pub mod ids;
+pub mod journal;
 pub mod memory;
 pub mod policy;
 pub mod policy_rules;
@@ -54,6 +55,10 @@ pub use hooks::{
     rule_matches,
 };
 pub use ids::{ApprovalRequestId, ConversationId, RunId, ToolCallId};
+pub use journal::{
+    MAX_JOURNAL_EVENTS, MAX_JOURNAL_TEXT_BYTES, RunJournalCheckpoint, RunJournalEvent,
+    RunJournalEventKind,
+};
 pub use memory::{
     MAX_MEMORY_BYTES, MemoryProposal, MemorySnapshot, append_host_fact, read_memory_file_limited,
     resolve_sandbox_path,
