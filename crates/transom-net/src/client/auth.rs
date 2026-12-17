@@ -5,7 +5,8 @@ use crate::auth::AuthPrompter;
 use crate::error::NetError;
 use russh::client::Handle;
 use russh::keys::agent::client::AgentClient;
-use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, load_secret_key};
+use russh::keys::{Algorithm, Error as KeysError, HashAlg, PrivateKeyWithHashAlg, load_secret_key};
+use std::path::Path;
 use std::sync::Arc;
 use transom_core::{
     AppError, AuthMethod, ConnectionSecrets, ErrorCode, PromptInfo, PromptKind, SshConnection,
@@ -122,11 +123,14 @@ async fn authenticate_private_key(
         Ok(key) => key,
         Err(first_error) => match &credentials.key_passphrase {
             Some(_) => return Err(load_key_error(path, &first_error)),
-            None => {
+            None if key_requires_passphrase(path, &first_error) => {
                 let passphrase = request_secret(prompter, PromptKind::Passphrase).await?;
                 load_secret_key(path, Some(passphrase.as_str()))
                     .map_err(|error| load_key_error(path, &error))?
             }
+            // 路径错误、选成公钥或格式不支持等失败与口令无关，直接报错，
+            // 不能弹出误导性的私钥口令输入框。
+            None => return Err(load_key_error(path, &first_error)),
         },
     };
     let hash_alg = session
@@ -210,11 +214,38 @@ fn credential_ref(value: &Option<Zeroizing<String>>) -> Option<&str> {
     value.as_ref().map(|secret| secret.as_str())
 }
 
-fn load_key_error(path: &std::path::Path, error: &russh::keys::Error) -> AppError {
+fn load_key_error(path: &Path, error: &KeysError) -> AppError {
     NetError::Auth {
         reason: format!("加载私钥失败 {}: {error}", path.display()),
     }
     .into()
+}
+
+/// 判断首次加载私钥失败是否确实因为缺少口令。
+///
+/// 设计原理（Why）：只有加密私钥才应向用户索要口令。OpenSSH 与旧式
+/// PKCS#5 加密私钥会在无口令加载时返回 `KeyIsEncrypted`；加密 PKCS#8 PEM 与
+/// PuTTY PPK 则表现为解析失败，需要按文件头中的加密标记区分。若不区分，
+/// 路径写错、选成 `.pub` 公钥或格式损坏都会弹出“私钥口令”框，诱使用户
+/// 输入凭空捏造的口令。
+///
+/// 代价与局限：错误路径上会再读一次私钥文件以识别 PKCS#8 与 PPK 头，
+/// 仅在首次加载失败时发生，不在正常连接路径上。
+pub(super) fn key_requires_passphrase(path: &Path, error: &KeysError) -> bool {
+    if matches!(error, KeysError::KeyIsEncrypted) {
+        return true;
+    }
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let encrypted_pkcs8 = text
+        .lines()
+        .any(|line| line.trim() == "-----BEGIN ENCRYPTED PRIVATE KEY-----");
+    let encrypted_ppk = text.trim_start().starts_with("PuTTY-User-Key-File-")
+        && text
+            .lines()
+            .any(|line| line.trim() == "Encryption: aes256-cbc");
+    encrypted_pkcs8 || encrypted_ppk
 }
 
 pub(crate) async fn request_secret(

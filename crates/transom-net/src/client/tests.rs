@@ -1,6 +1,6 @@
 //! 客户端握手、认证与输出限制单元测试。
 
-use super::auth::{request_secret, sha1_signature_required};
+use super::auth::{key_requires_passphrase, request_secret, sha1_signature_required};
 use super::handler::{ClientHandler, REMOTE_FORWARD_LIMIT, RemoteForwardTasks};
 use super::jump::ssh_preferred;
 use super::session::{
@@ -182,6 +182,45 @@ async fn request_secret_fails_on_empty_or_cancelled_input() {
             .await
             .is_err()
     );
+}
+
+/// 只有加密私钥的首次加载失败才应触发口令询问；路径缺失和误选公钥文件不得弹窗。
+#[test]
+fn key_requires_passphrase_only_for_encrypted_keys() {
+    let dir = tempfile::tempdir().expect("创建临时目录");
+    let missing = dir.path().join("missing");
+    let error = russh::keys::load_secret_key(&missing, None).expect_err("不存在路径必须失败");
+    assert!(!key_requires_passphrase(&missing, &error));
+
+    let public = dir.path().join("id_ed25519.pub");
+    std::fs::write(&public, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI\n").expect("写入公钥文件");
+    let error = russh::keys::load_secret_key(&public, None).expect_err("公钥文件必须失败");
+    assert!(!key_requires_passphrase(&public, &error));
+
+    let plain_path = dir.path().join("id_plain");
+    let key = PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519).expect("生成私钥");
+    key.write_openssh_file(&plain_path, ssh_key::LineEnding::LF)
+        .expect("写入未加密私钥");
+    assert!(russh::keys::load_secret_key(&plain_path, None).is_ok());
+
+    let encrypted_path = dir.path().join("id_encrypted");
+    let encrypted = key.encrypt(&mut safe_rng(), "pass").expect("加密私钥");
+    encrypted
+        .write_openssh_file(&encrypted_path, ssh_key::LineEnding::LF)
+        .expect("写入加密私钥");
+    let error =
+        russh::keys::load_secret_key(&encrypted_path, None).expect_err("加密私钥无口令必须失败");
+    assert!(matches!(error, russh::keys::Error::KeyIsEncrypted));
+    assert!(key_requires_passphrase(&encrypted_path, &error));
+
+    let pkcs8_path = dir.path().join("id_encrypted.pk8");
+    let mut pem = Vec::new();
+    russh::keys::encode_pkcs8_pem_encrypted(&key, b"pass", 1, &mut pem)
+        .expect("生成加密 PKCS#8 私钥");
+    std::fs::write(&pkcs8_path, pem).expect("写入加密 PKCS#8 私钥");
+    let error =
+        russh::keys::load_secret_key(&pkcs8_path, None).expect_err("加密 PKCS#8 无口令必须失败");
+    assert!(key_requires_passphrase(&pkcs8_path, &error));
 }
 
 #[test]
