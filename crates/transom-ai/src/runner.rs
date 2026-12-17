@@ -109,6 +109,8 @@ pub struct RunInput {
     pub history_branch: Vec<SessionEntry>,
     pub memory: MemorySnapshot,
     pub active_skill_prompt: Option<String>,
+    /// 会话长期目标上下文（约束、验收标准与预算进度），由控制平面注入系统提示词。
+    pub goal_context: Option<String>,
     pub available_skills: Vec<crate::skills::SkillSummary>,
     pub response_language: Option<String>,
     pub execution_mode: Arc<RwLock<ExecutionMode>>,
@@ -302,6 +304,7 @@ pub fn build_run_preamble(input: &RunInput, working_state_md: Option<&str>) -> S
         input.active_skill_prompt.as_deref(),
         &PreambleExtra {
             working_state: working_state_md,
+            goal_context: input.goal_context.as_deref(),
             bulk_hosts: &bulk_ctxs,
             response_language: input.response_language.as_deref(),
             available_skills: &input.available_skills,

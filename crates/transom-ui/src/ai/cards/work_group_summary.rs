@@ -135,6 +135,7 @@ mod tests {
         UiChatItem::ToolCard {
             id: "t".to_owned(),
             call_id: String::new(),
+            goal_id: None,
             running,
             tool_name: "remote_exec".to_owned(),
             host_label: "web-01".to_owned(),

@@ -84,6 +84,17 @@ struct ActiveTaskEntry {
     steer_queue: Option<Arc<Mutex<VecDeque<String>>>>,
 }
 
+/// 启动托管任务的完整参数对象。
+pub(in crate::controller) struct ManagedTaskStartSpec<'a> {
+    pub(in crate::controller) kind: &'a str,
+    pub(in crate::controller) title: &'a str,
+    pub(in crate::controller) target_label: &'a str,
+    pub(in crate::controller) parent_cancel: &'a CancellationToken,
+    pub(in crate::controller) remote: Option<SshRemote>,
+    pub(in crate::controller) source_call_id: Option<String>,
+    pub(in crate::controller) goal_id: Option<String>,
+}
+
 /// 控制平面托管任务注册表。
 pub(in crate::controller) struct ManagedTaskRegistry {
     event_dispatcher: ManagedTaskEventDispatcher,
@@ -166,23 +177,35 @@ impl ManagedTaskRegistry {
         parent_cancel: &CancellationToken,
         remote: Option<SshRemote>,
     ) -> Result<ManagedTaskHandle, ManagedTaskStartError> {
-        self.start_task_with_source(kind, title, target_label, parent_cancel, remote, None)
+        self.start_task_with_spec(ManagedTaskStartSpec {
+            kind,
+            title,
+            target_label,
+            parent_cancel,
+            remote,
+            source_call_id: None,
+            goal_id: None,
+        })
     }
 
-    /// 注册并启动一个新的托管任务，并附带发起工具的 `source_call_id` 强关联标识。
+    /// 使用完整参数对象注册托管任务，支持归属会话长期目标与来源工具调用。
     ///
     /// # Errors
     ///
     /// 在途任务达到并发上限或事件分发器已关闭时返回错误。
-    pub(in crate::controller) fn start_task_with_source(
+    pub(in crate::controller) fn start_task_with_spec(
         self: &Arc<Self>,
-        kind: &str,
-        title: &str,
-        target_label: &str,
-        parent_cancel: &CancellationToken,
-        remote: Option<SshRemote>,
-        source_call_id: Option<String>,
+        spec: ManagedTaskStartSpec<'_>,
     ) -> Result<ManagedTaskHandle, ManagedTaskStartError> {
+        let ManagedTaskStartSpec {
+            kind,
+            title,
+            target_label,
+            parent_cancel,
+            remote,
+            source_call_id,
+            goal_id,
+        } = spec;
         let slot_permit = self.task_slots.clone().try_acquire_owned().map_err(|_| {
             ManagedTaskStartError::CapacityExceeded {
                 limit: MAX_ACTIVE_MANAGED_TASKS,
@@ -204,6 +227,7 @@ impl ManagedTaskRegistry {
         );
         let dto = AiManagedTaskDto {
             task_id: task_id.clone(),
+            goal_id,
             kind: kind.to_owned(),
             title: title.to_owned(),
             target_label: target_label.to_owned(),

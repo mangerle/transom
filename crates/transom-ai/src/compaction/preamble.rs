@@ -16,6 +16,8 @@ use super::SessionPromptContext;
 #[derive(Clone, Debug, Default)]
 pub struct PreambleExtra<'a> {
     pub working_state: Option<&'a str>,
+    /// 会话长期目标上下文（独立于技能与记忆段落）。
+    pub goal_context: Option<&'a str>,
     pub bulk_hosts: &'a [SessionPromptContext],
     pub response_language: Option<&'a str>,
     pub available_skills: &'a [SkillSummary],
@@ -61,6 +63,9 @@ pub fn build_system_preamble_with_extra(
     }
     if extra.plan_mode {
         parts.push(plan_mode_section());
+    }
+    if let Some(section) = goal_context_section(extra.goal_context) {
+        parts.push(section);
     }
     if let Some(section) = working_state_section(extra.working_state) {
         parts.push(section);
@@ -208,6 +213,13 @@ fn plan_mode_section() -> String {
     用户已开启只读规划模式：你只能使用只读工具探查环境，任何写操作或高危变更都会被系统策略层拦截。\n\
     请先充分调研，然后调用 `update_plan` 给出清晰的实施步骤、涉及主机/文件、风险与回滚方案，并在正文中简明总结，等待用户点击“确认并开始执行”。"
         .to_owned()
+}
+
+fn goal_context_section(goal_context: Option<&str>) -> Option<String> {
+    let goal_context = goal_context
+        .map(str::trim)
+        .filter(|text| !text.is_empty())?;
+    Some(goal_context.to_owned())
 }
 
 fn working_state_section(working_state: Option<&str>) -> Option<String> {

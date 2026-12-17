@@ -21,7 +21,7 @@ fn spawn_store_blocking(
 }
 
 /// 分发会话与记忆持久化相关命令（归档、重命名、删除、压缩、回滚、文件还原、记忆保存）。
-pub(super) fn handle_session_and_storage(
+pub(super) async fn handle_session_and_storage(
     state: &mut ControllerState,
     ctx: &ControllerCtx,
     cmd: AiCommand,
@@ -66,6 +66,7 @@ pub(super) fn handle_session_and_storage(
                 .approval_grants
                 .write()
                 .remove_namespace(&conversation_id);
+            super::goals::purge_conversation_goal(ctx, &conversation_id).await;
             spawn_store_blocking(state, ctx, "删除 AI 对话", move |store| {
                 if let Err(err) = store.delete_conversation(&conversation_id) {
                     log::warn!("删除 AI 对话失败（{conversation_id}）: {err}");

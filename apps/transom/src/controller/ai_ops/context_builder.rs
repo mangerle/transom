@@ -45,6 +45,8 @@ impl SnapshotBlobStore for StoreSnapshotBlobStore {
 /// 子 Agent 继承父级上下文的配置对象。
 pub(super) struct SubagentConfig<'a> {
     pub(super) parent_run_id: &'a str,
+    pub(super) goal_id: Option<String>,
+    pub(super) goal_context: Option<String>,
     pub(super) target: &'a transom_ai::ModelTarget,
     pub(super) fast_target: Option<&'a transom_ai::ModelTarget>,
     pub(super) memory: &'a transom_ai::MemorySnapshot,
@@ -66,6 +68,8 @@ pub(super) struct ToolContextBuildParams<'a> {
     pub(super) events: mpsc::Sender<AgentEvent>,
     pub(super) subagent_cfg: Option<SubagentConfig<'a>>,
     pub(super) current_turn_entry_id: Arc<parking_lot::RwLock<Option<String>>>,
+    /// 本次运行归属的会话目标 ID，供托管任务与桥接层标注归属。
+    pub(super) goal_id: Option<String>,
 }
 
 pub(super) fn build_tool_context(
@@ -82,6 +86,7 @@ pub(super) fn build_tool_context(
         events,
         subagent_cfg,
         current_turn_entry_id,
+        goal_id,
     } = params;
     let mut locked_session = None;
     let mut default_target =
@@ -247,11 +252,15 @@ pub(super) fn build_tool_context(
         .and_then(|tab_id| state.sessions.get(&tab_id))
         .map(|session| session.connection_id);
     bridge_deps.set_owner_run_id(req.run_id.clone());
+    bridge_deps.target.goal_id = goal_id;
     bridge_deps.target.conversation_id = Some(conversation_id.to_owned());
     bridge_deps.target.current_turn_entry_id = current_turn_entry_id;
     let subagent_runner: Option<Arc<dyn transom_ai::SubagentRunner>> = subagent_cfg.map(|cfg| {
         Arc::new(subagent::ControllerSubagentRunner {
             parent_run_id: cfg.parent_run_id.to_owned(),
+            goal_service: ctx.goals.clone(),
+            goal_id: cfg.goal_id,
+            goal_context: cfg.goal_context,
             target: cfg.target.clone(),
             fast_target: cfg.fast_target.cloned(),
             memory: cfg.memory.clone(),

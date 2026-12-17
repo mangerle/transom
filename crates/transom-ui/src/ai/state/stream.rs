@@ -330,6 +330,7 @@ impl MessageStreamModel {
             let mut previous_id = None;
             if let Some(UiChatItem::ToolCard {
                 id,
+                goal_id,
                 running,
                 tool_name,
                 host_label,
@@ -349,6 +350,7 @@ impl MessageStreamModel {
                 {
                     previous_id = Some(std::mem::replace(id, new_id.clone()));
                 }
+                *goal_id = dto.goal_id.clone();
                 *running = dto.running;
                 *tool_name = dto.tool_name.clone();
                 *host_label = dto.host_label.clone();
@@ -378,6 +380,7 @@ impl MessageStreamModel {
         self.items.push(UiChatItem::ToolCard {
             id: item_id,
             call_id: dto.call_id.clone(),
+            goal_id: dto.goal_id.clone(),
             running: dto.running,
             tool_name: dto.tool_name.clone(),
             host_label: dto.host_label.clone(),

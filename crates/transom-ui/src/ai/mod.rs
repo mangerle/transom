@@ -16,6 +16,7 @@ mod chrome_header;
 mod composer;
 mod drawers;
 mod empty_state;
+mod goal_actions;
 mod handoff_banner;
 mod handoff_render;
 pub(crate) mod inline_assist;
@@ -53,8 +54,8 @@ use composer::{
     slash_menu,
 };
 use drawers::{
-    config_drawer, config_drawer_general, config_form, memory_drawer, model_picker, model_table,
-    policy_hooks_drawer, skills_drawer,
+    config_drawer, config_drawer_general, config_form, goal_drawer, memory_drawer, model_picker,
+    model_table, policy_hooks_drawer, skills_drawer,
 };
 use markdown::{
     blocks as markdown_blocks, code_card as markdown_code_card, links as markdown_links,

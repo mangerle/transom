@@ -5,6 +5,9 @@
 
 mod ai;
 mod ai_acp;
+mod ai_events;
+mod ai_goal;
+mod ai_goal_state;
 mod ai_run_state;
 mod ai_stage;
 mod domain_commands;
@@ -13,9 +16,11 @@ mod git;
 
 pub use ai::{
     AcpCapabilities, AcpConfigOption, AcpSelectOption, AiAppEvent, AiApprovalDecision,
-    AiApprovalDto, AiCommand, AiContextBreakdownDto, AiHostTargetDto, AiManagedTaskDto,
-    AiManagedTaskStatus, AiPlanDto, AiPlanStepDto, AiPlanStepStatus, AiPromptRequest,
-    AiPromptTargetKind, AiProviderCredentialMutation, AiRunStage, AiRunState, AiRunStateMachine,
+    AiApprovalDto, AiCommand, AiContextBreakdownDto, AiGoal, AiGoalDraft, AiGoalLink,
+    AiGoalLinkKind, AiGoalStatus, AiGoalStopReason, AiGoalSummary, AiGoalTimelineEvent,
+    AiGoalTimelineKind, AiHostTargetDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto,
+    AiPlanStepDto, AiPlanStepStatus, AiPromptRequest, AiPromptTargetKind,
+    AiProviderCredentialMutation, AiRunStage, AiRunState, AiRunStateMachine,
     AiRunStateTransitionError, AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto,
     AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel,
 };

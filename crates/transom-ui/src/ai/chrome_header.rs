@@ -20,6 +20,7 @@ impl AiAssistantView {
         let v_hist = cx.entity();
         let v_mem = cx.entity();
         let v_skills = cx.entity();
+        let v_goal = cx.entity();
         let v_cfg = cx.entity();
         let v_expand = cx.entity();
         let v_close = cx.entity();
@@ -175,6 +176,24 @@ impl AiAssistantView {
                                     this.state.view.drawer = AiDrawerTab::Skills;
                                 }
                                 cx.notify();
+                            });
+                        },
+                    ))
+                    .child(header_icon_btn(
+                        "ai-goal-btn",
+                        AppIcon::Ui(UiIcon::RUN),
+                        rust_i18n::t!("ai.goal_button").to_string(),
+                        self.state.view.drawer == AiDrawerTab::Goal,
+                        p,
+                        move |window, cx| {
+                            v_goal.update(cx, |this, cx| {
+                                this.state.view.active_popup = AiActivePopup::None;
+                                if this.state.view.drawer == AiDrawerTab::Goal {
+                                    this.state.view.drawer = AiDrawerTab::Chat;
+                                    cx.notify();
+                                } else {
+                                    this.open_goal_drawer(window, cx);
+                                }
                             });
                         },
                     ))

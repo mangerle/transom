@@ -23,6 +23,7 @@ impl MessageStreamView {
         self.has_active_terminal = snap.has_active_terminal;
         self.active_acp = snap.active_acp;
         self.managed_tasks = snap.managed_tasks;
+        self.goal = snap.goal;
         if reset_scroll_lock {
             self.auto_scroll_locked = false;
             self.active_nav_dot = None;

@@ -164,6 +164,7 @@ mod tests {
             UiChatItem::ToolCard {
                 id: "t1".to_owned(),
                 call_id: String::new(),
+                goal_id: None,
                 running: false,
                 tool_name: "remote_exec".to_owned(),
                 host_label: "web-01".to_owned(),
@@ -210,6 +211,7 @@ mod tests {
         let mk_tool = |id: &str| UiChatItem::ToolCard {
             id: id.to_owned(),
             call_id: String::new(),
+            goal_id: None,
             running: false,
             tool_name: "remote_exec".to_owned(),
             host_label: "web-01".to_owned(),
@@ -256,6 +258,7 @@ mod tests {
         let tasks = vec![
             UiManagedTask {
                 dto: AiManagedTaskDto {
+                    goal_id: None,
                     task_id: "task-1".to_owned(),
                     kind: "subagent".to_owned(),
                     title: "巡检节点".to_owned(),
@@ -270,6 +273,7 @@ mod tests {
             },
             UiManagedTask {
                 dto: AiManagedTaskDto {
+                    goal_id: None,
                     task_id: "task-2".to_owned(),
                     kind: "subagent".to_owned(),
                     title: "巡检节点".to_owned(),
@@ -287,6 +291,7 @@ mod tests {
         let card_1 = UiChatItem::ToolCard {
             id: "t1".to_owned(),
             call_id: "call-1".to_owned(),
+            goal_id: None,
             running: true,
             tool_name: "delegate_task".to_owned(),
             host_label: "web-01".to_owned(),

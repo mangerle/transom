@@ -172,6 +172,8 @@ pub(super) async fn start_acp_only_run(
         recorder,
         active_skill_prompt,
         mut effective_prompt,
+        goal_id,
+        goal_prompt,
         resource_guard,
         cancel,
         steer_queue: _,
@@ -193,6 +195,7 @@ pub(super) async fn start_acp_only_run(
             events: event_tx.clone(),
             subagent_cfg: None,
             current_turn_entry_id: current_turn_entry_id.clone(),
+            goal_id: goal_id.clone(),
         },
     );
     let host_label = tool_ctx.host_label();
@@ -216,6 +219,9 @@ pub(super) async fn start_acp_only_run(
     }
     if let Some(skill_body) = active_skill_prompt.as_deref() {
         effective_prompt = format!("{skill_body}\n\n用户请求：\n{effective_prompt}");
+    }
+    if let Some(goal_block) = goal_prompt.as_deref() {
+        effective_prompt = format!("{goal_block}\n\n{effective_prompt}");
     }
     if let Some((label, content)) = req.attachment_text.take() {
         effective_prompt.push_str(&format!("\n\n[附件: {label}]\n{content}"));
@@ -262,6 +268,8 @@ pub(super) async fn start_acp_only_run(
         recorder,
         event_tx: ctx.event_tx.clone(),
         run_resources: state.ai.run_resources.clone(),
+        goals: ctx.goals.clone(),
+        goal_id,
         resource_guard,
         title,
         hook_executor: None,

@@ -17,6 +17,7 @@ mod persistence;
 mod sink;
 
 use super::event_pump::{AgentFuture, RunFailure, drive_agent_pump};
+use super::goals::{AiGoalService, now_epoch_ms};
 use super::run_recorder::RunRecorder;
 use crate::controller::ai_ops::{AiRunResources, RunResourceGuard};
 use events::{emit_run_state, emit_ui_event, transition_run_state};
@@ -37,6 +38,10 @@ pub(super) struct PumpContext {
     pub(super) recorder: RunRecorder,
     pub(super) event_tx: flume::Sender<AppEvent>,
     pub(super) run_resources: AiRunResources,
+    /// 会话目标服务：用于归属运行、累计工具/审批统计与结束结算。
+    pub(super) goals: AiGoalService,
+    /// 本次运行归属的会话目标 ID；未绑定或目标已结束时为空。
+    pub(super) goal_id: Option<String>,
     pub(super) resource_guard: RunResourceGuard,
     pub(super) title: String,
     pub(super) hook_executor: Option<Arc<dyn HookExecutor>>,
@@ -232,6 +237,7 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
             journal.run_id()
         );
     }
+    settle_goal_run(&ctx).await;
     ctx.resource_guard.finish();
     emit_ui_event(
         &ctx,
@@ -247,10 +253,41 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     .await;
 }
 
+/// 运行结束时结算会话目标轮次与预算，并同步最新目标快照给界面。
+async fn settle_goal_run(ctx: &PumpContext) {
+    match ctx.goals.finish_run(&ctx.run_id, now_epoch_ms()).await {
+        Ok(Some(goal)) => {
+            emit_ui_event(
+                ctx,
+                AiAppEvent::GoalUpdated {
+                    conversation_id: goal.conversation_id.clone(),
+                    goal: Some(goal),
+                },
+                "发送会话目标更新事件",
+            )
+            .await;
+        }
+        Ok(None) => {}
+        Err(error) => {
+            log::warn!("结算会话目标失败（run_id: {}）: {error}", ctx.run_id);
+            emit_ui_event(
+                ctx,
+                AiAppEvent::GoalActionFailed {
+                    conversation_id: Some(ctx.conversation_id.clone()),
+                    error: format!("结算会话目标失败: {error}"),
+                },
+                "发送会话目标结算失败事件",
+            )
+            .await;
+        }
+    }
+}
+
 async fn finish_with_storage_error(ctx: &mut PumpContext, error: String) {
     if let Err(err) = ctx.state_machine.transition(AiRunState::Failed) {
         log::warn!("记录 AI 运行初始化失败终态失败: {err}");
     }
+    settle_goal_run(ctx).await;
     ctx.resource_guard.finish();
     events::emit_ui_event(
         ctx,

@@ -2,8 +2,9 @@
 
 use std::time::Instant;
 
+use super::cards::goal_card::GoalCardAction;
 use super::task_bar::UiManagedTask;
-use transom_core::{AiRunStage, AiRunState};
+use transom_core::{AiGoal, AiRunStage, AiRunState};
 
 /// 消息流实体向父视图发出的交互意图事件。
 #[derive(Debug, Clone)]
@@ -35,6 +36,8 @@ pub(in crate::app::ai) enum MessageStreamEvent {
     ContinueAfterPause,
     /// 请求停止当前可见运行（由等待占位行上的停止按钮触发）。
     StopCurrentRun,
+    /// 会话长期目标卡片交互（暂停/恢复/完成/停止/编辑/清除/解除关联）。
+    GoalAction(GoalCardAction),
     PreviewImage {
         title: String,
         base64: String,
@@ -87,6 +90,8 @@ pub(in crate::app::ai) struct MessageStreamSnapshot {
     pub(in crate::app::ai) has_active_terminal: bool,
     pub(in crate::app::ai) active_acp: Option<(String, String)>,
     pub(in crate::app::ai) managed_tasks: Vec<UiManagedTask>,
+    /// 当前会话绑定的长期目标快照，独立于聊天消息渲染。
+    pub(in crate::app::ai) goal: Option<AiGoal>,
 }
 
 #[cfg(test)]

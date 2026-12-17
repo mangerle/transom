@@ -163,6 +163,8 @@ pub(in crate::controller) struct AppBridgeTarget {
     pub(in crate::controller) active_remote: Option<SshRemote>,
     pub(in crate::controller) active_sftp: Option<transom_net::SftpClient>,
     pub(in crate::controller) conversation_id: Option<String>,
+    /// 当前工具调用归属的会话长期目标 ID。
+    pub(in crate::controller) goal_id: Option<String>,
     pub(in crate::controller) current_turn_entry_id: Arc<parking_lot::RwLock<Option<String>>>,
     pub(in crate::controller) headless_remotes:
         crate::controller::ai_ops::control::AiHeadlessRemoteMap,
@@ -216,6 +218,7 @@ impl AppBridgeDeps {
                 active_remote,
                 active_sftp,
                 conversation_id: None,
+                goal_id: None,
                 current_turn_entry_id: Arc::new(parking_lot::RwLock::new(None)),
                 headless_remotes: state.ai.headless_remotes.clone(),
             },

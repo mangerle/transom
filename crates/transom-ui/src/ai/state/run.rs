@@ -264,7 +264,10 @@ impl AiPanelState {
                             && task.dto.status == transom_core::AiManagedTaskStatus::Running
                     })
             }
-            AiAppEvent::RunStateProbed { .. } => true,
+            AiAppEvent::RunStateProbed { .. }
+            | AiAppEvent::GoalUpdated { .. }
+            | AiAppEvent::GoalsLoaded { .. }
+            | AiAppEvent::GoalActionFailed { .. } => true,
             AiAppEvent::ContextCompacted {
                 conversation_id, ..
             }

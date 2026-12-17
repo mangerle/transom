@@ -7,11 +7,14 @@ use transom_ai::{
     AcpAgentConfig, EVENT_CHANNEL_CAPACITY, RunInput, SessionEntry, SessionEntryKind, SessionScope,
     ThinkingEffort,
 };
-use transom_core::{AiPromptRequest, AiPromptTargetKind, AiRunState, AiRunStateMachine};
+use transom_core::{
+    AiAppEvent, AiPromptRequest, AiPromptTargetKind, AiRunState, AiRunStateMachine, AppEvent,
+};
 
 use super::context_builder::{
     ToolContextBuildParams, build_tool_context, emit_run_error, prepare_conversation,
 };
+use super::goals::{BeginRunOutcome, now_epoch_ms};
 use super::run::{PumpContext, RunPlan, execute_and_pump};
 use super::run_recorder::RunRecorder;
 use super::{
@@ -72,6 +75,8 @@ pub(super) struct PreparedRunBase {
     pub(super) memory: transom_ai::MemorySnapshot,
     pub(super) active_skill_prompt: Option<String>,
     pub(super) effective_prompt: String,
+    pub(super) goal_id: Option<String>,
+    pub(super) goal_prompt: Option<String>,
     pub(super) available_skills: Vec<transom_ai::SkillSummary>,
     pub(super) resource_guard: RunResourceGuard,
     pub(super) cancel: CancellationToken,
@@ -178,6 +183,32 @@ pub(super) async fn prepare_run_base(
         }
     };
 
+    let (goal_id, goal_prompt) = match ctx
+        .goals
+        .begin_run(&conversation_id, &req.run_id, now_epoch_ms())
+        .await
+    {
+        BeginRunOutcome::Unbound => (None, None),
+        BeginRunOutcome::Attributed { goal_id, prompt } => (Some(goal_id), prompt),
+        BeginRunOutcome::Rejected { message } | BeginRunOutcome::Failed { message } => {
+            emit_run_error(ctx, req.run_id.clone(), conversation_id, message).await;
+            return None;
+        }
+        BeginRunOutcome::Stopped { goal, message } => {
+            if let Err(err) = ctx
+                .event_tx
+                .send_async(AppEvent::Ai(Box::new(AiAppEvent::GoalUpdated {
+                    conversation_id: goal.conversation_id.clone(),
+                    goal: Some(*goal),
+                })))
+                .await
+            {
+                log::warn!("发送会话目标自动停止通知失败: {err}");
+            }
+            emit_run_error(ctx, req.run_id.clone(), conversation_id, message).await;
+            return None;
+        }
+    };
     let cancel = CancellationToken::new();
     let steer_queue = Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::new()));
     if !state
@@ -185,6 +216,9 @@ pub(super) async fn prepare_run_base(
         .run_resources
         .register_run(&req.run_id, cancel.clone(), steer_queue.clone())
     {
+        if let Err(err) = ctx.goals.abort_run_start(&req.run_id, now_epoch_ms()).await {
+            log::warn!("回滚会话目标预占轮次失败: {err}");
+        }
         emit_run_error(
             ctx,
             req.run_id.clone(),
@@ -209,6 +243,8 @@ pub(super) async fn prepare_run_base(
         memory,
         active_skill_prompt,
         effective_prompt,
+        goal_id,
+        goal_prompt,
         available_skills,
         resource_guard,
         cancel,
@@ -309,6 +345,8 @@ pub(super) async fn start_ai_run(
         memory,
         active_skill_prompt,
         effective_prompt,
+        goal_id,
+        goal_prompt,
         available_skills,
         resource_guard,
         cancel,
@@ -360,8 +398,11 @@ pub(super) async fn start_ai_run(
                 approval_scope: &approval_scope,
                 approval_grants: state.ai.approval_grants.clone(),
                 execution_mode: execution_mode.clone(),
+                goal_id: goal_id.clone(),
+                goal_context: goal_prompt.clone(),
             }),
             current_turn_entry_id: current_turn_entry_id.clone(),
+            goal_id: goal_id.clone(),
         },
     );
     let host_label = tool_ctx.host_label();
@@ -381,6 +422,7 @@ pub(super) async fn start_ai_run(
         history_branch,
         memory: memory.clone(),
         active_skill_prompt,
+        goal_context: goal_prompt,
         available_skills,
         response_language: Some(settings.response_language.clone()),
         execution_mode,
@@ -415,6 +457,8 @@ pub(super) async fn start_ai_run(
         recorder: recorder.clone(),
         event_tx: ctx.event_tx.clone(),
         run_resources: state.ai.run_resources.clone(),
+        goals: ctx.goals.clone(),
+        goal_id,
         resource_guard,
         title,
         hook_executor,

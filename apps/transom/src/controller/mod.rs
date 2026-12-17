@@ -372,6 +372,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         shutdown_tx,
     } = wiring;
     let ai_config = Arc::new(ai_ops::AiConfigService::load(ai_store.clone()).await);
+    let goals = ai_ops::AiGoalService::load(ai_store.clone()).await;
     let ctx = ControllerCtx {
         known_hosts,
         secret_store,
@@ -384,6 +385,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         api_http,
         ai_store,
         ai_config,
+        goals,
         runtime_paths,
         event_tx,
         internal_tx,
@@ -401,6 +403,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
     ai_ops::recover_interrupted_runs(ctx.ai_store.clone()).await;
     let mut state = ControllerState::new(ctx.event_tx.clone());
     ai_ops::spawn_mcp_server(&ctx, &mut state);
+    ai_ops::spawn_goal_watchdog(&ctx, &mut state);
 
     loop {
         // 批次集合是否有在途任务：select 的分支条件不能与 join_next 的

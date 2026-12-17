@@ -29,6 +29,7 @@ fn tool_card_updates_in_place_by_call_id() {
         &mut st,
         &mut stream,
         AiAppEvent::ToolCard(AiToolCardDto {
+            goal_id: None,
             conversation_id: "c1".to_owned(),
             run_id: String::new(),
             call_id: "call-1".to_owned(),
@@ -52,6 +53,7 @@ fn tool_card_updates_in_place_by_call_id() {
         &mut st,
         &mut stream,
         AiAppEvent::ToolCard(AiToolCardDto {
+            goal_id: None,
             conversation_id: "c1".to_owned(),
             run_id: String::new(),
             call_id: "call-1".to_owned(),
@@ -219,6 +221,7 @@ fn approval_routing_accepts_active_or_external_owner_only() {
     state.begin_run("run-1".to_owned(), Some("conv-1".to_owned()));
     state.conversation.active_conversation_id = Some("conv-1".to_owned());
     let approval = |owner: &str, run_id: &str| AiApprovalDto {
+        goal_id: None,
         request_id: "request-1".to_owned(),
         run_generation: 1,
         owner_run_id: owner.to_owned(),

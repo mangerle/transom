@@ -25,9 +25,11 @@ pub use backup::{
 };
 pub use commands::{
     AcpCapabilities, AcpConfigOption, AcpSelectOption, AiAppEvent, AiApprovalDecision,
-    AiApprovalDto, AiCommand, AiContextBreakdownDto, AiHostTargetDto, AiManagedTaskDto,
-    AiManagedTaskStatus, AiPlanDto, AiPlanStepDto, AiPlanStepStatus, AiPromptRequest,
-    AiPromptTargetKind, AiProviderCredentialMutation, AiRunStage, AiRunState, AiRunStateMachine,
+    AiApprovalDto, AiCommand, AiContextBreakdownDto, AiGoal, AiGoalDraft, AiGoalLink,
+    AiGoalLinkKind, AiGoalStatus, AiGoalStopReason, AiGoalSummary, AiGoalTimelineEvent,
+    AiGoalTimelineKind, AiHostTargetDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto,
+    AiPlanStepDto, AiPlanStepStatus, AiPromptRequest, AiPromptTargetKind,
+    AiProviderCredentialMutation, AiRunStage, AiRunState, AiRunStateMachine,
     AiRunStateTransitionError, AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto,
     AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel, AppCommand, AppEvent, ConnectParams,
     ContainerAppEvent, ContainerCommand, DeepLinkRequest, ForwardAppEvent, ForwardCommand,
