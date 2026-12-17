@@ -18,6 +18,7 @@ transom-core.workspace = true
 transom-platform.workspace = true
 rig-core.workspace = true
 rig-agent.workspace = true
+rig-memory.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

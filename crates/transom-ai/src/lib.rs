@@ -20,6 +20,7 @@ mod process_cleanup;
 mod protocol_lines;
 pub mod redact;
 pub mod runner;
+pub(crate) mod runner_context;
 pub(crate) mod runner_gate;
 pub mod runner_single;
 mod stage;
@@ -42,8 +43,9 @@ pub use bm25::{Bm25Document, Bm25Hit, Bm25Index};
 pub use checkpoint::{CheckpointManifest, FileBackupRecord, TurnCheckpoint};
 pub use choices::{ExtractedChoices, extract_prompt_choices};
 pub use compaction::{
-    PreambleExtra, SessionPromptContext, build_system_preamble, build_system_preamble_with_extra,
-    strip_ansi, truncate_tool_output,
+    PreambleExtra, SessionPromptContext, build_compaction_transcript,
+    build_compaction_working_state_hint, build_system_preamble, build_system_preamble_with_extra,
+    split_previous_compaction, strip_ansi, truncate_tool_output,
 };
 pub use config::{
     AcpAgentConfig, AiSettings, DEFAULT_COMMAND_TIMEOUT_SECS, DEFAULT_MAX_TOKENS,
@@ -86,10 +88,10 @@ pub use policy::{
 };
 pub use redact::redact_secrets_for_model;
 pub use runner::{
-    AgentEvent, ApprovalRequest, EVENT_CHANNEL_CAPACITY, HandoffRequest, RunInput, TurnOutput,
-    build_run_preamble, context_budget_for_run, measure_preamble_breakdown, run, run_with_model,
-    run_with_model_factory,
+    AgentEvent, ApprovalRequest, EVENT_CHANNEL_CAPACITY, HandoffRequest, RunInput, TurnOutput, run,
+    run_with_model, run_with_model_factory,
 };
+pub use runner_context::{build_run_preamble, context_budget_for_run, measure_preamble_breakdown};
 pub use runner_single::{
     generate_inline_command, generate_inline_command_with_cancel, summarize_for_compaction,
     summarize_for_compaction_with_cancel,
@@ -122,7 +124,8 @@ pub use tools::{
 pub use transom_ai_contracts::AcpSessionBinding;
 pub use transom_ai_contracts::ids::{ApprovalRequestId, ConversationId, RunId, ToolCallId};
 pub use working_state::{
-    SessionWorkingState, aggressive_compact_history, is_context_overflow_error,
+    CompactHistoryParams, SessionWorkingState, aggressive_compact_history,
+    is_context_overflow_error,
 };
 
 /// 进程级共享 `reqwest::Client` 连接池单例（供模型发现与 Webhook 共用）。

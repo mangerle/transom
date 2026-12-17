@@ -7,7 +7,8 @@
 use std::sync::Arc;
 
 use transom_ai::{
-    AiSettings, SessionEntry, SessionEntryKind, build_local_compaction_summary,
+    AiSettings, SessionEntry, SessionEntryKind, build_compaction_transcript,
+    build_compaction_working_state_hint, build_local_compaction_summary, split_previous_compaction,
     summarize_for_compaction,
 };
 use transom_core::{AiAppEvent, AiContextBreakdownDto, AppEvent, SecretStore};
@@ -45,7 +46,9 @@ pub(super) fn spawn_compact_conversation(
         };
         let branch: Vec<&SessionEntry> = tree.active_branch();
         let first_kept = branch.last().map(|e| e.id.clone()).unwrap_or_default();
-        let local_fallback = build_local_compaction_summary(&branch, &focus_instructions);
+        let previous_summary = split_previous_compaction(&branch).0.map(str::to_owned);
+        let local_fallback =
+            fallback_compaction_summary(&branch, &focus_instructions, previous_summary.as_deref());
         let settings = ai_config.snapshot();
         let summary = try_llm_summary(
             store.clone(),
@@ -130,6 +133,22 @@ fn latest_context_breakdown<'a>(branch: &[&'a SessionEntry]) -> Option<&'a AiCon
     })
 }
 
+/// 本地降级摘要：保留最近记录摘要，并在存在历史压缩摘要时合并保留旧摘要信息。
+fn fallback_compaction_summary(
+    entries: &[&SessionEntry],
+    focus: &str,
+    previous_summary: Option<&str>,
+) -> String {
+    let local = build_local_compaction_summary(entries, focus);
+    match previous_summary
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
+        Some(previous) => format!("## 此前摘要\n{previous}\n\n## 本地最近记录摘要\n{local}"),
+        None => local,
+    }
+}
+
 async fn try_llm_summary(
     store: Arc<AiStore>,
     secret_store: Arc<dyn SecretStore>,
@@ -146,8 +165,20 @@ async fn try_llm_summary(
         .flatten()
         .unwrap_or_default();
     let target = settings.build_target(&model_id, None, api_key).ok()?;
-    let transcript = build_local_compaction_summary(entries, focus);
-    summarize_for_compaction(&target, &transcript, focus)
+    let previous_summary = split_previous_compaction(entries).0;
+    let transcript = build_compaction_transcript(entries);
+    let transcript = if transcript.trim().is_empty() {
+        build_local_compaction_summary(entries, focus)
+    } else {
+        transcript
+    };
+    let working_state = build_compaction_working_state_hint(entries);
+    let transcript = if working_state.trim().is_empty() {
+        transcript
+    } else {
+        format!("{transcript}\n\n<working-state>\n{working_state}\n</working-state>")
+    };
+    summarize_for_compaction(&target, &transcript, focus, previous_summary)
         .await
         .ok()
 }

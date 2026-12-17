@@ -10430,6 +10430,7 @@ dependencies = [
  "reqwest 0.13.5",
  "rig-agent",
  "rig-core",
+ "rig-memory",
  "serde",
  "serde_json",
  "similar 3.2.1",

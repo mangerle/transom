@@ -8,7 +8,6 @@
 //!   - `on_text_delta` / `on_reasoning_delta`：记录首字时刻并流式发送增量；
 //!   - `on_model_turn_finished`：计算 `tokens/s` 并发送 [`AgentEvent::TurnEnd`]，确保工具卡片与回答顺序不乱。
 
-use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,18 +27,17 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use transom_core::{AiApprovalDecision, AiRunStage};
 
-use crate::compaction::{
-    PreambleExtra, SessionPromptContext, build_system_preamble_with_extra, extract_turn_pairs,
-    needs_compaction,
-};
+use crate::compaction::{compaction_settings_for_window, extract_turn_pairs};
 use crate::hooks::{HookContext, HookEvent, HookExecutor};
+use crate::runner_context::{build_run_preamble, prepare_initial_history};
 use crate::runner_gate::Gate;
 use crate::tools::plan::PlanSnapshot;
 use crate::tools::{
     AppToolVisibility, ApprovalSummary, ToolExecutionCard, ToolRuntimeContext, attach_tools,
 };
 use crate::working_state::{
-    SessionWorkingState, aggressive_compact_history, is_context_overflow_error,
+    CompactHistoryParams, SessionWorkingState, aggressive_compact_history,
+    is_context_overflow_error,
 };
 use transom_ai_contracts::approval::{ApprovalGrantStore, ApprovalScope};
 use transom_ai_contracts::config::{ModelTarget, ProviderProtocol};
@@ -201,54 +199,10 @@ pub fn build_dyn_model(target: &ModelTarget) -> DynModel<Completion> {
     }
 }
 
-fn prepare_initial_history<'a>(
-    input: &'a RunInput,
-    working_state: &SessionWorkingState,
-    keep_recent: usize,
-    max_tool_chars: usize,
-) -> (Cow<'a, [SessionEntry]>, Option<String>) {
-    let refs: Vec<&SessionEntry> = input.history_branch.iter().collect();
-    if needs_compaction(&refs, input.target.context_window) {
-        (
-            Cow::Owned(aggressive_compact_history(
-                &input.history_branch,
-                working_state,
-                keep_recent,
-                max_tool_chars,
-            )),
-            Some(working_state.render_markdown()),
-        )
-    } else {
-        (Cow::Borrowed(input.history_branch.as_slice()), None)
-    }
-}
-
-/// 按本次运行真正采用的压缩后历史与系统提示词构造上下文占用账本。
-///
-/// 与 `run_with_model_factory` 共用同一套 `prepare_initial_history` / preamble 组装
-/// 逻辑，保证统计依据与实际发送上下文一致（413 激进重试后 continue 使用同一账本，
-/// 总量仍由供应商用量校准）。
-pub fn context_budget_for_run(
-    input: &RunInput,
-    tools_tokens: u32,
-) -> crate::context_budget::ContextBudgetTracker {
-    let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
-    let (history, ws_markdown) = prepare_initial_history(input, &working_state, 8, 800);
-    let (system_tokens, memory_tokens) = measure_preamble_breakdown(input, ws_markdown.as_deref());
-    crate::context_budget::ContextBudgetTracker::new_rig(crate::context_budget::RigContextSeed {
-        system_tokens,
-        memory_tokens,
-        tools_tokens,
-        context_window: input.target.context_window,
-        history: history.as_ref(),
-        prompt_images: input.images_base64.len(),
-    })
-}
-
 /// 启动一次多轮流式 Agent 运行（可注入自定义/Mock [`DynModel`] 供单测使用）。
 pub async fn run_with_model(model: DynModel<Completion>, input: RunInput) -> Result<(), AiError> {
     let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
-    let (history, ws_markdown) = prepare_initial_history(&input, &working_state, 8, 800);
+    let (history, ws_markdown) = prepare_initial_history(&input, &working_state);
     run_attempt(model, &input, history.as_ref(), ws_markdown.as_deref())
         .await
         .map_err(|(err, _)| err)
@@ -263,7 +217,7 @@ pub async fn run_with_model_factory(
     input: RunInput,
 ) -> Result<(), AiError> {
     let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
-    let (initial_history, initial_ws) = prepare_initial_history(&input, &working_state, 8, 800);
+    let (initial_history, initial_ws) = prepare_initial_history(&input, &working_state);
 
     match run_attempt(
         factory(),
@@ -280,9 +234,18 @@ pub async fn run_with_model_factory(
             log::warn!(
                 "检测到首轮模型请求上下文超限或 413 响应（尚未产出可见输出），正在执行激进压缩并重注入工作状态重试: {reason}"
             );
-            let compact_history =
-                aggressive_compact_history(&input.history_branch, &working_state, 4, 300);
+            let settings = compaction_settings_for_window(input.target.context_window);
             let ws_md = working_state.render_markdown();
+            let compact_history = aggressive_compact_history(
+                &input.history_branch,
+                CompactHistoryParams {
+                    state: &working_state,
+                    keep_recent_tokens: settings.keep_recent_tokens,
+                    max_tool_chars: 300,
+                    overflowed: true,
+                },
+            )
+            .unwrap_or_else(|| input.history_branch.clone());
             run_attempt(factory(), &input, &compact_history, Some(&ws_md))
                 .await
                 .map_err(|(err, _)| err)
@@ -303,58 +266,6 @@ pub async fn run_with_model_factory(
         }),
         Err((err, _)) => Err(err),
     }
-}
-
-/// 根据 [`RunInput`] 与可选的压缩工作状态构造完整的系统提示词（preamble）。
-pub fn build_run_preamble(input: &RunInput, working_state_md: Option<&str>) -> String {
-    build_run_preamble_with_memory(input, working_state_md, &input.memory)
-}
-
-fn build_run_preamble_with_memory(
-    input: &RunInput,
-    working_state_md: Option<&str>,
-    memory: &MemorySnapshot,
-) -> String {
-    let bulk_ctxs: Vec<SessionPromptContext> = input
-        .tool_ctx
-        .bulk_hosts
-        .iter()
-        .map(|h| SessionPromptContext {
-            host_name: h.host_name.clone(),
-            login: h.login.clone(),
-            os_platform: "linux".to_owned(),
-            protection: h.protection,
-        })
-        .collect();
-    build_system_preamble_with_extra(
-        input
-            .tool_ctx
-            .locked_session
-            .as_ref()
-            .map(|s| &s.prompt_ctx),
-        memory,
-        input.active_skill_prompt.as_deref(),
-        &PreambleExtra {
-            working_state: working_state_md,
-            goal_context: input.goal_context.as_deref(),
-            bulk_hosts: &bulk_ctxs,
-            response_language: input.response_language.as_deref(),
-            available_skills: &input.available_skills,
-            plan_mode: input.plan_mode,
-            scope: Some(&input.tool_ctx.scope),
-        },
-    )
-}
-
-/// 返回系统提示词与记忆段各自的估算 Token（系统段不含记忆内容及其标题开销）。
-pub fn measure_preamble_breakdown(input: &RunInput, working_state_md: Option<&str>) -> (u32, u32) {
-    let full = build_run_preamble(input, working_state_md);
-    let without_memory =
-        build_run_preamble_with_memory(input, working_state_md, &MemorySnapshot::default());
-    let system_tokens = crate::compaction::estimate_tokens(&without_memory);
-    let total_tokens = crate::compaction::estimate_tokens(&full);
-    let memory_tokens = total_tokens.saturating_sub(system_tokens);
-    (system_tokens, memory_tokens)
 }
 
 async fn run_attempt(
