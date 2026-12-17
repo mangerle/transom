@@ -9,7 +9,7 @@ use transom_ai::{
     AcpRunInput, AgentEvent, AiError, ChatRole, ContextBudgetTracker, HookExecutor, RunInput,
     SessionEntry, SessionEntryKind, run_acp_turn,
 };
-use transom_core::{AiAppEvent, AppEvent};
+use transom_core::{AiAppEvent, AiRunState, AiRunStateMachine, AppEvent};
 
 mod events;
 mod persistence;
@@ -18,7 +18,7 @@ mod sink;
 use super::event_pump::{AgentFuture, RunFailure, drive_agent_pump};
 use super::run_recorder::RunRecorder;
 use crate::controller::ai_ops::{AiRunResources, RunResourceGuard};
-use events::emit_ui_event;
+use events::{emit_run_state, emit_ui_event, transition_run_state};
 use sink::MainAgentPumpSink;
 
 /// ACP 会话建立后需要回写对话绑定的信息。
@@ -44,6 +44,7 @@ pub(super) struct PumpContext {
     pub(super) current_turn_entry_id: Arc<parking_lot::RwLock<Option<String>>>,
     pub(super) acp_binding: Option<AcpBindingUpdate>,
     pub(super) cancel: CancellationToken,
+    pub(super) state_machine: AiRunStateMachine,
 }
 
 /// 单次运行的真实 Agent 驱动。
@@ -152,6 +153,8 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     {
         log::warn!("发送 AI 运行开始事件失败: {err}");
     }
+    emit_run_state(&ctx, AiRunState::Accepted, "发送 AI 运行已接收状态事件").await;
+    transition_run_state(&mut ctx, AiRunState::Preparing, "发送 AI 运行准备状态事件").await;
 
     let runner_cancel = ctx.cancel.clone();
     let runner_future = driver.into_future();
@@ -167,6 +170,29 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     .await;
 
     let (mut ctx, last_leaf_id, mut persistence_error) = sink.into_parts();
+    let cancel_requested = ctx.cancel.is_cancelled()
+        || matches!(&runner_failure, Some(RunFailure::Agent(AiError::Cancelled)));
+    if cancel_requested {
+        transition_run_state(
+            &mut ctx,
+            AiRunState::Cancelling,
+            "发送 AI 运行停止等待确认状态事件",
+        )
+        .await;
+    } else if runner_failure.is_none() && persistence_error.is_none() {
+        match ctx.state_machine.begin_settlement() {
+            Ok(true) => {
+                emit_run_state(
+                    &ctx,
+                    AiRunState::AwaitingSettlement,
+                    "发送 AI 运行等待结算状态事件",
+                )
+                .await;
+            }
+            Ok(false) => {}
+            Err(err) => log::warn!("忽略非法 AI 运行结算状态迁移: {err}"),
+        }
+    }
     if persistence_error.is_none()
         && let Some(acp) = &ctx.acp_binding
     {
@@ -204,6 +230,10 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     let runner_err = persistence_error
         .or(finalize_error)
         .or_else(|| runner_failure.map(|failure| failure.to_string()));
+    let terminal = AiRunState::terminal_for(runner_err.as_deref(), cancelled, paused);
+    if let Err(err) = ctx.state_machine.transition(terminal) {
+        log::warn!("记录 AI 运行终态失败: {err}");
+    }
     ctx.resource_guard.finish();
     emit_ui_event(
         &ctx,
@@ -220,6 +250,9 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
 }
 
 async fn finish_with_storage_error(ctx: &mut PumpContext, error: String) {
+    if let Err(err) = ctx.state_machine.transition(AiRunState::Failed) {
+        log::warn!("记录 AI 运行初始化失败终态失败: {err}");
+    }
     ctx.resource_guard.finish();
     events::emit_ui_event(
         ctx,

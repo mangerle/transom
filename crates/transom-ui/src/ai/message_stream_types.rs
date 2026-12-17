@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use super::task_bar::UiManagedTask;
-use transom_core::AiRunStage;
+use transom_core::{AiRunStage, AiRunState};
 
 /// 消息流实体向父视图发出的交互意图事件。
 #[derive(Debug, Clone)]
@@ -81,6 +81,7 @@ pub(in crate::app::ai) struct MessageStreamSnapshot {
     pub(in crate::app::ai) is_running: bool,
     pub(in crate::app::ai) run_started_at: Option<Instant>,
     pub(in crate::app::ai) active_stage: Option<AiRunStage>,
+    pub(in crate::app::ai) run_state: Option<AiRunState>,
     pub(in crate::app::ai) status_banner: Option<AiStatusBanner>,
     pub(in crate::app::ai) copied_key: Option<String>,
     pub(in crate::app::ai) has_active_terminal: bool,

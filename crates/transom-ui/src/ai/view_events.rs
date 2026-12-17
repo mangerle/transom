@@ -132,6 +132,7 @@ impl AiAssistantView {
             is_running: self.state.active_run_is_current(),
             run_started_at: self.state.current_run_started_at(),
             active_stage: self.state.run.active_stage.clone(),
+            run_state: self.state.current_run().map(|run| run.state.current()),
             status_banner: AiStatusBanner::resolve(
                 self.state.view.status_error.as_deref(),
                 self.state.view.status_paused,

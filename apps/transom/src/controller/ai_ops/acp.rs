@@ -11,7 +11,7 @@ use transom_ai::{
     default_acp_presets, discover_models, language_instruction, probe_acp_models,
     test_provider_connection,
 };
-use transom_core::{AiAppEvent, AiPromptRequest};
+use transom_core::{AiAppEvent, AiPromptRequest, AiRunState, AiRunStateMachine};
 use transom_store::AiStore;
 
 use super::build_tool_context;
@@ -280,6 +280,7 @@ pub(super) async fn start_acp_only_run(
             session_capture,
         }),
         cancel,
+        state_machine: AiRunStateMachine::new(AiRunState::Accepted),
     };
     state.ai.run_set.spawn(execute_and_pump(RunPlan::acp(
         input,

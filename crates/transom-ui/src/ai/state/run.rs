@@ -7,7 +7,7 @@
 
 use std::time::Instant;
 
-use transom_core::AiAppEvent;
+use transom_core::{AiAppEvent, AiRunState, AiRunStateMachine};
 
 use super::ActiveAiRun;
 use super::AiPanelState;
@@ -124,7 +124,7 @@ impl AiPanelState {
             run_id,
             conversation_id,
             started_at: Instant::now(),
-            cancel_requested: false,
+            state: AiRunStateMachine::new(AiRunState::Accepted),
             detached: false,
             active_plan: None,
             active_stage: None,
@@ -140,15 +140,21 @@ impl AiPanelState {
         if let Some(run) = self.run_by_id_mut(run_id) {
             run.conversation_id = Some(conversation_id.to_owned());
             run.started_at = Instant::now();
-            run.cancel_requested = false;
+            run.state = AiRunStateMachine::new(AiRunState::Accepted);
         }
     }
 
     /// 请求取消当前可见运行，但在收到 `RunFinished` 前保留运行身份。
     pub(crate) fn request_current_run_cancel(&mut self) -> Option<String> {
         let run = self.current_run_mut()?;
-        run.cancel_requested = true;
-        Some(run.run_id.clone())
+        match run.state.begin_cancel() {
+            Ok(true) => Some(run.run_id.clone()),
+            Ok(false) => None,
+            Err(err) => {
+                log::warn!("请求取消 AI 运行失败（run_id: {}）: {err}", run.run_id);
+                None
+            }
+        }
     }
 
     /// 判断事件是否应更新当前可见的消息流视图（而非后台流缓冲）。
@@ -187,6 +193,11 @@ impl AiPanelState {
                 ..
             }
             | AiAppEvent::StageChanged {
+                run_id,
+                conversation_id,
+                ..
+            }
+            | AiAppEvent::RunStateChanged {
                 run_id,
                 conversation_id,
                 ..
@@ -235,7 +246,8 @@ impl AiPanelState {
             | AiAppEvent::ReasoningDelta { run_id, .. }
             | AiAppEvent::TurnEnd { run_id, .. }
             | AiAppEvent::PlanUpdated { run_id, .. }
-            | AiAppEvent::StageChanged { run_id, .. } => self.run_is_active(run_id),
+            | AiAppEvent::StageChanged { run_id, .. }
+            | AiAppEvent::RunStateChanged { run_id, .. } => self.run_is_active(run_id),
             AiAppEvent::ToolCard(dto) => {
                 if dto.run_id.is_empty() {
                     self.conversation_is_current(&dto.conversation_id)

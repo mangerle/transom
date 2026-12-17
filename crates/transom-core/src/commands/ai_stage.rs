@@ -24,8 +24,6 @@ pub enum AiRunStage {
     ExecutingTool { summary: String },
     /// 正在等待用户审批。
     AwaitingApproval { summary: String },
-    /// 已请求停止，正在等待运行收尾。
-    Stopping,
     /// 其它阶段提示（例如计划焦点、Hook 提示、上下文压缩或回滚）。
     Notice { text: String },
 }

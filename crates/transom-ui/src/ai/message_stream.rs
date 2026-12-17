@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::base::TransitionState;
 use gpui_kit::*;
-use transom_core::{AiAppEvent, AiRunStage};
+use transom_core::{AiAppEvent, AiRunStage, AiRunState};
 
 use super::markdown_blocks::CodeBlockCallbacks;
 use super::message_stream_render::build_code_callbacks;
@@ -39,6 +39,7 @@ pub(in crate::app::ai) struct MessageStreamView {
     is_running: bool,
     run_started_at: Option<Instant>,
     active_stage: Option<AiRunStage>,
+    run_state: Option<AiRunState>,
     status_banner: Option<AiStatusBanner>,
     copied_key: Option<String>,
     has_active_terminal: bool,
@@ -72,6 +73,7 @@ impl MessageStreamView {
             is_running: false,
             run_started_at: None,
             active_stage: None,
+            run_state: None,
             status_banner: None,
             copied_key: None,
             has_active_terminal: false,
@@ -258,18 +260,19 @@ impl MessageStreamView {
     }
 
     fn refresh_block_cache(&mut self) {
-        let is_running = self.is_running;
+        let group_running =
+            self.is_running && !matches!(self.run_state, Some(AiRunState::AwaitingSettlement));
         let item_count = self.model.item_count();
         let group_revision = self.model.group_revision();
         if (self.block_cache.as_ref())
-            .is_some_and(|cache| cache.is_fresh(item_count, is_running, group_revision))
+            .is_some_and(|cache| cache.is_fresh(item_count, group_running, group_revision))
         {
             return;
         }
-        let blocks = group_chat_items(self.model.items(), is_running);
+        let blocks = group_chat_items(self.model.items(), group_running);
         self.block_cache = Some(MessageBlockCache {
             item_count,
-            is_running,
+            is_running: group_running,
             group_revision,
             blocks,
         });

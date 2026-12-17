@@ -254,8 +254,8 @@ fn cancel_keeps_run_identity_until_finished() {
     state.conversation.active_conversation_id = Some("conv-1".to_owned());
     assert_eq!(state.request_current_run_cancel().as_deref(), Some("run-1"));
     assert_eq!(
-        state.run_by_id("run-1").map(|run| run.cancel_requested),
-        Some(true)
+        state.run_by_id("run-1").map(|run| run.state.current()),
+        Some(transom_core::AiRunState::Cancelling)
     );
     assert!(state.finish_run("run-1"));
     assert!(!state.has_active_run());
@@ -419,5 +419,57 @@ fn target_mode_resolves_follow_global_pinned_and_disconnect_fallback() {
     assert_eq!(
         state.conversation.active_session.as_ref().map(|s| s.tab_id),
         Some(s3.tab_id)
+    );
+}
+
+#[test]
+fn run_state_machine_tracks_settlement_and_cancel_confirmation() {
+    use transom_core::AiRunState;
+
+    let mut state = AiPanelState::default();
+    state.conversation.active_conversation_id = Some("conv-1".to_owned());
+    state.begin_run("run-1".to_owned(), Some("conv-1".to_owned()));
+    state.apply_app_event(AiAppEvent::RunStateChanged {
+        run_id: "run-1".to_owned(),
+        conversation_id: "conv-1".to_owned(),
+        state: AiRunState::Preparing,
+    });
+    state.apply_app_event(AiAppEvent::RunStateChanged {
+        run_id: "run-1".to_owned(),
+        conversation_id: "conv-1".to_owned(),
+        state: AiRunState::Running,
+    });
+    assert_eq!(
+        state.current_run().map(|run| run.state.current()),
+        Some(AiRunState::Running)
+    );
+    state.apply_app_event(AiAppEvent::RunStateChanged {
+        run_id: "run-1".to_owned(),
+        conversation_id: "conv-1".to_owned(),
+        state: AiRunState::AwaitingSettlement,
+    });
+    assert_eq!(
+        state.current_run().map(|run| run.state.current()),
+        Some(AiRunState::AwaitingSettlement)
+    );
+    assert_eq!(state.request_current_run_cancel().as_deref(), Some("run-1"));
+    assert_eq!(
+        state.current_run().map(|run| run.state.current()),
+        Some(AiRunState::Cancelling)
+    );
+    // 取消等待宿主确认期间，迟到的阶段或结算状态不能覆盖取消状态。
+    state.apply_app_event(AiAppEvent::StageChanged {
+        run_id: "run-1".to_owned(),
+        conversation_id: "conv-1".to_owned(),
+        stage: AiRunStage::WaitingModel,
+    });
+    state.apply_app_event(AiAppEvent::RunStateChanged {
+        run_id: "run-1".to_owned(),
+        conversation_id: "conv-1".to_owned(),
+        state: AiRunState::AwaitingSettlement,
+    });
+    assert_eq!(
+        state.current_run().map(|run| run.state.current()),
+        Some(AiRunState::Cancelling)
     );
 }

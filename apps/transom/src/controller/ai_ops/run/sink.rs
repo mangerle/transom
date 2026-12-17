@@ -7,7 +7,7 @@ use transom_ai::{AgentEvent, ApprovalRequestId, PlanStepStatus, ToolRisk};
 use transom_core::{AiAppEvent, AiApprovalDto, AiPlanDto, AiPlanStepDto, AiPlanStepStatus};
 
 use super::PumpContext;
-use super::events::{emit_ui_event, flush_deltas};
+use super::events::{apply_stage_run_state, emit_ui_event, flush_deltas, mark_run_running};
 use super::persistence::{handle_tool_card, handle_turn_end};
 use crate::controller::ai_ops::event_pump::AgentPumpSink;
 
@@ -42,6 +42,18 @@ impl AgentPumpSink for MainAgentPumpSink {
     }
 
     async fn on_event(&mut self, event: AgentEvent) {
+        if matches!(
+            &event,
+            AgentEvent::TextDelta(_)
+                | AgentEvent::ReasoningDelta(_)
+                | AgentEvent::TurnEnd(_)
+                | AgentEvent::ToolCard(_)
+                | AgentEvent::Plan(_)
+                | AgentEvent::Approval(_)
+                | AgentEvent::TerminalHandoff(_)
+        ) {
+            mark_run_running(&mut self.ctx, "发送 AI 运行执行状态事件").await;
+        }
         match event {
             AgentEvent::TextDelta(delta) => self.text_buf.push_str(&delta),
             AgentEvent::ReasoningDelta(delta) => self.reasoning_buf.push_str(&delta),
@@ -66,6 +78,7 @@ impl AgentPumpSink for MainAgentPumpSink {
                 .await;
             }
             AgentEvent::Stage(stage) => {
+                apply_stage_run_state(&mut self.ctx, &stage, "发送 AI 运行阶段状态事件").await;
                 emit_ui_event(
                     &self.ctx,
                     AiAppEvent::StageChanged {

@@ -15,7 +15,7 @@ use crate::app::ai::message_stream_render::{
     wrap_stream_with_nav_and_scroll,
 };
 use crate::app::ai::message_stream_types::{AiStatusBanner, MessageStreamEvent};
-use crate::app::ai::stage::stage_label;
+use crate::app::ai::stage::{run_state_label, stage_label};
 use crate::app::ai::state::UiChatItem;
 use crate::app::ai::task_bar::UiManagedTask;
 use crate::app::ai::tool_output_scroll::ToolOutputSessions;
@@ -125,7 +125,16 @@ impl Render for MessageStreamView {
             }));
 
         let mut nav_entries = Vec::new();
-        let active_stage_label = self.active_stage.as_ref().map(stage_label);
+        let lifecycle_label = match self.run_state {
+            Some(state @ transom_core::AiRunState::Cancelling)
+            | Some(state @ transom_core::AiRunState::AwaitingSettlement) => run_state_label(&state),
+            Some(state @ transom_core::AiRunState::Accepted) if self.active_stage.is_none() => {
+                run_state_label(&state)
+            }
+            _ => None,
+        };
+        let active_stage_label =
+            lifecycle_label.or_else(|| self.active_stage.as_ref().map(stage_label));
         let live_elapsed = self.run_started_at.map(|time| time.elapsed().as_secs());
         if self.model.is_empty() {
             let v_quick = cx.entity();

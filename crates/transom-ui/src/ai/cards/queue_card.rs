@@ -444,18 +444,19 @@ impl AiAssistantView {
     }
 
     pub(in crate::app::ai) fn cancel_running(&mut self, cx: &mut Context<Self>) {
-        if matches!(
-            self.state.run.active_stage,
-            Some(transom_core::AiRunStage::Stopping)
-        ) {
+        if self
+            .state
+            .current_run()
+            .is_some_and(|run| run.state.current() == transom_core::AiRunState::Cancelling)
+        {
             return;
         }
         if let Some(run_id) = self.state.request_current_run_cancel() {
             if self.state.run.pending_interrupt_send.is_none() {
                 self.state.run.queue_paused_by_cancel = true;
             }
-            self.state.run.active_stage = Some(transom_core::AiRunStage::Stopping);
             self.send_cancel_run_command(run_id);
+            self.sync_message_stream(false, false, cx);
         }
         cx.notify();
     }

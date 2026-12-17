@@ -192,6 +192,13 @@ impl AiPanelState {
                 paused,
                 ..
             } => {
+                let terminal =
+                    transom_core::AiRunState::terminal_for(error.as_deref(), cancelled, paused);
+                if let Some(run) = self.run_by_id_mut(&run_id)
+                    && let Err(err) = run.state.transition(terminal)
+                {
+                    log::warn!("记录 UI AI 运行终态失败（run_id: {run_id}）: {err}");
+                }
                 let visible = self.current_run_id() == Some(run_id.as_str())
                     || self.conversation_is_current(&conversation_id);
                 self.finish_run(&run_id);
@@ -289,10 +296,22 @@ impl AiPanelState {
                 conversation_id,
                 stage,
             } => {
+                if let Some(run) = self.run_by_id_mut(&run_id)
+                    && let Err(err) = run.state.apply_stage(&stage)
+                {
+                    log::warn!("应用 UI AI 运行阶段失败（run_id: {run_id}）: {err}");
+                }
                 if self.run_event_is_visible(&run_id, &conversation_id) {
                     self.run.active_stage = Some(stage);
                 } else if let Some(run) = self.run_by_id_mut(&run_id) {
                     run.active_stage = Some(stage);
+                }
+            }
+            AiAppEvent::RunStateChanged { run_id, state, .. } => {
+                if let Some(run) = self.run_by_id_mut(&run_id)
+                    && let Err(err) = run.state.transition(state)
+                {
+                    log::warn!("应用 UI AI 运行状态迁移失败（run_id: {run_id}）: {err}");
                 }
             }
             AiAppEvent::AcpInstallStatus {

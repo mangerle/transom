@@ -11,10 +11,10 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
-use transom_core::AiRunStage;
+use transom_core::{AiRunStage, AiRunState};
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
-use super::stage::stage_label;
+use super::stage::{run_state_label, stage_label};
 use crate::app::ai::activity::activity_indicator;
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
@@ -48,8 +48,21 @@ fn slow_wait_hint(stage: Option<&AiRunStage>, elapsed_secs: u64) -> SlowWaitHint
     }
 }
 
-/// 首字到达前展示思考骨架占位的阶段判定。
-fn stage_shows_skeleton(stage: Option<&AiRunStage>) -> bool {
+/// 首字到达前展示思考骨架占位的阶段判定；结算、取消确认与终态阶段不展示。
+fn stage_shows_skeleton(stage: Option<&AiRunStage>, run_state: Option<&AiRunState>) -> bool {
+    if matches!(
+        run_state,
+        Some(
+            AiRunState::Cancelling
+                | AiRunState::AwaitingSettlement
+                | AiRunState::Completed
+                | AiRunState::Failed
+                | AiRunState::Paused
+                | AiRunState::Interrupted
+        )
+    ) {
+        return false;
+    }
     matches!(
         stage,
         None | Some(
@@ -100,6 +113,7 @@ pub(in crate::app::ai) type StopCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 pub(in crate::app::ai) struct PendingReplySync {
     pub(in crate::app::ai) active: bool,
     pub(in crate::app::ai) stage: Option<AiRunStage>,
+    pub(in crate::app::ai) run_state: Option<AiRunState>,
     pub(in crate::app::ai) started_at: Option<Instant>,
     pub(in crate::app::ai) on_stop: Option<StopCallback>,
 }
@@ -108,6 +122,7 @@ pub(in crate::app::ai) struct PendingReplySync {
 pub(in crate::app::ai) struct PendingReplyView {
     active: bool,
     stage: Option<AiRunStage>,
+    run_state: Option<AiRunState>,
     started_at: Option<Instant>,
     on_stop: Option<StopCallback>,
     ticker: Option<Task<()>>,
@@ -118,6 +133,7 @@ impl PendingReplyView {
         Self {
             active: false,
             stage: None,
+            run_state: None,
             started_at: None,
             on_stop: None,
             ticker: None,
@@ -130,6 +146,7 @@ impl PendingReplyView {
             let changed = self.active || self.ticker.is_some();
             self.active = false;
             self.stage = None;
+            self.run_state = None;
             self.started_at = None;
             self.on_stop = None;
             self.ticker = None;
@@ -138,9 +155,11 @@ impl PendingReplyView {
             }
             return;
         }
-        let changed = !self.active || self.stage != state.stage;
+        let changed =
+            !self.active || self.stage != state.stage || self.run_state != state.run_state;
         self.active = true;
         self.stage = state.stage;
+        self.run_state = state.run_state;
         self.started_at = state.started_at;
         self.on_stop = state.on_stop;
         self.ensure_ticker(cx);
@@ -190,7 +209,17 @@ impl PendingReplyView {
     }
 
     fn render_stop_button(&self) -> Option<AnyElement> {
-        if matches!(self.stage, Some(AiRunStage::Stopping)) {
+        if matches!(
+            self.run_state,
+            Some(
+                AiRunState::Cancelling
+                    | AiRunState::AwaitingSettlement
+                    | AiRunState::Completed
+                    | AiRunState::Failed
+                    | AiRunState::Paused
+                    | AiRunState::Interrupted
+            )
+        ) {
             return None;
         }
         let on_stop = self.on_stop.clone()?;
@@ -225,10 +254,15 @@ impl Render for PendingReplyView {
             .started_at
             .map(|started| started.elapsed().as_secs())
             .unwrap_or(0);
-        let label = self
-            .stage
-            .as_ref()
-            .map(stage_label)
+        let lifecycle_label = match self.run_state {
+            Some(state @ AiRunState::Cancelling) | Some(state @ AiRunState::AwaitingSettlement) => {
+                run_state_label(&state)
+            }
+            Some(state @ AiRunState::Accepted) if self.stage.is_none() => run_state_label(&state),
+            _ => None,
+        };
+        let label = lifecycle_label
+            .or_else(|| self.stage.as_ref().map(stage_label))
             .unwrap_or_else(|| rust_i18n::t!("ai.working_default").to_string());
         let mut header = h_flex()
             .w_full()
@@ -261,10 +295,14 @@ impl Render for PendingReplyView {
             .py(rems(space::XS))
             .gap(rems(space::XS))
             .child(header);
-        if stage_shows_skeleton(self.stage.as_ref()) {
+        if stage_shows_skeleton(self.stage.as_ref(), self.run_state.as_ref()) {
             row = row.child(render_thinking_skeleton(&p, reduce_motion));
         }
-        if let Some(hint) = self.render_hint(elapsed_secs, &p) {
+        let lifecycle_busy = matches!(
+            self.run_state,
+            Some(AiRunState::Cancelling | AiRunState::AwaitingSettlement)
+        );
+        if !lifecycle_busy && let Some(hint) = self.render_hint(elapsed_secs, &p) {
             row = row.child(hint);
         }
         row.into_any_element()
@@ -274,7 +312,7 @@ impl Render for PendingReplyView {
 #[cfg(test)]
 mod tests {
     use super::{SlowWaitHint, slow_wait_hint, stage_shows_skeleton};
-    use transom_core::AiRunStage;
+    use transom_core::{AiRunStage, AiRunState};
 
     #[test]
     fn slow_wait_hints_follow_elapsed_thresholds_and_stage() {
@@ -295,15 +333,28 @@ mod tests {
 
     #[test]
     fn skeleton_only_shows_before_first_token_or_tool() {
-        assert!(stage_shows_skeleton(None));
-        assert!(stage_shows_skeleton(Some(&AiRunStage::WaitingModel)));
-        assert!(stage_shows_skeleton(Some(&AiRunStage::PreparingContext)));
+        assert!(stage_shows_skeleton(None, None));
+        assert!(stage_shows_skeleton(
+            Some(&AiRunStage::WaitingModel),
+            Some(&AiRunState::Running)
+        ));
+        assert!(stage_shows_skeleton(
+            Some(&AiRunStage::PreparingContext),
+            Some(&AiRunState::Preparing)
+        ));
         let generating = AiRunStage::GeneratingReply;
-        assert!(!stage_shows_skeleton(Some(&generating)));
+        assert!(!stage_shows_skeleton(Some(&generating), None));
         let approval = AiRunStage::AwaitingApproval {
             summary: "确认".to_owned(),
         };
-        assert!(!stage_shows_skeleton(Some(&approval)));
-        assert!(!stage_shows_skeleton(Some(&AiRunStage::Stopping)));
+        assert!(!stage_shows_skeleton(Some(&approval), None));
+        assert!(!stage_shows_skeleton(
+            Some(&AiRunStage::WaitingModel),
+            Some(&AiRunState::Cancelling)
+        ));
+        assert!(!stage_shows_skeleton(
+            Some(&AiRunStage::WaitingModel),
+            Some(&AiRunState::AwaitingSettlement)
+        ));
     }
 }

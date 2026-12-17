@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::RenderImage;
-use transom_core::{AiPromptTargetKind, HostProtection, SessionId, TabId};
+use transom_core::{AiPromptTargetKind, AiRunStateMachine, HostProtection, SessionId, TabId};
 
 use super::markdown_blocks::StreamingMarkdownCache;
 
@@ -58,7 +58,8 @@ pub(crate) struct ActiveAiRun {
     /// 新对话在收到 `RunStarted` 前尚不知道真实会话 ID。
     pub(crate) conversation_id: Option<String>,
     pub(crate) started_at: Instant,
-    pub(crate) cancel_requested: bool,
+    /// 运行生命周期状态机（已接收/准备/执行/结算/取消确认/终态）。
+    pub(crate) state: AiRunStateMachine,
     /// 用户已切换/新建会话而脱离原运行视图时置为 true，防止旧运行事件篡改新视图。
     pub(crate) detached: bool,
     /// 属于该运行的任务进度计划。

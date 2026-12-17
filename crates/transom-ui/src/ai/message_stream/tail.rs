@@ -5,6 +5,7 @@ use gpui_kit::*;
 use super::MessageStreamView;
 use crate::app::ai::streaming_tail::build_tail_callbacks;
 use crate::app::ai::work_group::DisplayBlock;
+use transom_core::AiRunState;
 
 impl MessageStreamView {
     /// 将当前末尾独立流式条目同步到 [`StreamingTailView`](crate::app::ai::streaming_tail::StreamingTailView) 子实体；无独立流式条目时清空。
@@ -32,7 +33,14 @@ impl MessageStreamView {
         let code = self.cached_code_callbacks(cx);
         let callbacks = build_tail_callbacks(cx.entity(), code);
         self.streaming_tail.update(cx, |tail, cx| {
-            tail.set_show_streaming_hint(!has_active_work_group && self.active_stage.is_none(), cx);
+            let lifecycle_busy = matches!(
+                self.run_state,
+                Some(AiRunState::Cancelling | AiRunState::AwaitingSettlement)
+            );
+            tail.set_show_streaming_hint(
+                !has_active_work_group && self.active_stage.is_none() && !lifecycle_busy,
+                cx,
+            );
             tail.sync(
                 Some(item),
                 after_work_group,

@@ -7,7 +7,7 @@ use transom_ai::{
     AcpAgentConfig, EVENT_CHANNEL_CAPACITY, RunInput, SessionEntry, SessionEntryKind, SessionScope,
     ThinkingEffort,
 };
-use transom_core::{AiPromptRequest, AiPromptTargetKind};
+use transom_core::{AiPromptRequest, AiPromptTargetKind, AiRunState, AiRunStateMachine};
 
 use super::context_builder::{
     ToolContextBuildParams, build_tool_context, emit_run_error, prepare_conversation,
@@ -422,6 +422,7 @@ pub(super) async fn start_ai_run(
         current_turn_entry_id,
         acp_binding: None,
         cancel,
+        state_machine: AiRunStateMachine::new(AiRunState::Accepted),
     };
 
     state

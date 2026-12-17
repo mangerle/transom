@@ -1,6 +1,6 @@
 //! AI 运行阶段的本地化渲染与慢响应分类。
 
-use transom_core::AiRunStage;
+use transom_core::{AiRunStage, AiRunState};
 
 /// 将强类型运行阶段渲染为当前语言的展示文案。
 pub(in crate::app::ai) fn stage_label(stage: &AiRunStage) -> String {
@@ -17,15 +17,29 @@ pub(in crate::app::ai) fn stage_label(stage: &AiRunStage) -> String {
         AiRunStage::AwaitingApproval { summary } => {
             rust_i18n::t!("ai.stage_awaiting_approval", summary = summary.as_str()).to_string()
         }
-        AiRunStage::Stopping => rust_i18n::t!("ai.stage_stopping").to_string(),
         AiRunStage::Notice { text } => text.clone(),
+    }
+}
+
+/// 将粗粒度生命周期状态渲染为覆盖型文案；Accepted/Preparing/Running 由活动阶段决定。
+pub(in crate::app::ai) fn run_state_label(state: &AiRunState) -> Option<String> {
+    match state {
+        AiRunState::Accepted => Some(rust_i18n::t!("ai.run_state_accepted").to_string()),
+        AiRunState::Cancelling => Some(rust_i18n::t!("ai.run_state_cancelling").to_string()),
+        AiRunState::AwaitingSettlement => Some(rust_i18n::t!("ai.run_state_settling").to_string()),
+        AiRunState::Preparing
+        | AiRunState::Running
+        | AiRunState::Completed
+        | AiRunState::Failed
+        | AiRunState::Paused
+        | AiRunState::Interrupted => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::stage_label;
-    use transom_core::AiRunStage;
+    use super::{run_state_label, stage_label};
+    use transom_core::{AiRunStage, AiRunState};
 
     #[test]
     fn notice_and_dynamic_stage_payloads_are_preserved() {
@@ -41,5 +55,8 @@ mod tests {
             summary: "写入配置".to_owned(),
         };
         assert!(stage_label(&approval).contains("写入配置"));
+        assert!(run_state_label(&AiRunState::Cancelling).is_some());
+        assert!(run_state_label(&AiRunState::AwaitingSettlement).is_some());
+        assert!(run_state_label(&AiRunState::Completed).is_none());
     }
 }

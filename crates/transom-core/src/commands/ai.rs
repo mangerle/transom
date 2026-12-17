@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+pub use super::ai_run_state::{AiRunState, AiRunStateMachine, AiRunStateTransitionError};
 pub use super::ai_stage::AiRunStage;
 use crate::ids::{SessionId, TabId};
 use crate::model::session::HostProtection;
@@ -420,6 +421,12 @@ pub enum AiAppEvent {
         run_id: String,
         conversation_id: String,
         stage: AiRunStage,
+    },
+    /// 运行生命周期状态变化（已接收/准备/执行/结算/取消等待确认）。
+    RunStateChanged {
+        run_id: String,
+        conversation_id: String,
+        state: AiRunState,
     },
     AcpInstallStatus {
         agent_id: String,
