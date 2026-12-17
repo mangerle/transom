@@ -7,8 +7,8 @@ use super::view::AiAssistantView;
 use crate::app::spawn_blocking_local;
 use gpui_kit::*;
 use transom_core::{
-    AiCommand, AiHostTargetDto, AiPromptRequest, AiPromptTargetKind, AppCommand, HostProtection,
-    TabId,
+    AiCommand, AiHostTargetDto, AiPromptRequest, AiPromptTargetKind, AiRunStage, AppCommand,
+    HostProtection, TabId,
 };
 
 mod common;
@@ -42,7 +42,7 @@ impl AiAssistantView {
             return;
         }
         self.state.run.active_plan = None;
-        self.state.run.active_focus = None;
+        self.state.run.active_stage = None;
         self.state.run.queued_messages.clear();
         self.state.run.queue_paused_by_cancel = false;
         self.state.run.pending_interrupt_send = None;
@@ -295,7 +295,7 @@ impl AiAssistantView {
             stream.push_item(user_item, cx);
         });
         self.state.view.clear_status();
-        self.state.run.active_focus = Some(rust_i18n::t!("ai.working_default").to_string());
+        self.state.run.active_stage = Some(AiRunStage::PreparingContext);
 
         let effective_model_id = if let Some(acp_id) = &self.state.config.active_acp_agent_id {
             self.state
@@ -380,7 +380,7 @@ impl AiAssistantView {
             self.message_stream.update(cx, |stream, cx| {
                 stream.remove_item_by_id(&local_item_id, cx);
             });
-            self.state.run.active_focus = None;
+            self.state.run.active_stage = None;
             self.state.view.status_error =
                 Some(rust_i18n::t!("ai.send_failed", error = err.to_string()).to_string());
         } else {
@@ -474,7 +474,7 @@ impl AiAssistantView {
         });
         self.state.conversation.metrics.reset_session();
         self.state.run.active_plan = None;
-        self.state.run.active_focus = None;
+        self.state.run.active_stage = None;
         self.state.run.tasks_drawer_expanded = false;
         self.state.run.selected_task_id = None;
         self.state.run.queued_messages.clear();

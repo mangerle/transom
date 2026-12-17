@@ -2,7 +2,7 @@
 
 use super::{ActiveAiSessionKind, AiPanelState, MessageStreamModel};
 use crate::ai::state_types::UiChatItem;
-use transom_core::{AiAppEvent, AiApprovalDto, AiToolCardDto, HostProtection};
+use transom_core::{AiAppEvent, AiApprovalDto, AiRunStage, AiToolCardDto, HostProtection};
 
 fn apply_event(state: &mut AiPanelState, stream: &mut MessageStreamModel, event: AiAppEvent) {
     if !state.accepts_event(&event) {
@@ -98,7 +98,9 @@ fn run_started_resets_prior_view_state_with_real_user_entry() {
         steps: Vec::new(),
         focus: Some("旧焦点".to_owned()),
     });
-    state.run.active_focus = Some("旧焦点".to_owned());
+    state.run.active_stage = Some(AiRunStage::Notice {
+        text: "旧焦点".to_owned(),
+    });
     state.view.status_panel_expanded = false;
     state.begin_run("run-1".to_owned(), Some("conv-1".to_owned()));
     stream.push_item(UiChatItem::UserText {
@@ -118,16 +120,48 @@ fn run_started_resets_prior_view_state_with_real_user_entry() {
         },
     );
     assert!(state.run.active_plan.is_none());
-    let expected_focus = rust_i18n::t!("ai.working_default");
-    assert_eq!(
-        state.run.active_focus.as_deref(),
-        Some(expected_focus.as_ref())
-    );
+    assert!(matches!(
+        state.run.active_stage,
+        Some(AiRunStage::PreparingContext)
+    ));
     assert!(state.view.status_panel_expanded);
     assert_eq!(state.conversation.metrics.turns, 1);
     assert!(matches!(
         &stream.items()[0],
         UiChatItem::UserText { id, .. } if id == "entry-1"
+    ));
+}
+
+#[test]
+fn stage_changed_updates_visible_run_and_keeps_background_run_isolated() {
+    let mut state = AiPanelState::default();
+    state.conversation.active_conversation_id = Some("conv-1".to_owned());
+    state.begin_run("run-1".to_owned(), Some("conv-1".to_owned()));
+    state.apply_app_event(AiAppEvent::StageChanged {
+        run_id: "run-1".to_owned(),
+        conversation_id: "conv-1".to_owned(),
+        stage: AiRunStage::WaitingModel,
+    });
+    assert!(matches!(
+        state.run.active_stage,
+        Some(AiRunStage::WaitingModel)
+    ));
+
+    state.begin_run("run-2".to_owned(), Some("conv-2".to_owned()));
+    state.apply_app_event(AiAppEvent::StageChanged {
+        run_id: "run-2".to_owned(),
+        conversation_id: "conv-2".to_owned(),
+        stage: AiRunStage::Thinking,
+    });
+    assert!(matches!(
+        state.run.active_stage,
+        Some(AiRunStage::WaitingModel)
+    ));
+    assert!(matches!(
+        state
+            .run_by_id("run-2")
+            .and_then(|run| run.active_stage.clone()),
+        Some(AiRunStage::Thinking)
     ));
 }
 
@@ -237,7 +271,9 @@ fn background_finish_does_not_clear_current_conversation_view() {
         user_entry_id: "entry-1".to_owned(),
     });
     state.conversation.active_conversation_id = Some("conv-2".to_owned());
-    state.run.active_focus = Some("当前对话焦点".to_owned());
+    state.run.active_stage = Some(AiRunStage::Notice {
+        text: "当前对话焦点".to_owned(),
+    });
 
     state.apply_app_event(AiAppEvent::RunFinished {
         run_id: "run-1".to_owned(),
@@ -247,7 +283,10 @@ fn background_finish_does_not_clear_current_conversation_view() {
         paused: false,
     });
     assert!(!state.has_active_run());
-    assert_eq!(state.run.active_focus.as_deref(), Some("当前对话焦点"));
+    assert!(matches!(
+        state.run.active_stage.as_ref(),
+        Some(AiRunStage::Notice { text }) if text == "当前对话焦点"
+    ));
     assert!(state.view.status_error.is_none());
     assert_eq!(
         state
@@ -257,125 +296,6 @@ fn background_finish_does_not_clear_current_conversation_view() {
             .map(String::as_str),
         Some("后台错误")
     );
-}
-
-#[test]
-fn stale_settings_save_result_does_not_clear_current_request() {
-    let mut state = AiPanelState::default();
-    state.config.pending_settings_save = Some("new-save".to_owned());
-
-    state.apply_app_event(AiAppEvent::SettingsSaved {
-        request_id: "old-save".to_owned(),
-        revision: 1,
-        error: Some("旧错误".to_owned()),
-    });
-    assert_eq!(
-        state.config.pending_settings_save.as_deref(),
-        Some("new-save")
-    );
-    assert!(state.view.status_error.is_none());
-
-    state.apply_app_event(AiAppEvent::SettingsSaved {
-        request_id: "new-save".to_owned(),
-        revision: 2,
-        error: Some("磁盘不可写".to_owned()),
-    });
-    assert!(state.config.pending_settings_save.is_none());
-    assert!(
-        state
-            .view
-            .status_error
-            .as_deref()
-            .is_some_and(|error| error.contains("磁盘不可写"))
-    );
-    assert!(
-        rust_i18n::t!(
-            "ai.save_config_failed",
-            locale = "zh-CN",
-            error = "磁盘不可写"
-        )
-        .contains("保存 AI 配置失败")
-    );
-}
-
-#[test]
-fn settings_snapshot_replaces_runtime_defaults() {
-    let settings = transom_ai_contracts::AiSettings {
-        default_model: "provider:model-1".to_owned(),
-        execution_mode: transom_ai_contracts::ExecutionMode::AllowAll,
-        ..transom_ai_contracts::AiSettings::default()
-    };
-    let mut state = AiPanelState::default();
-    state.config.pending_settings_load = Some("load-1".to_owned());
-
-    let outcome = state.apply_app_event(AiAppEvent::SettingsSnapshot {
-        request_id: "load-1".to_owned(),
-        settings_json: Some(serde_json::to_string(&settings).expect("序列化设置失败")),
-        revision: 3,
-        error: None,
-    });
-
-    assert_eq!(outcome.settings_snapshot, Some(settings.clone()));
-    assert!(state.config.pending_settings_load.is_none());
-    assert_eq!(state.config.settings, settings);
-    assert_eq!(state.config.selected_model_id, "provider:model-1");
-    assert_eq!(
-        state.config.execution_mode,
-        transom_ai_contracts::ExecutionMode::AllowAll
-    );
-    assert!(state.view.status_error.is_none());
-}
-
-#[test]
-fn settings_load_failure_applies_default_snapshot_and_reports_error() {
-    let settings = transom_ai_contracts::AiSettings::default();
-    let mut state = AiPanelState::default();
-    state.config.pending_settings_load = Some("load-1".to_owned());
-
-    let outcome = state.apply_app_event(AiAppEvent::SettingsSnapshot {
-        request_id: "load-1".to_owned(),
-        settings_json: Some(serde_json::to_string(&settings).expect("序列化设置失败")),
-        revision: 0,
-        error: Some("config.json 内容损坏".to_owned()),
-    });
-
-    assert_eq!(outcome.settings_snapshot, Some(settings));
-    assert!(state.config.pending_settings_load.is_none());
-    assert!(
-        state
-            .view
-            .status_error
-            .as_deref()
-            .is_some_and(|error| error.contains("config.json 内容损坏"))
-    );
-    assert!(
-        rust_i18n::t!(
-            "ai.load_config_failed",
-            locale = "zh-CN",
-            error = "config.json 内容损坏"
-        )
-        .contains("加载 AI 配置失败")
-    );
-}
-
-#[test]
-fn stale_settings_snapshot_is_ignored() {
-    let mut state = AiPanelState::default();
-    state.config.pending_settings_load = Some("new-load".to_owned());
-
-    let outcome = state.apply_app_event(AiAppEvent::SettingsSnapshot {
-        request_id: "old-load".to_owned(),
-        settings_json: Some("{}".to_owned()),
-        revision: 1,
-        error: Some("旧加载错误".to_owned()),
-    });
-
-    assert!(outcome.settings_snapshot.is_none());
-    assert_eq!(
-        state.config.pending_settings_load.as_deref(),
-        Some("new-load")
-    );
-    assert!(state.view.status_error.is_none());
 }
 
 #[test]
@@ -389,7 +309,7 @@ fn detaching_active_run_prevents_old_run_events_from_hijacking_new_conversation(
     state.conversation.active_conversation_id = None;
     assert!(!state.active_run_is_current());
 
-    // 旧运行的 RunStarted / FocusUpdated / TextDelta 均不得篡改新空白对话
+    // 旧运行的 RunStarted / StageChanged / TextDelta 均不得篡改新空白对话
     let mut stream = MessageStreamModel::default();
     apply_event(
         &mut state,
@@ -404,9 +324,12 @@ fn detaching_active_run_prevents_old_run_events_from_hijacking_new_conversation(
     apply_event(
         &mut state,
         &mut stream,
-        AiAppEvent::FocusUpdated {
+        AiAppEvent::StageChanged {
             run_id: "old-run".to_owned(),
-            focus: "旧焦点".to_owned(),
+            conversation_id: "old-conv".to_owned(),
+            stage: AiRunStage::Notice {
+                text: "旧焦点".to_owned(),
+            },
         },
     );
     apply_event(
@@ -421,7 +344,7 @@ fn detaching_active_run_prevents_old_run_events_from_hijacking_new_conversation(
 
     assert!(state.conversation.active_conversation_id.is_none());
     assert!(stream.is_empty());
-    assert!(state.run.active_focus.is_none());
+    assert!(state.run.active_stage.is_none());
 }
 
 fn mock_session(host: &str) -> crate::app::ai::state::ActiveAiSessionInfo {

@@ -49,12 +49,13 @@ pub(in crate::app::ai) fn render_queued_messages_card(
     } else if let Some(focus) = view
         .state
         .run
-        .active_focus
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .active_stage
+        .as_ref()
+        .map(crate::app::ai::stage::stage_label)
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
     {
-        rust_i18n::t!("ai.queue_waiting_on", focus = focus).to_string()
+        rust_i18n::t!("ai.queue_waiting_on", focus = focus.as_str()).to_string()
     } else {
         rust_i18n::t!("ai.queue_waiting_default").to_string()
     };
@@ -234,8 +235,9 @@ impl AiAssistantView {
             }
             RunningMessageBehavior::Steer if !attachments.is_empty() => {
                 self.state.run.queue_paused_by_cancel = false;
-                self.state.run.active_focus =
-                    Some(rust_i18n::t!("ai.steer_attachment_queued").to_string());
+                self.state.run.active_stage = Some(transom_core::AiRunStage::Notice {
+                    text: rust_i18n::t!("ai.steer_attachment_queued").to_string(),
+                });
                 self.state.run.queued_messages.push(QueuedPrompt {
                     id: uuid::Uuid::new_v4().to_string(),
                     prompt,
@@ -254,8 +256,9 @@ impl AiAssistantView {
                     ) {
                         return;
                     }
-                    self.state.run.active_focus =
-                        Some(rust_i18n::t!("ai.steer_injected").to_string());
+                    self.state.run.active_stage = Some(transom_core::AiRunStage::Notice {
+                        text: rust_i18n::t!("ai.steer_injected").to_string(),
+                    });
                     cx.notify();
                 }
             }

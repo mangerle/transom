@@ -22,6 +22,7 @@ pub mod redact;
 pub mod runner;
 pub(crate) mod runner_gate;
 pub mod runner_single;
+mod stage;
 pub mod tools;
 pub mod working_state;
 

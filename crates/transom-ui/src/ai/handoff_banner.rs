@@ -381,14 +381,21 @@ impl AiAssistantView {
         };
         let v_pill_plan = view.clone();
         let v_pill_tasks = view.clone();
+        let focus_label = is_current_running
+            .then(|| {
+                self.state
+                    .run
+                    .active_stage
+                    .as_ref()
+                    .map(super::stage::stage_label)
+            })
+            .flatten();
         let status_header = super::plan_card::render_status_pills_row(
             super::plan_card::StatusPillsParams {
                 plan: is_current_running
                     .then_some(self.state.run.active_plan.as_ref())
                     .flatten(),
-                focus: is_current_running
-                    .then_some(self.state.run.active_focus.as_deref())
-                    .flatten(),
+                focus: focus_label.as_deref(),
                 plan_expanded: self.state.view.status_panel_expanded,
                 running_tasks_count,
                 tasks_expanded: self.state.run.tasks_drawer_expanded,

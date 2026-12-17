@@ -72,8 +72,8 @@ pub(crate) struct ActiveAiRun {
     pub(crate) detached: bool,
     /// 属于该运行的任务进度计划。
     pub(crate) active_plan: Option<transom_core::AiPlanDto>,
-    /// 属于该运行的当前聚焦提示。
-    pub(crate) active_focus: Option<String>,
+    /// 属于该运行的当前运行阶段。
+    pub(crate) active_stage: Option<transom_core::AiRunStage>,
     /// 属于该运行的排队发送消息。
     pub(crate) queued_messages: Vec<super::queue_card::QueuedPrompt>,
     pub(crate) queue_paused_by_cancel: bool,

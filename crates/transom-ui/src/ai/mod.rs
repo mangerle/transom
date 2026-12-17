@@ -25,6 +25,7 @@ mod metrics;
 mod metrics_model;
 pub(crate) mod panel_events;
 mod running_tabs;
+mod stage;
 mod state;
 mod state_types;
 mod streaming_tail;

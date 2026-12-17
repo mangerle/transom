@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::runner::AgentEvent;
+use crate::stage::try_emit_stage;
 use transom_ai_contracts::acp::{
     CLAUDE_CODE_ACP_AGENT_ID, augmented_path_env, resolve_claude_code_executable,
 };
@@ -23,6 +24,7 @@ use transom_ai_contracts::config::AcpAgentConfig;
 use transom_ai_contracts::error::AiError;
 use transom_ai_contracts::exec_policy::ExecPolicyRule;
 use transom_ai_contracts::policy::{ExecutionMode, HostProtection};
+use transom_core::AiRunStage;
 
 mod process;
 mod protocol;
@@ -108,6 +110,7 @@ pub async fn run_acp_turn(input: AcpRunInput) -> Result<(), AiError> {
         });
     }
 
+    try_emit_stage(&input.events, AiRunStage::StartingAcpAgent);
     let mut process = process::AcpProcess::spawn(&input).await?;
     let result =
         protocol::drive_acp_protocol(&input, &mut process.stdin, &mut process.reader).await;

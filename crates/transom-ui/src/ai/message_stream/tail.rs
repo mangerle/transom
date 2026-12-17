@@ -31,7 +31,7 @@ impl MessageStreamView {
         let code = self.cached_code_callbacks(cx);
         let callbacks = build_tail_callbacks(cx.entity(), code);
         self.streaming_tail.update(cx, |tail, cx| {
-            tail.set_show_streaming_hint(!has_active_work_group && self.active_focus.is_none(), cx);
+            tail.set_show_streaming_hint(!has_active_work_group && self.active_stage.is_none(), cx);
             tail.sync(
                 Some(item),
                 after_work_group,

@@ -90,6 +90,11 @@ async fn tool_updates_emit_running_card_then_final_card_with_stable_call_id() {
     )
     .await
     .expect("发送运行态工具更新失败");
+    assert!(matches!(
+        rx.recv().await,
+        Some(AgentEvent::Stage(transom_core::AiRunStage::ExecutingTool { summary }))
+            if summary == "检查磁盘"
+    ));
     match rx.recv().await {
         Some(AgentEvent::ToolCard(card)) => {
             assert!(card.running);
@@ -122,6 +127,10 @@ async fn tool_updates_emit_running_card_then_final_card_with_stable_call_id() {
         }
         _ => panic!("期望完成态工具卡片"),
     }
+    assert!(matches!(
+        rx.recv().await,
+        Some(AgentEvent::Stage(transom_core::AiRunStage::WaitingModel))
+    ));
     assert_eq!(state.completed_tools, 1);
     assert!(state.pending_tools.is_empty());
 }

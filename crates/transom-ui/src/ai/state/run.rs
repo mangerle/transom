@@ -124,7 +124,7 @@ impl AiPanelState {
             cancel_requested: false,
             detached: false,
             active_plan: None,
-            active_focus: None,
+            active_stage: None,
             queued_messages: Vec::new(),
             queue_paused_by_cancel: false,
             pending_interrupt_send: None,
@@ -182,6 +182,11 @@ impl AiPanelState {
                 run_id,
                 conversation_id,
                 ..
+            }
+            | AiAppEvent::StageChanged {
+                run_id,
+                conversation_id,
+                ..
             } => self.run_event_is_visible(run_id, conversation_id),
             AiAppEvent::ToolCard(dto) => {
                 if dto.run_id.is_empty() {
@@ -189,9 +194,6 @@ impl AiPanelState {
                 } else {
                     self.run_event_is_visible(&dto.run_id, &dto.conversation_id)
                 }
-            }
-            AiAppEvent::FocusUpdated { run_id, .. } => {
-                self.current_run_id() == Some(run_id.as_str())
             }
             _ => true,
         }
@@ -225,12 +227,12 @@ impl AiPanelState {
                 ..
             } => self.run_is_active(run_id) || !self.is_conversation_running(conversation_id),
             AiAppEvent::RunFinished { run_id, .. }
-            | AiAppEvent::FocusUpdated { run_id, .. }
             | AiAppEvent::TerminalHandoffRequested { run_id, .. } => self.run_is_active(run_id),
             AiAppEvent::TextDelta { run_id, .. }
             | AiAppEvent::ReasoningDelta { run_id, .. }
             | AiAppEvent::TurnEnd { run_id, .. }
-            | AiAppEvent::PlanUpdated { run_id, .. } => self.run_is_active(run_id),
+            | AiAppEvent::PlanUpdated { run_id, .. }
+            | AiAppEvent::StageChanged { run_id, .. } => self.run_is_active(run_id),
             AiAppEvent::ToolCard(dto) => {
                 if dto.run_id.is_empty() {
                     self.conversation_is_current(&dto.conversation_id)

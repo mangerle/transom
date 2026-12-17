@@ -13,7 +13,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
 };
 use gpui_kit::*;
-use transom_core::AiAppEvent;
+use transom_core::{AiAppEvent, AiRunStage};
 
 use super::empty_state::render_empty_state;
 use super::markdown_blocks::CodeBlockCallbacks;
@@ -22,6 +22,7 @@ use super::message_stream_render::{
     render_single_stream_block, render_status_error_banner, wrap_stream_with_nav_and_scroll,
 };
 use super::message_stream_types::MessageStreamEvent;
+use super::stage::stage_label;
 use super::state::{MessageStreamModel, STREAMING_RENDER_WINDOW_BLOCKS, UiChatItem};
 use super::streaming_tail::StreamingTailView;
 use super::task_bar::UiManagedTask;
@@ -40,7 +41,7 @@ pub(in crate::app::ai) struct MessageStreamView {
     model: MessageStreamModel,
     is_running: bool,
     run_started_at: Option<Instant>,
-    active_focus: Option<String>,
+    active_stage: Option<AiRunStage>,
     status_error: Option<String>,
     status_paused: bool,
     copied_key: Option<String>,
@@ -65,7 +66,7 @@ impl MessageStreamView {
             model: MessageStreamModel::default(),
             is_running: false,
             run_started_at: None,
-            active_focus: None,
+            active_stage: None,
             status_error: None,
             status_paused: false,
             copied_key: None,
@@ -306,6 +307,7 @@ impl Render for MessageStreamView {
 
         let mut nav_entries = Vec::new();
         let is_running = self.is_running;
+        let active_stage_label = self.active_stage.as_ref().map(stage_label);
         let live_elapsed = self.run_started_at.map(|t| t.elapsed().as_secs());
         let mut show_pending_assistant = false;
         if self.model.is_empty() {
@@ -415,7 +417,7 @@ impl Render for MessageStreamView {
                                 items: &items[*start..*end],
                                 in_progress: *in_progress,
                                 expanded_cards,
-                                active_focus: self.active_focus.as_deref(),
+                                active_focus: active_stage_label.as_deref(),
                                 live_elapsed_secs: live_elapsed,
                                 copied_key,
                                 has_active_terminal,
@@ -441,7 +443,7 @@ impl Render for MessageStreamView {
 
         if show_pending_assistant {
             msg_list = msg_list.child(render_pending_assistant(
-                self.active_focus.as_deref(),
+                active_stage_label.as_deref(),
                 live_elapsed,
                 p,
             ));

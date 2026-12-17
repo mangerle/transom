@@ -17,7 +17,9 @@ use crate::acp_parse::{
     format_acp_rpc_error, is_retryable_acp_error, parse_acp_update, write_json_line,
 };
 use crate::protocol_lines::{MAX_PROTOCOL_LINE_BYTES, read_bounded_line};
+use crate::stage::try_emit_stage;
 use transom_ai_contracts::error::AiError;
+use transom_core::AiRunStage;
 
 use super::AcpRunInput;
 use super::session::{RpcIdSeq, initialize_acp_session};
@@ -33,11 +35,19 @@ pub(super) async fn drive_acp_protocol(
 ) -> Result<(), AiError> {
     let server_name = &input.agent.name;
     let mut id_seq = RpcIdSeq::new();
+    if input
+        .resume
+        .as_ref()
+        .is_some_and(|resume| !resume.external_session_id.trim().is_empty())
+    {
+        try_emit_stage(&input.events, AiRunStage::RestoringAcpSession);
+    }
     let session = initialize_acp_session(input, stdin, reader, &mut id_seq).await?;
     let session_id = session.external_session_id.clone();
     if let Some(capture) = &input.session_capture {
         *capture.lock() = Some(session);
     }
+    try_emit_stage(&input.events, AiRunStage::WaitingModel);
 
     let mut prompt_req_id = id_seq.next();
     let mut attempt = 0usize;
@@ -63,6 +73,7 @@ pub(super) async fn drive_acp_protocol(
                         prompt_req_id = id_seq.next();
                         state.reset_for_retry();
                         wait_before_retry(input, server_name, attempt).await?;
+                        try_emit_stage(&input.events, AiRunStage::WaitingModel);
                         continue 'retry;
                     }
                     Some(_) => {

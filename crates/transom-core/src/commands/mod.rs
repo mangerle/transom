@@ -4,6 +4,7 @@
 //! 降低跨 crate 编译依赖与巨型 match 分支。
 
 mod ai;
+mod ai_stage;
 mod domain_commands;
 mod domain_events;
 mod git;
@@ -12,8 +13,8 @@ pub use ai::{
     AiAppEvent, AiApprovalDecision, AiApprovalDto, AiCommand, AiContextBreakdownDto,
     AiHostTargetDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto, AiPlanStepDto,
     AiPlanStepStatus, AiPromptRequest, AiPromptTargetKind, AiProviderCredentialMutation,
-    AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto, AiUiActionRequest, AiWorkspaceAction,
-    AiWorkspacePanel,
+    AiRunStage, AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto, AiUiActionRequest,
+    AiWorkspaceAction, AiWorkspacePanel,
 };
 
 pub use domain_commands::{

@@ -318,6 +318,12 @@ impl AiAssistantView {
                 .is_some_and(|pl| !pl.steps.is_empty());
         if has_plan_steps && self.state.view.status_panel_expanded {
             let v_toggle = cx.entity();
+            let focus_label = self
+                .state
+                .run
+                .active_stage
+                .as_ref()
+                .map(super::stage::stage_label);
             container = container.child(
                 div()
                     .px(rems(space::SM))
@@ -325,7 +331,7 @@ impl AiAssistantView {
                     .child(render_plan_card(
                         PlanCardParams {
                             plan: self.state.run.active_plan.as_ref(),
-                            focus: self.state.run.active_focus.as_deref(),
+                            focus: focus_label.as_deref(),
                             elapsed_secs: self
                                 .state
                                 .current_run_started_at()

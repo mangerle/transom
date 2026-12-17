@@ -192,13 +192,16 @@ pub(super) async fn handle_tool_card(
         for note in outcome.notes {
             if let Err(err) = ctx
                 .event_tx
-                .send_async(AppEvent::Ai(Box::new(AiAppEvent::FocusUpdated {
+                .send_async(AppEvent::Ai(Box::new(AiAppEvent::StageChanged {
                     run_id: ctx.run_id.clone(),
-                    focus: format!("Hook: {note}"),
+                    conversation_id: ctx.conversation_id.clone(),
+                    stage: transom_core::AiRunStage::Notice {
+                        text: format!("Hook: {note}"),
+                    },
                 })))
                 .await
             {
-                log::warn!("发送 AI Hook 焦点事件失败: {err}");
+                log::warn!("发送 AI Hook 阶段事件失败: {err}");
             }
         }
     }

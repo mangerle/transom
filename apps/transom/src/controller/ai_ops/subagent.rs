@@ -71,7 +71,7 @@ impl AgentPumpSink for SubagentPumpSink {
                     card.tool_name, card.summary
                 ));
             }
-            AgentEvent::Plan(_) | AgentEvent::FocusUpdated(_) | AgentEvent::TerminalHandoff(_) => {}
+            AgentEvent::Plan(_) | AgentEvent::Stage(_) | AgentEvent::TerminalHandoff(_) => {}
             AgentEvent::TurnEnd(turn) => {
                 if !turn.text.trim().is_empty() {
                     self.final_text = turn.text;

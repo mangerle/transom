@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
@@ -14,11 +14,12 @@ use rig_agent::agent::{
 use rig_core::message::AssistantContent;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
-use transom_core::AiApprovalDecision;
+use transom_core::{AiApprovalDecision, AiRunStage};
 
 use crate::approval_flow::{PolicyApprovalOutcome, PolicyApprovalParams, request_policy_approval};
 use crate::hooks::{HookContext, HookEvent, HookExecutor};
 use crate::runner::{AgentEvent, HandoffRequest, TurnOutput};
+use crate::stage::try_emit_stage;
 use crate::tools::bulk::{resolve_bulk_targets, resolve_target};
 use crate::tools::{
     ResolvedToolTarget, ToolRiskAssessment, ToolRuntimeContext, assess_tool_call_value,
@@ -47,6 +48,8 @@ pub(crate) struct Gate {
     pub(crate) call_started: Mutex<Option<Instant>>,
     pub(crate) first_delta: Mutex<Option<Instant>>,
     pub(crate) first_delta_seen: AtomicBool,
+    /// 当前模型轮次最近输出的增量类型：0 无、1 思考、2 正文。
+    pub(crate) last_delta_stage: AtomicU8,
     pub(crate) visible_output_emitted: Arc<AtomicBool>,
     pub(crate) last_summary: Arc<Mutex<String>>,
 }
@@ -84,6 +87,8 @@ impl AgentHook for Gate {
         *self.call_started.lock() = Some(Instant::now());
         *self.first_delta.lock() = None;
         self.first_delta_seen.store(false, Ordering::Release);
+        self.last_delta_stage.store(0, Ordering::Release);
+        try_emit_stage(&self.events, AiRunStage::WaitingModel);
         CompletionCallAction::continue_run()
     }
 
@@ -96,6 +101,9 @@ impl AgentHook for Gate {
             return ObservationAction::stop("用户已取消");
         }
         self.mark_delta();
+        if self.last_delta_stage.swap(2, Ordering::AcqRel) != 2 {
+            try_emit_stage(&self.events, AiRunStage::GeneratingReply);
+        }
         if self
             .events
             .send(AgentEvent::TextDelta(delta.delta.to_owned()))
@@ -116,6 +124,9 @@ impl AgentHook for Gate {
             return ObservationAction::stop("用户已取消");
         }
         self.mark_delta();
+        if self.last_delta_stage.swap(1, Ordering::AcqRel) != 1 {
+            try_emit_stage(&self.events, AiRunStage::Thinking);
+        }
         if self
             .events
             .send(AgentEvent::ReasoningDelta(delta.delta.to_owned()))
@@ -230,12 +241,13 @@ impl AgentHook for Gate {
         let assessment =
             assess_tool_call_value(tool_name, &parsed, args_json, &self.tool_ctx, &target);
         self.visible_output_emitted.store(true, Ordering::Release);
-        if tool_name != "update_plan"
-            && let Err(mpsc::error::TrySendError::Closed(_)) = self.events.try_send(
-                AgentEvent::FocusUpdated(format!("正在执行 {}…", assessment.summary.title)),
-            )
-        {
-            log::warn!("发送 AI 工具焦点更新失败，事件通道已关闭");
+        if tool_name != "update_plan" {
+            try_emit_stage(
+                &self.events,
+                AiRunStage::ExecutingTool {
+                    summary: assessment.summary.title.clone(),
+                },
+            );
         }
 
         if let Some(blocked) = self
@@ -381,6 +393,12 @@ impl Gate {
             .approval_scope
             .with_target(target.host_id.clone(), target.protection);
 
+        try_emit_stage(
+            &self.events,
+            AiRunStage::AwaitingApproval {
+                summary: assessment.summary.title.clone(),
+            },
+        );
         let decision = match request_policy_approval(PolicyApprovalParams {
             events: &self.events,
             cancel: &self.cancel,

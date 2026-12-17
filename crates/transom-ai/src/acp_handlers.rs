@@ -11,6 +11,7 @@ use crate::acp::AcpRunInput;
 use crate::acp_parse::{AcpStreamChunk, pick_acp_allow_option, write_json_line};
 use crate::approval_flow::{PolicyApprovalOutcome, PolicyApprovalParams, request_policy_approval};
 use crate::runner::{AgentEvent, TurnOutput};
+use crate::stage::try_emit_stage;
 use crate::tools::plan::PlanSnapshot;
 use crate::tools::{ApprovalSummary, ToolExecutionCard};
 use transom_ai_contracts::error::AiError;
@@ -18,6 +19,7 @@ use transom_ai_contracts::ids::ToolCallId;
 use transom_ai_contracts::policy::{
     CommandPolicyContext, PolicyDecision, ToolRisk, assess_shell_command, evaluate_command_policy,
 };
+use transom_core::AiRunStage;
 
 pub(crate) struct AcpPendingTool {
     pub(crate) started_at: Instant,
@@ -35,6 +37,8 @@ pub(crate) struct AcpTurnState {
     pub(crate) reasoning_buf: String,
     pub(crate) pending_tools: HashMap<String, AcpPendingTool>,
     pub(crate) completed_tools: usize,
+    /// 本轮最近一次增量类型：0 无、1 思考、2 正文。
+    pub(crate) last_delta_stage: u8,
 }
 
 impl AcpTurnState {
@@ -47,6 +51,7 @@ impl AcpTurnState {
             reasoning_buf: String::new(),
             pending_tools: HashMap::new(),
             completed_tools: 0,
+            last_delta_stage: 0,
         }
     }
 
@@ -54,6 +59,7 @@ impl AcpTurnState {
         self.text_buf.clear();
         self.reasoning_buf.clear();
         self.pending_tools.clear();
+        self.last_delta_stage = 0;
     }
 
     pub(crate) fn has_any_output(&self) -> bool {
@@ -72,6 +78,10 @@ pub(crate) async fn handle_acp_update(
         AcpStreamChunk::Text(t) => {
             state.first_delta.get_or_insert_with(Instant::now);
             state.text_buf.push_str(&t);
+            if state.last_delta_stage != 2 {
+                state.last_delta_stage = 2;
+                try_emit_stage(&input.events, AiRunStage::GeneratingReply);
+            }
             input
                 .events
                 .send(AgentEvent::TextDelta(t))
@@ -81,6 +91,10 @@ pub(crate) async fn handle_acp_update(
         AcpStreamChunk::Reasoning(r) => {
             state.first_delta.get_or_insert_with(Instant::now);
             state.reasoning_buf.push_str(&r);
+            if state.last_delta_stage != 1 {
+                state.last_delta_stage = 1;
+                try_emit_stage(&input.events, AiRunStage::Thinking);
+            }
             input
                 .events
                 .send(AgentEvent::ReasoningDelta(r))
@@ -162,8 +176,20 @@ pub(crate) async fn handle_acp_update(
                 ..Default::default()
             }
             .sanitized();
+            if !terminal {
+                try_emit_stage(
+                    &input.events,
+                    AiRunStage::ExecutingTool {
+                        summary: card.summary.clone(),
+                    },
+                );
+            }
             if let Err(err) = input.events.send(AgentEvent::ToolCard(card)).await {
                 log::warn!("发送 ACP 工具卡片失败: {err}");
+            }
+            if terminal {
+                state.last_delta_stage = 0;
+                try_emit_stage(&input.events, AiRunStage::WaitingModel);
             }
         }
         AcpStreamChunk::Plan(steps) => {
@@ -309,6 +335,12 @@ pub(crate) async fn handle_acp_permission(
                 diff_preview: None,
                 requires_fresh_approval: false,
             };
+            try_emit_stage(
+                &input.events,
+                AiRunStage::AwaitingApproval {
+                    summary: summary.title.clone(),
+                },
+            );
             match request_policy_approval(PolicyApprovalParams {
                 events: &input.events,
                 cancel: &input.cancel,

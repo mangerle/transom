@@ -27,11 +27,12 @@ pub use commands::{
     AiAppEvent, AiApprovalDecision, AiApprovalDto, AiCommand, AiContextBreakdownDto,
     AiHostTargetDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto, AiPlanStepDto,
     AiPlanStepStatus, AiPromptRequest, AiPromptTargetKind, AiProviderCredentialMutation,
-    AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto, AiUiActionRequest, AiWorkspaceAction,
-    AiWorkspacePanel, AppCommand, AppEvent, ConnectParams, ContainerAppEvent, ContainerCommand,
-    DeepLinkRequest, ForwardAppEvent, ForwardCommand, GitAppEvent, GitCommand, GitShelfOperation,
-    HostAppEvent, HostCommand, SftpAppEvent, SftpCommand, SyncAppEvent, SyncCommand, SystemStats,
-    SystemStatsCapabilities, TerminalAppEvent, TerminalCommand, ZmodemAppEvent, ZmodemCommand,
+    AiRunStage, AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto, AiUiActionRequest,
+    AiWorkspaceAction, AiWorkspacePanel, AppCommand, AppEvent, ConnectParams, ContainerAppEvent,
+    ContainerCommand, DeepLinkRequest, ForwardAppEvent, ForwardCommand, GitAppEvent, GitCommand,
+    GitShelfOperation, HostAppEvent, HostCommand, SftpAppEvent, SftpCommand, SyncAppEvent,
+    SyncCommand, SystemStats, SystemStatsCapabilities, TerminalAppEvent, TerminalCommand,
+    ZmodemAppEvent, ZmodemCommand,
 };
 pub use error::{AppError, ErrorCode, ErrorContext};
 pub use ids::{

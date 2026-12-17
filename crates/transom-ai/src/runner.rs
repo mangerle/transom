@@ -26,7 +26,7 @@ use rig_core::providers::openai::OpenAIConfig;
 use rig_core::providers::openai::wire::{Dialect, OPENCODE_GO};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
-use transom_core::AiApprovalDecision;
+use transom_core::{AiApprovalDecision, AiRunStage};
 
 use crate::compaction::{
     PreambleExtra, SessionPromptContext, build_system_preamble_with_extra, extract_turn_pairs,
@@ -60,7 +60,8 @@ pub const EVENT_CHANNEL_CAPACITY: usize = 256;
 pub enum AgentEvent {
     TextDelta(String),
     ReasoningDelta(String),
-    FocusUpdated(String),
+    /// 运行阶段变化，供界面展示真实进度。
+    Stage(AiRunStage),
     TurnEnd(TurnOutput),
     ToolCard(ToolExecutionCard),
     Plan(PlanSnapshot),
@@ -362,6 +363,7 @@ async fn run_attempt(
         call_started: Mutex::new(None),
         first_delta: Mutex::new(None),
         first_delta_seen: AtomicBool::new(false),
+        last_delta_stage: std::sync::atomic::AtomicU8::new(0),
         visible_output_emitted: visible_output_emitted.clone(),
         last_summary: last_summary.clone(),
     };

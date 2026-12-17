@@ -132,7 +132,7 @@ impl AiAssistantView {
         let snap = MessageStreamSnapshot {
             is_running: self.state.active_run_is_current(),
             run_started_at: self.state.current_run_started_at(),
-            active_focus: self.state.run.active_focus.clone(),
+            active_stage: self.state.run.active_stage.clone(),
             status_error: self.state.view.status_error.clone(),
             status_paused: self.state.view.status_paused,
             copied_key: self.copied_key.clone(),
@@ -156,13 +156,13 @@ impl AiAssistantView {
             .background_streams
             .insert(prev_run_id.clone(), model);
         let plan = self.state.run.active_plan.take();
-        let focus = self.state.run.active_focus.take();
+        let stage = self.state.run.active_stage.take();
         let queued = std::mem::take(&mut self.state.run.queued_messages);
         let paused = std::mem::take(&mut self.state.run.queue_paused_by_cancel);
         let interrupt = self.state.run.pending_interrupt_send.take();
         if let Some(run) = self.state.run_by_id_mut(&prev_run_id) {
             run.active_plan = plan;
-            run.active_focus = focus;
+            run.active_stage = stage;
             run.queued_messages = queued;
             run.queue_paused_by_cancel = paused;
             run.pending_interrupt_send = interrupt;
@@ -176,7 +176,7 @@ impl AiAssistantView {
             return false;
         };
         self.state.run.active_plan = run.active_plan;
-        self.state.run.active_focus = run.active_focus;
+        self.state.run.active_stage = run.active_stage;
         self.state.run.queued_messages = run.queued_messages;
         self.state.run.queue_paused_by_cancel = run.queue_paused_by_cancel;
         self.state.run.pending_interrupt_send = run.pending_interrupt_send;

@@ -16,7 +16,7 @@ impl MessageStreamView {
     ) {
         self.is_running = snap.is_running;
         self.run_started_at = snap.run_started_at;
-        self.active_focus = snap.active_focus;
+        self.active_stage = snap.active_stage;
         self.status_error = snap.status_error;
         self.status_paused = snap.status_paused;
         self.copied_key = snap.copied_key;

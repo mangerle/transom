@@ -111,7 +111,7 @@ pub(crate) struct AiRunUiState {
     pub(crate) background_run_errors: HashMap<String, String>,
     pub(crate) background_run_paused: HashSet<String>,
     pub(crate) active_plan: Option<AiPlanDto>,
-    pub(crate) active_focus: Option<String>,
+    pub(crate) active_stage: Option<transom_core::AiRunStage>,
     pub(crate) handoff_pending: Option<(String, String, String)>,
     pub(crate) queued_messages: Vec<super::queue_card::QueuedPrompt>,
     pub(crate) queue_expanded: bool,
@@ -131,7 +131,7 @@ impl Default for AiRunUiState {
             background_run_errors: HashMap::new(),
             background_run_paused: HashSet::new(),
             active_plan: None,
-            active_focus: None,
+            active_stage: None,
             handoff_pending: None,
             queued_messages: Vec::new(),
             queue_expanded: true,
@@ -159,6 +159,8 @@ mod history;
 mod pause_tests;
 mod run;
 mod settings;
+#[cfg(test)]
+mod settings_tests;
 pub(in crate::app::ai) mod stream;
 #[cfg(test)]
 #[path = "tests/target_scope.rs"]
@@ -266,9 +268,7 @@ impl AiPanelState {
                     self.view.status_error = None;
                     self.view.status_paused = false;
                     self.run.active_plan = None;
-                    // 新运行进入控制器阶段即显示默认准备态，直到 runner 发出更具体的
-                    // 焦点或首个文本/思考增量，避免发送后到首字之间完全无反馈。
-                    self.run.active_focus = Some(rust_i18n::t!("ai.working_default").to_string());
+                    self.run.active_stage = Some(transom_core::AiRunStage::PreparingContext);
                     self.view.status_panel_expanded = true;
                     self.run.tasks_drawer_expanded = false;
                     self.conversation.metrics.turns =
@@ -325,7 +325,7 @@ impl AiPanelState {
                     self.run.handoff_pending = None;
                 }
                 if visible {
-                    self.run.active_focus = None;
+                    self.run.active_stage = None;
                     if let Some(plan) = &mut self.run.active_plan {
                         plan.focus = None;
                     }
@@ -381,21 +381,27 @@ impl AiPanelState {
             } => {
                 if self.run_event_is_visible(&run_id, &conversation_id) {
                     if let Some(f) = &plan.focus {
-                        self.run.active_focus = Some(f.clone());
+                        self.run.active_stage =
+                            Some(transom_core::AiRunStage::Notice { text: f.clone() });
                     }
                     self.run.active_plan = Some(plan);
                 } else if let Some(run) = self.run_by_id_mut(&run_id) {
                     if let Some(f) = &plan.focus {
-                        run.active_focus = Some(f.clone());
+                        run.active_stage =
+                            Some(transom_core::AiRunStage::Notice { text: f.clone() });
                     }
                     run.active_plan = Some(plan);
                 }
             }
-            AiAppEvent::FocusUpdated { run_id, focus } => {
-                if self.current_run_id() == Some(run_id.as_str()) {
-                    self.run.active_focus = Some(focus);
+            AiAppEvent::StageChanged {
+                run_id,
+                conversation_id,
+                stage,
+            } => {
+                if self.run_event_is_visible(&run_id, &conversation_id) {
+                    self.run.active_stage = Some(stage);
                 } else if let Some(run) = self.run_by_id_mut(&run_id) {
-                    run.active_focus = Some(focus);
+                    run.active_stage = Some(stage);
                 }
             }
             AiAppEvent::AcpInstallStatus {
@@ -481,10 +487,10 @@ impl AiPanelState {
                 self.run.handoff_pending = Some((run_id, host_label, command));
             }
             AiAppEvent::ContextCompacted { summary, .. } => {
-                self.run.active_focus = Some(summary);
+                self.run.active_stage = Some(transom_core::AiRunStage::Notice { text: summary });
             }
             AiAppEvent::ConversationRolledBack { summary, .. } => {
-                self.run.active_focus = Some(summary);
+                self.run.active_stage = Some(transom_core::AiRunStage::Notice { text: summary });
             }
             AiAppEvent::InlineCommandResult { .. } | AiAppEvent::SubagentCompleted { .. } => {}
         }

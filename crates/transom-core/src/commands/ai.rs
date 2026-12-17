@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+pub use super::ai_stage::AiRunStage;
 use crate::ids::{SessionId, TabId};
 use crate::model::session::HostProtection;
 
@@ -414,9 +415,11 @@ pub enum AiAppEvent {
         conversation_id: String,
         plan: AiPlanDto,
     },
-    FocusUpdated {
+    /// 运行阶段变化；界面据此展示具体进度与慢响应提示。
+    StageChanged {
         run_id: String,
-        focus: String,
+        conversation_id: String,
+        stage: AiRunStage,
     },
     AcpInstallStatus {
         agent_id: String,

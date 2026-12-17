@@ -65,14 +65,15 @@ impl AgentPumpSink for MainAgentPumpSink {
                 )
                 .await;
             }
-            AgentEvent::FocusUpdated(focus) => {
+            AgentEvent::Stage(stage) => {
                 emit_ui_event(
                     &self.ctx,
-                    AiAppEvent::FocusUpdated {
+                    AiAppEvent::StageChanged {
                         run_id: self.ctx.run_id.clone(),
-                        focus,
+                        conversation_id: self.ctx.conversation_id.clone(),
+                        stage,
                     },
-                    "发送 AI 焦点更新事件",
+                    "发送 AI 运行阶段事件",
                 )
                 .await;
             }
