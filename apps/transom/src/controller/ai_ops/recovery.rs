@@ -153,6 +153,21 @@ mod tests {
             }
         ));
     }
+    #[test]
+    fn recovery_plan_without_partial_output_still_adds_deterministic_failure_notice() {
+        let checkpoint = RunJournalCheckpoint::new("run-empty", "conv-1", "model-a", None);
+        let entries = plan_recovery_entries(&checkpoint, "2026-12-17T00:00:00Z");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, "recovered-run-empty-notice");
+        assert!(entries[0].parent_id.is_none());
+        assert!(matches!(
+            entries[0].kind,
+            SessionEntryKind::AuditNotice {
+                approved: false,
+                ..
+            }
+        ));
+    }
 }
 
 #[tokio::test]

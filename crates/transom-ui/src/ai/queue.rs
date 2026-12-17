@@ -122,4 +122,14 @@ mod tests {
         assert_eq!(next_waiting_queue_index(&items), Some(1));
         assert_eq!(next_waiting_queue_index(&[]), None);
     }
+
+    #[test]
+    fn queued_prompts_get_independent_ids_and_keep_attachments() {
+        let first = QueuedPrompt::waiting("第一条".to_owned(), Vec::new());
+        let second = QueuedPrompt::waiting("第二条".to_owned(), Vec::new());
+        assert_ne!(first.id, second.id);
+        assert_eq!(first.status, QueueItemStatus::WaitingTurn);
+        assert!(first.attachments.is_empty());
+        assert_eq!(crate::app::ai::queue::MAX_LOCAL_QUEUED_ITEMS, 8);
+    }
 }

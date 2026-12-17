@@ -156,3 +156,18 @@ fn snapshot_anchor_after_last_slot_uses_last_block() {
     assert_eq!(anchor.block_id, "u2");
     assert_eq!(anchor.offset_y, px(100.0));
 }
+
+#[test]
+fn missing_branch_anchor_returns_none_for_pixel_offset_fallback() {
+    let items = vec![user("u1", "问题")];
+    let heights = heights_for(&items, 100.0);
+    let display = blocks(items.len());
+    let anchor = ScrollAnchor {
+        block_id: "old-branch-message".to_owned(),
+        offset_y: px(12.0),
+    };
+    assert_eq!(
+        viewport_top_for_anchor(&display, &items, &heights, &HashSet::new(), &anchor),
+        None
+    );
+}

@@ -477,3 +477,6 @@ fn run_state_machine_tracks_settlement_and_cancel_confirmation() {
         Some(AiRunState::Cancelling)
     );
 }
+
+#[path = "scenario_tests.rs"]
+mod scenario_tests;

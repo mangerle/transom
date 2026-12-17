@@ -183,14 +183,7 @@ impl MessageStreamView {
         &self,
         assistant_entry_id: &str,
     ) -> Option<String> {
-        let items = self.model.items();
-        let index = items.iter().position(
-            |item| matches!(item, UiChatItem::AssistantText { id, .. } if id == assistant_entry_id),
-        )?;
-        items[..index].iter().rev().find_map(|item| match item {
-            UiChatItem::UserText { id, .. } if !id.starts_with("local-u-") => Some(id.clone()),
-            _ => None,
-        })
+        self.model.find_user_before_assistant(assistant_entry_id)
     }
 
     /// 截断指定用户消息之后的本地消息项并刷新视图。

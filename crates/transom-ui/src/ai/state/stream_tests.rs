@@ -316,3 +316,45 @@ fn truncate_after_user_and_prepend_older_items_keep_stable_ids() {
     model.ensure_expanded("work-group-1");
     assert!(model.expanded_cards().contains("work-group-1"));
 }
+
+#[test]
+fn branch_switch_filters_foreign_expanded_keys_and_keeps_shared_prefix() {
+    let mut model = MessageStreamModel::default();
+    model.replace_items_with_expanded(
+        vec![
+            UiChatItem::UserText {
+                id: "u1".to_owned(),
+                text: "问题".to_owned(),
+                images: Vec::new(),
+                timestamp: None,
+                delivery: UserMessageDelivery::None,
+            },
+            UiChatItem::AssistantText {
+                id: "a-new".to_owned(),
+                text: "新分支回答".to_owned(),
+                model: None,
+                tokens_per_sec: None,
+                streaming: false,
+                cached_segments: None,
+            },
+        ],
+        HashSet::from([
+            "u1".to_owned(),
+            "work-group-u1".to_owned(),
+            "a-old".to_owned(),
+            "full-out-a-old".to_owned(),
+        ]),
+    );
+    assert!(model.expanded_cards().contains("u1"));
+    assert!(model.expanded_cards().contains("work-group-u1"));
+    assert!(!model.expanded_cards().contains("a-old"));
+    assert!(!model.expanded_cards().contains("full-out-a-old"));
+    model.ensure_expanded("a-new");
+    model.prepend_items(vec![UiChatItem::Reasoning {
+        id: "older".to_owned(),
+        text: "更早推理".to_owned(),
+        streaming: false,
+    }]);
+    assert!(model.expanded_cards().contains("a-new"));
+    assert_eq!(model.item_count(), 3);
+}

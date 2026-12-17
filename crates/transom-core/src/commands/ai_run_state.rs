@@ -284,3 +284,28 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[test]
+fn terminal_states_are_immutable_and_paused_can_continue_only_via_finish() {
+    let mut machine = AiRunStateMachine::new(AiRunState::Accepted);
+    assert!(machine.begin_cancel().expect("已接收应可取消"));
+    assert_eq!(machine.current(), AiRunState::Cancelling);
+    assert!(!machine.begin_settlement().expect("取消中不得进入结算"));
+    assert_eq!(
+        machine
+            .finish(None, true, false)
+            .expect("取消应进入中断终态"),
+        AiRunState::Interrupted
+    );
+    assert!(machine.transition(AiRunState::Completed).is_err());
+
+    let mut paused = AiRunStateMachine::new(AiRunState::Running);
+    assert_eq!(
+        paused
+            .finish(Some("轮次上限"), false, true)
+            .expect("应进入暂停终态"),
+        AiRunState::Paused
+    );
+    assert!(paused.transition(AiRunState::Running).is_err());
+}

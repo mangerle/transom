@@ -47,6 +47,23 @@ impl MessageStreamModel {
         self.group_revision = self.group_revision.wrapping_add(1);
     }
 
+    /// 查找指定助手回复之前最近的用户消息条目 ID（跳过本地乐观消息）。
+    pub(in crate::app::ai) fn find_user_before_assistant(
+        &self,
+        assistant_entry_id: &str,
+    ) -> Option<String> {
+        let index = self.items.iter().position(
+            |item| matches!(item, UiChatItem::AssistantText { id, .. } if id == assistant_entry_id),
+        )?;
+        self.items[..index]
+            .iter()
+            .rev()
+            .find_map(|item| match item {
+                UiChatItem::UserText { id, .. } if !id.starts_with("local-u-") => Some(id.clone()),
+                _ => None,
+            })
+    }
+
     /// 删除指定用户消息之后的所有消息项（重新生成前切换到新分支视图）。
     pub(in crate::app::ai) fn truncate_after_item_id(&mut self, user_entry_id: &str) -> bool {
         let Some(index) = self.items.iter().position(
