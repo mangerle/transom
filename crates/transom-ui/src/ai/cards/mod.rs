@@ -1,5 +1,6 @@
 //! AI 消息流气泡、可折叠思考块与工具结果卡片渲染。
 
+pub(in crate::app::ai) mod activity;
 pub(in crate::app::ai) mod approval;
 mod assistant_card;
 pub(in crate::app::ai) mod bulk_matrix;
@@ -21,10 +22,10 @@ use std::rc::Rc;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
+use crate::app::ai::activity::activity_indicator;
 use crate::app::ai::markdown_blocks::{CodeBlockCallbacks, StreamingMarkdownCache};
 use crate::app::ai::state::{UiChatItem, UserMessageDelivery};
 use crate::palette::Palette;
@@ -51,6 +52,8 @@ pub(in crate::app::ai) struct ChatItemRenderParams<'a> {
     pub(in crate::app::ai) p: &'a Palette,
     /// 工具输出滚动会话注册表，按工具卡片稳定 ID 复用自动跟随与上滚锁定状态。
     pub(in crate::app::ai) tool_outputs: ToolOutputSessions,
+    /// 当前应用是否启用减少动态效果。
+    pub(in crate::app::ai) reduce_motion: bool,
 }
 
 /// 卡片展开/收起回调类型。
@@ -109,6 +112,7 @@ pub(in crate::app::ai) fn render_chat_item(
                 streaming: *streaming,
                 show_streaming_hint: params.show_streaming_hint,
                 show_model_meta: params.show_model_meta,
+                reduce_motion: params.reduce_motion,
             },
             &params,
             &callbacks,
@@ -134,8 +138,8 @@ fn render_audit_notice(approved: bool, label: &str, host_label: &str, p: &Palett
     let mut row = h_flex()
         .w_full()
         .px(rems(space::XS))
-        .py(px(3.0))
-        .gap(px(6.0))
+        .py(rems(space::XS))
+        .gap(rems(space::COMPACT))
         .items_center()
         .justify_between()
         .rounded(p.radius.sm)
@@ -144,7 +148,7 @@ fn render_audit_notice(approved: bool, label: &str, host_label: &str, p: &Palett
             h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap(px(6.0))
+                .gap(rems(space::COMPACT))
                 .items_center()
                 .child(
                     div()
@@ -166,8 +170,8 @@ fn render_audit_notice(approved: bool, label: &str, host_label: &str, p: &Palett
         row = row.child(
             div()
                 .flex_shrink_0()
-                .px(px(5.0))
-                .py(px(1.0))
+                .px(rems(space::XS))
+                .py(rems(space::XXS))
                 .rounded(p.radius.sm)
                 .bg(p.background)
                 .text_size(rems(typography::CAPTION))
@@ -226,16 +230,16 @@ fn render_user_bubble(
         .unwrap_or_default();
 
     let mut action_row = h_flex()
-        .pr(px(4.0))
+        .pr(rems(space::XS))
         .justify_end()
         .items_center()
-        .gap(px(4.0));
+        .gap(rems(space::XS));
     match delivery {
         UserMessageDelivery::None => {}
         UserMessageDelivery::Sent => {
             action_row = action_row.child(
                 h_flex()
-                    .gap(px(3.0))
+                    .gap(rems(space::XS))
                     .items_center()
                     .child(
                         div()
@@ -253,9 +257,9 @@ fn render_user_bubble(
         UserMessageDelivery::WaitingReceive => {
             action_row = action_row.child(
                 h_flex()
-                    .gap(px(3.0))
+                    .gap(rems(space::XS))
                     .items_center()
-                    .child(Spinner::new().xsmall().color(p.primary))
+                    .child(activity_indicator(params.reduce_motion, false, p.primary))
                     .child(
                         div()
                             .text_size(rems(typography::CAPTION))
@@ -268,7 +272,7 @@ fn render_user_bubble(
     if !time_label.is_empty() {
         action_row = action_row.child(
             div()
-                .mr(px(4.0))
+                .mr(rems(space::XS))
                 .text_size(rems(typography::CAPTION))
                 .text_color(p.text.muted)
                 .child(time_label),
@@ -304,13 +308,13 @@ fn render_user_bubble(
                 .on_click(move |_, w, cx| on_rb(entry_id.clone(), w, cx))
         });
 
-    let mut col = v_flex().w_full().items_end().gap(px(4.0));
+    let mut col = v_flex().w_full().items_end().gap(rems(space::XS));
     if !images.is_empty() {
         let mut img_row = h_flex()
             .max_w(rems(32.0))
             .flex_wrap()
             .justify_end()
-            .gap(px(6.0));
+            .gap(rems(space::COMPACT));
         for (idx, item_img) in images.iter().enumerate() {
             let preview = Rc::clone(&callbacks.on_preview_image);
             let title = format!("image-{}.png", idx + 1);
@@ -391,18 +395,18 @@ fn render_reasoning_block(
         .w_full()
         .rounded(p.radius.md)
         .px(rems(space::SM))
-        .py(px(5.0))
+        .py(rems(space::XS))
         .bg(if streaming {
             p.tone.primary_subtle
         } else {
             p.surface.ghost
         })
-        .gap(px(4.0))
+        .gap(rems(space::XS))
         .child(
             h_flex()
                 .id(SharedString::from(format!("ai-reason-{id}")))
-                .py(px(2.0))
-                .gap(px(6.0))
+                .py(rems(space::XXS))
+                .gap(rems(space::COMPACT))
                 .items_center()
                 .justify_between()
                 .cursor_pointer()
@@ -410,7 +414,7 @@ fn render_reasoning_block(
                 .on_click(move |_, window, cx| on_toggle(window, cx))
                 .child(
                     h_flex()
-                        .gap(px(6.0))
+                        .gap(rems(space::COMPACT))
                         .items_center()
                         .child(
                             div()
@@ -439,9 +443,9 @@ fn render_reasoning_block(
         box_el = box_el.child(
             div()
                 .id(SharedString::from(format!("ai-reason-body-{id}")))
-                .ml(px(5.0))
+                .ml(rems(space::XS))
                 .pl(rems(space::SM))
-                .py(px(2.0))
+                .py(rems(space::XXS))
                 .max_h(rems(16.0))
                 .overflow_y_scroll()
                 .border_l_2()

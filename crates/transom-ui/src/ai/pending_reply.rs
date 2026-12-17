@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_core::AiRunStage;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use super::stage::stage_label;
+use crate::app::ai::activity::activity_indicator;
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
@@ -63,23 +63,31 @@ fn stage_shows_skeleton(stage: Option<&AiRunStage>) -> bool {
 }
 
 /// 渲染首字前的呼吸骨架行，减少等待空白感；减少动态效果时由动画引擎固定为静态帧。
-fn render_thinking_skeleton(p: &Palette) -> AnyElement {
-    let mut col = v_flex().w_full().pl(rems(space::SM)).gap(px(6.0));
+fn render_thinking_skeleton(p: &Palette, reduce_motion: bool) -> AnyElement {
+    let mut col = v_flex()
+        .w_full()
+        .pl(rems(space::SM))
+        .gap(rems(space::COMPACT));
     for (idx, ratio) in [0.72f32, 0.9, 0.54].into_iter().enumerate() {
-        let id = SharedString::from(format!("ai-pending-skeleton-{idx}"));
-        let bar = div()
+        let base = div()
             .w(relative(ratio))
-            .h(px(9.0))
+            .h(rems(space::SM))
             .rounded(p.radius.sm)
-            .bg(p.tone.primary_subtle)
-            .with_animation(
+            .bg(p.tone.primary_subtle);
+        let bar = if reduce_motion {
+            base.opacity(0.6).into_any_element()
+        } else {
+            let id = SharedString::from(format!("ai-pending-skeleton-{idx}"));
+            base.with_animation(
                 id,
                 Animation::new(Duration::from_millis(1200)).repeat(),
                 move |el, delta| {
                     let wave = (delta * std::f32::consts::PI).sin();
                     el.opacity(0.45 + 0.35 * wave)
                 },
-            );
+            )
+            .into_any_element()
+        };
         col = col.child(bar);
     }
     col.into_any_element()
@@ -195,7 +203,7 @@ impl PendingReplyView {
                 .tooltip(label.clone())
                 .child(
                     h_flex()
-                        .gap(px(4.0))
+                        .gap(rems(space::XS))
                         .items_center()
                         .child(AppIconElement::new(AppIcon::Ui(UiIcon::STOP)).small())
                         .child(label),
@@ -212,6 +220,7 @@ impl Render for PendingReplyView {
             return div().into_any_element();
         }
         let p = Palette::from(cx);
+        let reduce_motion = cx.reduce_motion();
         let elapsed_secs = self
             .started_at
             .map(|started| started.elapsed().as_secs())
@@ -223,9 +232,9 @@ impl Render for PendingReplyView {
             .unwrap_or_else(|| rust_i18n::t!("ai.working_default").to_string());
         let mut header = h_flex()
             .w_full()
-            .gap(px(8.0))
+            .gap(rems(space::SM))
             .items_center()
-            .child(Spinner::new().small().color(p.primary))
+            .child(activity_indicator(reduce_motion, true, p.primary))
             .child(
                 div()
                     .flex_1()
@@ -250,10 +259,10 @@ impl Render for PendingReplyView {
         let mut row = v_flex()
             .w_full()
             .py(rems(space::XS))
-            .gap(px(4.0))
+            .gap(rems(space::XS))
             .child(header);
         if stage_shows_skeleton(self.stage.as_ref()) {
-            row = row.child(render_thinking_skeleton(&p));
+            row = row.child(render_thinking_skeleton(&p, reduce_motion));
         }
         if let Some(hint) = self.render_hint(elapsed_secs, &p) {
             row = row.child(hint);

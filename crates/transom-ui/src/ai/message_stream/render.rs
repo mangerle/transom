@@ -44,6 +44,7 @@ struct VirtualBlockParams<'a> {
     live_elapsed: Option<u64>,
     tool_outputs: ToolOutputSessions,
     details_reveal: Option<WorkGroupReveal>,
+    reduce_motion: bool,
 }
 
 fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
@@ -62,6 +63,7 @@ fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
             palette: params.palette,
             view: params.view,
             tool_outputs: params.tool_outputs,
+            reduce_motion: params.reduce_motion,
         }),
         DisplayBlock::WorkGroup {
             id,
@@ -85,6 +87,7 @@ fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
                     p: params.palette,
                     tool_outputs: params.tool_outputs,
                     details_reveal: params.details_reveal,
+                    reduce_motion: params.reduce_motion,
                 },
                 move |tid, _, cx| {
                     view.update(cx, |_, cx| {
@@ -101,6 +104,7 @@ impl Render for MessageStreamView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::from(cx);
         let p = &p;
+        let reduce_motion = cx.reduce_motion();
         let layout = self.resolve_virtual_window(self.scroll_handle.bounds().size.height);
         self.last_layout = Some(snapshot_from_window(&layout));
 
@@ -161,11 +165,15 @@ impl Render for MessageStreamView {
                 let is_streaming_tail = has_streaming_tail && block_idx + 1 == blocks.len();
                 let details_reveal = if let DisplayBlock::WorkGroup { id, .. } = block {
                     let expanded = expanded_cards.contains(id);
-                    let progress = self.sample_workgroup_reveal(id, expanded, window, cx);
-                    (expanded || progress > 0.001).then(|| WorkGroupReveal {
-                        id: id.clone(),
-                        progress,
-                    })
+                    if reduce_motion {
+                        None
+                    } else {
+                        let progress = self.sample_workgroup_reveal(id, expanded, window, cx);
+                        (expanded || progress > 0.001).then(|| WorkGroupReveal {
+                            id: id.clone(),
+                            progress,
+                        })
+                    }
                 } else {
                     None
                 };
@@ -189,6 +197,7 @@ impl Render for MessageStreamView {
                         live_elapsed,
                         tool_outputs: self.tool_outputs.clone(),
                         details_reveal,
+                        reduce_motion,
                     })
                 };
                 let measure_key = block_key(block, items).to_owned();

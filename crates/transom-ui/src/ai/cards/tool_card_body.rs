@@ -3,12 +3,11 @@
 use std::rc::Rc;
 
 use gpui_kit::base::{h_flex, v_flex};
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, DomainIcon, UiIcon};
 
+use crate::app::ai::activity::activity_indicator;
 use crate::app::ai::cards::ChatItemRenderParams;
 use crate::app::ai::markdown_blocks::CodeBlockCallbacks;
 use crate::app::ai::output_pages::{LIVE_OUTPUT_TAIL_LINES, bounded_output_tail};
@@ -27,6 +26,7 @@ pub(in crate::app::ai) struct LiveToolBoxParams<'a> {
     pub(in crate::app::ai) output: &'a str,
     pub(in crate::app::ai) subagent_task: Option<&'a crate::app::ai::task_bar::UiManagedTask>,
     pub(in crate::app::ai) output_state: &'a ToolOutputState,
+    pub(in crate::app::ai) reduce_motion: bool,
     pub(in crate::app::ai) p: &'a Palette,
 }
 
@@ -40,6 +40,7 @@ pub(in crate::app::ai) fn render_live_tool_box(params: LiveToolBoxParams<'_>) ->
         output,
         subagent_task,
         output_state,
+        reduce_motion,
         p,
     } = params;
     let live_handle = output_state.scroll_handle();
@@ -56,7 +57,7 @@ pub(in crate::app::ai) fn render_live_tool_box(params: LiveToolBoxParams<'_>) ->
         })
         .px(rems(space::SM))
         .py(rems(space::XS))
-        .gap(px(2.0))
+        .gap(rems(space::XXS))
         .rounded(p.radius.md)
         .bg(p.secondary)
         .border_1()
@@ -78,9 +79,9 @@ pub(in crate::app::ai) fn render_live_tool_box(params: LiveToolBoxParams<'_>) ->
     if live_output.trim().is_empty() {
         live_box = live_box.child(
             h_flex()
-                .gap(px(5.0))
+                .gap(rems(space::XS))
                 .items_center()
-                .child(Spinner::new().xsmall().color(p.primary))
+                .child(activity_indicator(reduce_motion, false, p.primary))
                 .child(
                     div()
                         .text_color(p.text.muted)
@@ -133,11 +134,11 @@ pub(in crate::app::ai) fn render_subagent_task_block(
             p.text.muted,
         ),
     };
-    let mut col = v_flex().w_full().gap(px(4.0)).child(
+    let mut col = v_flex().w_full().gap(rems(space::XS)).child(
         h_flex()
             .w_full()
             .px(rems(space::XS))
-            .py(px(4.0))
+            .py(rems(space::XS))
             .justify_between()
             .items_center()
             .rounded(p.radius.sm)
@@ -186,8 +187,8 @@ pub(in crate::app::ai) fn render_compare_equal_banner(p: &Palette) -> AnyElement
     h_flex()
         .w_full()
         .px(rems(space::SM))
-        .py(px(6.0))
-        .gap(px(6.0))
+        .py(rems(space::COMPACT))
+        .gap(rems(space::COMPACT))
         .items_center()
         .rounded(p.radius.sm)
         .bg(p.success.opacity(0.10))
@@ -221,9 +222,9 @@ pub(in crate::app::ai) fn render_subagent_footer_actions(
     let on_s = on_action;
     let followup_btn = h_flex()
         .id(SharedString::from(format!("ai-sub-steer-{id}")))
-        .px(px(6.0))
-        .py(px(2.0))
-        .gap(px(4.0))
+        .px(rems(space::COMPACT))
+        .py(rems(space::XXS))
+        .gap(rems(space::XS))
         .items_center()
         .rounded(p.radius.sm)
         .border_1()
@@ -249,9 +250,9 @@ pub(in crate::app::ai) fn render_subagent_footer_actions(
         .into_any_element();
     let stop_btn = h_flex()
         .id(SharedString::from(format!("ai-sub-stop-{id}")))
-        .px(px(6.0))
-        .py(px(2.0))
-        .gap(px(4.0))
+        .px(rems(space::COMPACT))
+        .py(rems(space::XXS))
+        .gap(rems(space::XS))
         .items_center()
         .rounded(p.radius.sm)
         .border_1()

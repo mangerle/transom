@@ -1,22 +1,16 @@
 //! AI 实时任务清单卡片与底部实时活动状态行。
 
 use gpui_kit::base::{h_flex, v_flex};
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_core::{AiPlanDto, AiPlanStepStatus};
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
-use crate::app::ai::cards::work_group::format_running_focus;
-use crate::app::ai::metrics::format_duration_zh;
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
 /// 实时任务清单卡片渲染参数。
 pub(in crate::app::ai) struct PlanCardParams<'a> {
     pub(in crate::app::ai) plan: Option<&'a AiPlanDto>,
-    pub(in crate::app::ai) focus: Option<&'a str>,
-    pub(in crate::app::ai) elapsed_secs: Option<u64>,
     pub(in crate::app::ai) expanded: bool,
     pub(in crate::app::ai) p: &'a Palette,
 }
@@ -26,13 +20,7 @@ pub(in crate::app::ai) fn render_plan_card(
     params: PlanCardParams<'_>,
     on_toggle_expand: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let PlanCardParams {
-        plan,
-        focus,
-        elapsed_secs,
-        expanded,
-        p,
-    } = params;
+    let PlanCardParams { plan, expanded, p } = params;
     if !expanded {
         return div().into_any_element();
     }
@@ -80,12 +68,12 @@ pub(in crate::app::ai) fn render_plan_card(
                     )
                     .child(
                         h_flex()
-                            .gap(px(6.0))
+                            .gap(rems(space::COMPACT))
                             .items_center()
                             .child(
                                 div()
-                                    .px(px(6.0))
-                                    .py(px(1.0))
+                                    .px(rems(space::COMPACT))
+                                    .py(rems(space::XXS))
                                     .rounded_full()
                                     .bg(p.secondary)
                                     .text_size(rems(typography::CAPTION))
@@ -100,54 +88,12 @@ pub(in crate::app::ai) fn render_plan_card(
             .child(
                 div()
                     .w_full()
-                    .h(px(3.0))
+                    .h(rems(space::XS))
                     .rounded_full()
                     .bg(p.secondary)
                     .overflow_hidden()
                     .child(div().h_full().w(relative(ratio)).bg(p.primary)),
             );
-
-        if let Some(focus) = focus.map(str::trim).filter(|focus| !focus.is_empty()) {
-            let elapsed = elapsed_secs
-                .filter(|secs| *secs > 0)
-                .map(|secs| format_duration_zh(secs.saturating_mul(1000)))
-                .unwrap_or_default();
-            let mut status_row = h_flex()
-                .w_full()
-                .gap(px(6.0))
-                .items_center()
-                .child(
-                    div()
-                        .w(px(14.0))
-                        .h(px(14.0))
-                        .rounded_full()
-                        .bg(p.tone.primary_subtle)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(Spinner::new().xsmall().color(p.primary)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(rems(typography::CAPTION))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.foreground)
-                        .child(format_running_focus(focus)),
-                );
-            if !elapsed.is_empty() {
-                status_row = status_row.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(rems(typography::CAPTION))
-                        .text_color(p.text.muted)
-                        .child(elapsed),
-                );
-            }
-            card = card.child(status_row);
-        }
 
         for step in &plan.steps {
             let (icon, icon_color, text_color, weight) = match step.status {

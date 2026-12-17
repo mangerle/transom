@@ -53,7 +53,7 @@ pub(in crate::app::ai) fn render_queued_messages_card(
     let mut card = v_flex()
         .w_full()
         .p(rems(space::XS))
-        .gap(px(4.0))
+        .gap(rems(space::XS))
         .rounded(p.radius.md)
         .bg(p.surface.floating)
         .border_1()
@@ -62,10 +62,10 @@ pub(in crate::app::ai) fn render_queued_messages_card(
             h_flex()
                 .id("ai-queue-header")
                 .w_full()
-                .px(px(4.0))
+                .px(rems(space::XS))
                 .justify_between()
                 .items_center()
-                .gap(px(6.0))
+                .gap(rems(space::COMPACT))
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.state.run.queue_expanded = !this.state.run.queue_expanded;
@@ -74,7 +74,7 @@ pub(in crate::app::ai) fn render_queued_messages_card(
                 .child(
                     h_flex()
                         .flex_1()
-                        .gap(px(6.0))
+                        .gap(rems(space::COMPACT))
                         .items_center()
                         .overflow_hidden()
                         .child(
@@ -86,8 +86,8 @@ pub(in crate::app::ai) fn render_queued_messages_card(
                         )
                         .child(
                             div()
-                                .px(px(6.0))
-                                .py(px(1.0))
+                                .px(rems(space::COMPACT))
+                                .py(rems(space::XXS))
                                 .rounded_full()
                                 .bg(p.secondary)
                                 .text_size(rems(typography::CAPTION))
@@ -130,11 +130,11 @@ pub(in crate::app::ai) fn render_queued_messages_card(
                 h_flex()
                     .id(("ai-queued-row", idx))
                     .w_full()
-                    .px(px(6.0))
-                    .py(px(3.0))
+                    .px(rems(space::COMPACT))
+                    .py(rems(space::XS))
                     .justify_between()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(rems(space::COMPACT))
                     .rounded(p.radius.sm)
                     .hover(|s| s.bg(p.secondary))
                     .child(
@@ -148,7 +148,7 @@ pub(in crate::app::ai) fn render_queued_messages_card(
                     .child(
                         h_flex()
                             .flex_shrink_0()
-                            .gap(px(2.0))
+                            .gap(rems(space::XXS))
                             .items_center()
                             .child(
                                 Button::new(("ai-q-send", idx))

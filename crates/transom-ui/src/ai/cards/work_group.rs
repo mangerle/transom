@@ -4,11 +4,10 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::base::{MotionReveal, h_flex, v_flex};
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
+use crate::app::ai::activity::activity_indicator;
 use crate::app::ai::cards::{ChatItemCallbacks, ChatItemRenderParams, render_chat_item};
 use crate::app::ai::markdown_blocks::CodeBlockCallbacks;
 use crate::app::ai::metrics::format_duration_zh;
@@ -44,6 +43,7 @@ pub(in crate::app::ai) struct WorkGroupParams<'a> {
     pub(in crate::app::ai) p: &'a Palette,
     pub(in crate::app::ai) tool_outputs: ToolOutputSessions,
     pub(in crate::app::ai) details_reveal: Option<WorkGroupReveal>,
+    pub(in crate::app::ai) reduce_motion: bool,
 }
 
 /// 渲染可折叠的中间工作块（运行中显示实时进度条，完成后折叠为单行摘要）。
@@ -99,7 +99,7 @@ pub(in crate::app::ai) fn render_work_group(
         .id(SharedString::from(format!("ai-wg-{}", params.id)))
         .w_full()
         .px(rems(space::SM))
-        .py(px(5.0))
+        .py(rems(space::XS))
         .gap(rems(space::XS))
         .justify_between()
         .items_center()
@@ -122,15 +122,15 @@ pub(in crate::app::ai) fn render_work_group(
     let mut left_head = h_flex()
         .flex_1()
         .min_w_0()
-        .gap(px(6.0))
+        .gap(rems(space::COMPACT))
         .items_center()
         .overflow_hidden();
     if params.in_progress {
-        left_head = left_head.child(
-            div()
-                .flex_shrink_0()
-                .child(Spinner::new().small().color(p.primary)),
-        );
+        left_head = left_head.child(div().flex_shrink_0().child(activity_indicator(
+            params.reduce_motion,
+            true,
+            p.primary,
+        )));
     } else {
         let dot_color = if stats.failed > 0 {
             p.danger
@@ -140,8 +140,8 @@ pub(in crate::app::ai) fn render_work_group(
         left_head = left_head.child(
             div()
                 .flex_shrink_0()
-                .w(px(6.0))
-                .h(px(6.0))
+                .w(rems(space::COMPACT))
+                .h(rems(space::COMPACT))
                 .rounded_full()
                 .bg(dot_color),
         );
@@ -168,18 +168,18 @@ pub(in crate::app::ai) fn render_work_group(
     );
 
     if stats.total > 0 {
-        header = header.child(render_work_group_stats(&stats, p));
+        header = header.child(render_work_group_stats(&stats, params.reduce_motion, p));
     }
 
-    let mut wrapper = v_flex().w_full().gap(px(4.0)).child(header);
+    let mut wrapper = v_flex().w_full().gap(rems(space::XS)).child(header);
     let reveal = params.details_reveal.as_ref();
     if expanded || reveal.is_some() {
         let mut details = v_flex()
             .w_full()
-            .ml(px(8.0))
+            .ml(rems(space::SM))
             .pl(rems(space::SM))
-            .py(px(3.0))
-            .gap(px(4.0))
+            .py(rems(space::XS))
+            .gap(rems(space::XS))
             .border_l_2()
             .border_color(if params.in_progress {
                 p.primary.opacity(0.32)
@@ -190,8 +190,8 @@ pub(in crate::app::ai) fn render_work_group(
             details = details.child(
                 h_flex()
                     .px(rems(space::XS))
-                    .py(px(2.0))
-                    .gap(px(6.0))
+                    .py(rems(space::XXS))
+                    .gap(rems(space::COMPACT))
                     .items_center()
                     .child(
                         div()
@@ -227,6 +227,7 @@ pub(in crate::app::ai) fn render_work_group(
                     show_model_meta: false,
                     p,
                     tool_outputs: params.tool_outputs.clone(),
+                    reduce_motion: params.reduce_motion,
                 },
                 ChatItemCallbacks {
                     on_toggle_expand: Rc::new(move |w, cx| t(cid.clone(), w, cx)),
@@ -253,14 +254,17 @@ pub(in crate::app::ai) fn render_work_group(
 }
 
 /// 渲染工作组实时成功、失败与运行中计数徽标。
-fn render_work_group_stats(stats: &WorkGroupStats, p: &Palette) -> AnyElement {
-    let mut row = h_flex().flex_shrink_0().gap(px(6.0)).items_center();
+fn render_work_group_stats(stats: &WorkGroupStats, reduce_motion: bool, p: &Palette) -> AnyElement {
+    let mut row = h_flex()
+        .flex_shrink_0()
+        .gap(rems(space::COMPACT))
+        .items_center();
     if stats.running > 0 {
         row = row.child(
             h_flex()
-                .gap(px(3.0))
+                .gap(rems(space::XS))
                 .items_center()
-                .child(Spinner::new().xsmall().color(p.primary))
+                .child(activity_indicator(reduce_motion, false, p.primary))
                 .child(
                     div()
                         .text_size(rems(typography::CAPTION))
@@ -275,7 +279,7 @@ fn render_work_group_stats(stats: &WorkGroupStats, p: &Palette) -> AnyElement {
     if stats.succeeded > 0 {
         row = row.child(
             h_flex()
-                .gap(px(3.0))
+                .gap(rems(space::XS))
                 .items_center()
                 .child(
                     div()
@@ -295,7 +299,7 @@ fn render_work_group_stats(stats: &WorkGroupStats, p: &Palette) -> AnyElement {
     if stats.failed > 0 {
         row = row.child(
             h_flex()
-                .gap(px(3.0))
+                .gap(rems(space::XS))
                 .items_center()
                 .child(
                     div()

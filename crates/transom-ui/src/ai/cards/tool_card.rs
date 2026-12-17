@@ -6,10 +6,10 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, DomainIcon, UiIcon};
 
+use crate::app::ai::activity::activity_indicator;
 use crate::app::ai::cards::{ChatItemCallbacks, ChatItemRenderParams};
 use crate::app::ai::state::UiChatItem;
 use crate::app::ai::tool_card_body::{
@@ -62,8 +62,8 @@ pub(in crate::app::ai) fn render_tool_card(
         .id(SharedString::from(format!("ai-tool-{id}")))
         .w_full()
         .px(rems(space::XS))
-        .py(px(3.0))
-        .gap(px(6.0))
+        .py(rems(space::XS))
+        .gap(rems(space::COMPACT))
         .items_center()
         .justify_between()
         .rounded(p.radius.sm)
@@ -74,13 +74,13 @@ pub(in crate::app::ai) fn render_tool_card(
             h_flex()
                 .flex_1()
                 .min_w_0()
-                .gap(px(6.0))
+                .gap(rems(space::COMPACT))
                 .items_center()
                 .overflow_hidden()
                 .child(if *running {
                     div()
                         .flex_shrink_0()
-                        .child(Spinner::new().small().color(p.primary))
+                        .child(activity_indicator(params.reduce_motion, true, p.primary))
                         .into_any_element()
                 } else {
                     div()
@@ -107,13 +107,16 @@ pub(in crate::app::ai) fn render_tool_card(
                 }),
         );
 
-    let mut right = h_flex().flex_shrink_0().gap(px(6.0)).items_center();
+    let mut right = h_flex()
+        .flex_shrink_0()
+        .gap(rems(space::COMPACT))
+        .items_center();
     let trimmed_host = host_label.trim();
     if !trimmed_host.is_empty() && trimmed_host != rust_i18n::t!("ai.scope_global_label").as_ref() {
         right = right.child(
             div()
-                .px(px(5.0))
-                .py(px(1.0))
+                .px(rems(space::XS))
+                .py(rems(space::XXS))
                 .rounded(p.radius.sm)
                 .bg(p.secondary)
                 .text_size(rems(typography::CAPTION))
@@ -138,8 +141,8 @@ pub(in crate::app::ai) fn render_tool_card(
     if *running {
         right = right.child(
             div()
-                .px(px(5.0))
-                .py(px(1.0))
+                .px(rems(space::XS))
+                .py(rems(space::XXS))
                 .rounded_full()
                 .bg(p.tone.primary_subtle)
                 .text_size(rems(typography::CAPTION))
@@ -188,6 +191,7 @@ pub(in crate::app::ai) fn render_tool_card(
                 output,
                 subagent_task: params.subagent_task,
                 output_state: &output_state,
+                reduce_motion: params.reduce_motion,
                 p,
             }));
         }
@@ -199,7 +203,7 @@ pub(in crate::app::ai) fn render_tool_card(
     } else {
         format!("{tool_name} · {host_label}")
     };
-    let mut actions = h_flex().gap(px(4.0)).items_center();
+    let mut actions = h_flex().gap(rems(space::XS)).items_center();
     if !output.trim().is_empty() {
         let out_key = format!("tool-out-{id}");
         let is_copied = params.copied_key == Some(out_key.as_str());
@@ -257,7 +261,7 @@ pub(in crate::app::ai) fn render_tool_card(
         })
         .px(rems(space::SM))
         .py(rems(space::XS))
-        .gap(px(4.0))
+        .gap(rems(space::XS))
         .font_family("monospace")
         .text_size(rems(typography::CAPTION));
     if is_cmd && !summary.trim().is_empty() {
@@ -323,7 +327,7 @@ pub(in crate::app::ai) fn render_tool_card(
             h_flex()
                 .w_full()
                 .px(rems(space::SM))
-                .py(px(4.5))
+                .py(rems(space::XS))
                 .bg(p.surface.faint)
                 .justify_between()
                 .items_center()
@@ -349,11 +353,11 @@ pub(in crate::app::ai) fn render_tool_card(
             let mut footer = h_flex()
                 .w_full()
                 .px(rems(space::SM))
-                .py(px(4.0))
+                .py(rems(space::XS))
                 .justify_between()
                 .items_center()
-                .gap(px(6.0));
-            let mut left_actions = h_flex().items_center().gap(px(6.0));
+                .gap(rems(space::COMPACT));
+            let mut left_actions = h_flex().items_center().gap(rems(space::COMPACT));
             if *ok
                 && let (Some(target_path), Some(backup_path)) =
                     (revert_target_path.as_ref(), revert_backup_path.as_ref())
@@ -365,9 +369,9 @@ pub(in crate::app::ai) fn render_tool_card(
                 left_actions = left_actions.child(
                     h_flex()
                         .id(SharedString::from(format!("ai-tool-revert-{id}")))
-                        .px(px(6.0))
-                        .py(px(2.0))
-                        .gap(px(4.0))
+                        .px(rems(space::COMPACT))
+                        .py(rems(space::XXS))
+                        .gap(rems(space::XS))
                         .items_center()
                         .rounded(p.radius.sm)
                         .border_1()
@@ -401,9 +405,9 @@ pub(in crate::app::ai) fn render_tool_card(
                 left_actions = left_actions.child(
                     h_flex()
                         .id(SharedString::from(format!("ai-tool-jump-{id}")))
-                        .px(px(6.0))
-                        .py(px(2.0))
-                        .gap(px(4.0))
+                        .px(rems(space::COMPACT))
+                        .py(rems(space::XXS))
+                        .gap(rems(space::XS))
                         .items_center()
                         .rounded(p.radius.sm)
                         .border_1()
@@ -441,7 +445,7 @@ pub(in crate::app::ai) fn render_tool_card(
             footer.child(
                 h_flex()
                     .items_center()
-                    .gap(px(4.0))
+                    .gap(rems(space::XS))
                     .child(
                         div()
                             .text_color(status_color)

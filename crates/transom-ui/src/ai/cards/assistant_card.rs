@@ -5,11 +5,11 @@ use std::rc::Rc;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement};
 
 use super::{ChatItemCallbacks, ChatItemRenderParams, copy_icon_and_tip};
+use crate::app::ai::activity::activity_indicator;
 use crate::app::ai::markdown_blocks::{
     MarkdownRenderParams, MarkdownSegment, render_markdown_content,
 };
@@ -26,6 +26,7 @@ pub(super) struct AssistantMessageParams<'a> {
     pub(super) streaming: bool,
     pub(super) show_streaming_hint: bool,
     pub(super) show_model_meta: bool,
+    pub(super) reduce_motion: bool,
 }
 
 pub(super) fn render_assistant_message(
@@ -42,6 +43,7 @@ pub(super) fn render_assistant_message(
         streaming,
         show_streaming_hint,
         show_model_meta,
+        reduce_motion,
     } = msg;
     let p = params.p;
     let content = render_markdown_content(MarkdownRenderParams {
@@ -54,7 +56,7 @@ pub(super) fn render_assistant_message(
         callbacks: &callbacks.code,
     });
     if streaming {
-        return render_streaming_assistant_shell(content, show_streaming_hint, p);
+        return render_streaming_assistant_shell(content, show_streaming_hint, reduce_motion, p);
     }
     let mut col = v_flex()
         .w_full()
@@ -62,12 +64,12 @@ pub(super) fn render_assistant_message(
         .gap(rems(space::XS))
         .child(content);
     {
-        let mut meta_bar = h_flex().gap(px(8.0)).items_center();
+        let mut meta_bar = h_flex().gap(rems(space::SM)).items_center();
         if show_model_meta && let Some(m) = model {
             meta_bar = meta_bar.child(
                 div()
-                    .px(px(6.0))
-                    .py(px(1.5))
+                    .px(rems(space::COMPACT))
+                    .py(rems(space::XXS))
                     .rounded(p.radius.sm)
                     .bg(p.surface.faint)
                     .text_size(rems(typography::CAPTION))
@@ -93,7 +95,7 @@ pub(super) fn render_assistant_message(
         col = col.child(
             h_flex()
                 .w_full()
-                .pt(px(2.0))
+                .pt(rems(space::XXS))
                 .justify_between()
                 .items_center()
                 .child(meta_bar)
@@ -121,6 +123,7 @@ pub(super) fn render_assistant_message(
 pub(in crate::app::ai) fn render_streaming_assistant_shell(
     content: AnyElement,
     show_hint: bool,
+    reduce_motion: bool,
     p: &Palette,
 ) -> AnyElement {
     let mut col = v_flex()
@@ -131,19 +134,19 @@ pub(in crate::app::ai) fn render_streaming_assistant_shell(
     if show_hint {
         col = col.child(
             h_flex()
-                .pt(px(4.0))
-                .gap(px(6.0))
+                .pt(rems(space::XS))
+                .gap(rems(space::COMPACT))
                 .items_center()
                 .child(
                     div()
-                        .w(px(14.0))
-                        .h(px(14.0))
+                        .w(rems(space::MD))
+                        .h(rems(space::MD))
                         .rounded_full()
                         .bg(p.tone.primary_subtle)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(Spinner::new().small().color(p.primary)),
+                        .child(activity_indicator(reduce_motion, true, p.primary)),
                 )
                 .child(
                     div()

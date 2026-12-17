@@ -40,6 +40,7 @@ pub(in crate::app::ai) struct SingleBlockRenderParams<'a> {
     pub(in crate::app::ai) palette: &'a Palette,
     pub(in crate::app::ai) view: Entity<MessageStreamView>,
     pub(in crate::app::ai) tool_outputs: ToolOutputSessions,
+    pub(in crate::app::ai) reduce_motion: bool,
 }
 
 /// 渲染消息流中的单条独立条目并应用组间间距。
@@ -60,6 +61,7 @@ pub(in crate::app::ai) fn render_single_stream_block(
         palette: p,
         view,
         tool_outputs,
+        reduce_motion,
     } = params;
     let item = &items[item_index];
     let cid = chat_item_id(item).to_owned();
@@ -88,6 +90,7 @@ pub(in crate::app::ai) fn render_single_stream_block(
             show_model_meta: true,
             p,
             tool_outputs,
+            reduce_motion,
         },
         ChatItemCallbacks {
             on_toggle_expand: Rc::new(move |_, cx| {
@@ -122,7 +125,11 @@ pub(in crate::app::ai) fn render_single_stream_block(
             .child(item_el)
             .into_any_element()
     } else if after_work_group {
-        div().w_full().pt(px(4.0)).child(item_el).into_any_element()
+        div()
+            .w_full()
+            .pt(rems(space::XS))
+            .child(item_el)
+            .into_any_element()
     } else {
         item_el
     }
@@ -217,7 +224,7 @@ pub(in crate::app::ai) fn render_status_banner(
         AiStatusBanner::Cancelled(_) => p.stroke.subtle,
         _ => color,
     };
-    let mut text_col = v_flex().flex_1().min_w_0().gap(px(2.0)).child(
+    let mut text_col = v_flex().flex_1().min_w_0().gap(rems(space::XXS)).child(
         div()
             .text_size(rems(typography::CAPTION))
             .font_weight(FontWeight::MEDIUM)
@@ -237,7 +244,7 @@ pub(in crate::app::ai) fn render_status_banner(
         .min_w_0()
         .px(rems(space::SM))
         .py(rems(space::XS))
-        .gap(px(6.0))
+        .gap(rems(space::COMPACT))
         .items_start()
         .rounded(p.radius.md)
         .bg(if matches!(banner, AiStatusBanner::Cancelled(_)) {
@@ -250,7 +257,7 @@ pub(in crate::app::ai) fn render_status_banner(
         .child(
             div()
                 .flex_shrink_0()
-                .mt(px(2.0))
+                .mt(rems(space::XXS))
                 .text_color(color)
                 .child(AppIconElement::new(AppIcon::Ui(icon)).small()),
         )
@@ -264,7 +271,7 @@ pub(in crate::app::ai) fn render_status_banner(
                 .small()
                 .child(
                     h_flex()
-                        .gap(px(4.0))
+                        .gap(rems(space::XS))
                         .items_center()
                         .child(AppIconElement::new(AppIcon::Ui(UiIcon::RUN)).small())
                         .child(rust_i18n::t!("ai.continue_after_pause").to_string()),

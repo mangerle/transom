@@ -41,8 +41,8 @@ mod view_overlays;
 mod view_state;
 
 use cards::{
-    approval, bulk_matrix, choice_card, diff_view, output_pager, plan_card, queue_card, tool_card,
-    tool_card_body, tool_output_scroll, work_group, work_group_summary,
+    activity, approval, bulk_matrix, choice_card, diff_view, output_pager, plan_card, queue_card,
+    tool_card, tool_card_body, tool_output_scroll, work_group, work_group_summary,
 };
 use composer::{
     acp_banner, attachments, composer_triggers, context_popup, mention_menu, mode_popup, popups,

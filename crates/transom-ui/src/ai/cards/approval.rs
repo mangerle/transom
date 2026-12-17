@@ -48,7 +48,7 @@ pub(in crate::app::ai) fn render_approval_card(
                 .child(
                     h_flex()
                         .flex_1()
-                        .gap(px(6.0))
+                        .gap(rems(space::COMPACT))
                         .items_center()
                         .overflow_hidden()
                         .child(
@@ -59,8 +59,8 @@ pub(in crate::app::ai) fn render_approval_card(
                         )
                         .child(
                             div()
-                                .px(px(6.0))
-                                .py(px(1.0))
+                                .px(rems(space::COMPACT))
+                                .py(rems(space::XXS))
                                 .rounded_full()
                                 .bg(p.secondary)
                                 .text_size(rems(typography::CAPTION))
@@ -114,7 +114,7 @@ pub(in crate::app::ai) fn render_approval_card(
         card = card.child(
             div()
                 .px(rems(space::XS))
-                .py(px(4.0))
+                .py(rems(space::XS))
                 .rounded(p.radius.sm)
                 .bg(p.secondary)
                 .border_1()

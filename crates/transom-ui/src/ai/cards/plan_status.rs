@@ -7,7 +7,7 @@ use transom_core::{AiPlanDto, AiPlanStepStatus};
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use crate::palette::Palette;
-use crate::theme::tokens::{space, typography};
+use crate::theme::tokens::{control, space, typography};
 
 /// 渲染消息流底部居中的“滚动到最底部”悬浮按钮；运行中向上阅读且有新进展时显示明确提示。
 pub(in crate::app::ai) fn render_scroll_bottom_button(
@@ -58,11 +58,14 @@ pub(in crate::app::ai) fn render_scroll_bottom_button(
                     .child(AppIconElement::new(AppIcon::Ui(UiIcon::DOWN)).small()),
             );
     } else {
-        button = button.w(px(30.0)).h(px(30.0)).child(
-            div()
-                .text_color(p.foreground)
-                .child(AppIconElement::new(AppIcon::Ui(UiIcon::DOWN)).small()),
-        );
+        button = button
+            .w(rems(control::ICON_BUTTON))
+            .h(rems(control::ICON_BUTTON))
+            .child(
+                div()
+                    .text_color(p.foreground)
+                    .child(AppIconElement::new(AppIcon::Ui(UiIcon::DOWN)).small()),
+            );
     }
     h_flex()
         .absolute()
@@ -77,7 +80,6 @@ pub(in crate::app::ai) fn render_scroll_bottom_button(
 /// 输入栏上方并排极简胶囊条的渲染参数。
 pub(in crate::app::ai) struct StatusPillsParams<'a> {
     pub(in crate::app::ai) plan: Option<&'a AiPlanDto>,
-    pub(in crate::app::ai) focus: Option<&'a str>,
     pub(in crate::app::ai) plan_expanded: bool,
     pub(in crate::app::ai) running_tasks_count: usize,
     pub(in crate::app::ai) tasks_expanded: bool,
@@ -92,14 +94,12 @@ pub(in crate::app::ai) fn render_status_pills_row(
 ) -> Option<AnyElement> {
     let StatusPillsParams {
         plan,
-        focus,
         plan_expanded,
         running_tasks_count,
         tasks_expanded,
         p,
     } = params;
-    let has_plan_pill =
-        plan.is_some_and(|pl| !pl.steps.is_empty()) || focus.is_some_and(|f| !f.trim().is_empty());
+    let has_plan_pill = plan.is_some_and(|pl| !pl.steps.is_empty());
     let has_task_pill = running_tasks_count > 0;
     if !has_plan_pill && !has_task_pill {
         return None;
@@ -136,22 +136,14 @@ pub(in crate::app::ai) fn render_status_pills_row(
             }
             None => (0, 0, 0, 15.0),
         };
-        let label = if total > 0 {
-            rust_i18n::t!("ai.plan_steps_summary", done = current_phase, total = total).to_string()
-        } else {
-            focus
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| rust_i18n::t!("ai.plan_title").to_string())
-        };
-        let summary_text = if total > 0 {
-            plan.and_then(|pl| {
+        let label =
+            rust_i18n::t!("ai.plan_steps_summary", done = current_phase, total = total).to_string();
+        let summary_text = plan
+            .and_then(|pl| {
                 pl.steps
                     .iter()
                     .find(|s| s.status == AiPlanStepStatus::InProgress)
                     .map(|s| s.text.as_str())
-                    .or(focus)
                     .or(pl.title.as_deref())
                     .or_else(|| {
                         pl.steps
@@ -163,15 +155,12 @@ pub(in crate::app::ai) fn render_status_pills_row(
             })
             .map(str::trim)
             .filter(|s| !s.is_empty() && *s != label.as_str())
-            .map(str::to_owned)
-        } else {
-            None
-        };
+            .map(str::to_owned);
 
         let mut left_group = h_flex()
             .flex_1()
             .min_w_0()
-            .gap(px(6.0))
+            .gap(rems(space::COMPACT))
             .items_center()
             .overflow_hidden()
             .child(
@@ -219,7 +208,7 @@ pub(in crate::app::ai) fn render_status_pills_row(
             .flex_1()
             .min_w_0()
             .px(rems(space::SM))
-            .py(px(6.0))
+            .py(rems(space::COMPACT))
             .gap(rems(space::XS))
             .justify_between()
             .items_center()
@@ -248,7 +237,7 @@ pub(in crate::app::ai) fn render_status_pills_row(
         row = row.child(
             div()
                 .w(px(1.0))
-                .h(px(14.0))
+                .h(rems(space::MD))
                 .flex_shrink_0()
                 .bg(p.divider(p.border)),
         );
@@ -262,8 +251,8 @@ pub(in crate::app::ai) fn render_status_pills_row(
             .flex_1()
             .min_w_0()
             .px(rems(space::SM))
-            .py(px(6.0))
-            .gap(px(6.0))
+            .py(rems(space::COMPACT))
+            .gap(rems(space::COMPACT))
             .justify_between()
             .items_center()
             .cursor_pointer()
@@ -278,7 +267,7 @@ pub(in crate::app::ai) fn render_status_pills_row(
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(6.0))
+                    .gap(rems(space::COMPACT))
                     .items_center()
                     .overflow_hidden()
                     .child(

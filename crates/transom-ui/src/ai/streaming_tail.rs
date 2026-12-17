@@ -207,6 +207,7 @@ impl Render for StreamingTailView {
             render_streaming_assistant_shell(
                 self.streaming_markdown.clone().into_any_element(),
                 self.show_streaming_hint,
+                cx.reduce_motion(),
                 &p,
             )
         } else {
@@ -223,6 +224,7 @@ impl Render for StreamingTailView {
                     show_model_meta: true,
                     p: &p,
                     tool_outputs: ToolOutputSessions::default(),
+                    reduce_motion: cx.reduce_motion(),
                 },
                 callbacks,
             )
