@@ -183,7 +183,7 @@ impl AiAssistantView {
         if let Some(model) = self.state.run.background_streams.remove(&run.run_id) {
             self.message_stream
                 .update(cx, |stream, cx| stream.restore_model(model, cx));
-            self.sync_message_stream(true, true, cx);
+            self.restore_running_conversation_view(cx);
             cx.notify();
             return true;
         }

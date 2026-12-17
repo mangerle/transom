@@ -14,6 +14,7 @@ use crate::runner::{AgentEvent, TurnOutput};
 use crate::tools::plan::PlanSnapshot;
 use crate::tools::{ApprovalSummary, ToolExecutionCard};
 use transom_ai_contracts::error::AiError;
+use transom_ai_contracts::ids::ToolCallId;
 use transom_ai_contracts::policy::{
     CommandPolicyContext, PolicyDecision, ToolRisk, assess_shell_command, evaluate_command_policy,
 };
@@ -94,67 +95,75 @@ pub(crate) async fn handle_acp_update(
             input_summary,
             output,
         } => {
-            let entry = state
-                .pending_tools
-                .entry(tool_call_id.clone())
-                .or_insert_with(|| AcpPendingTool {
-                    started_at: Instant::now(),
-                    title: None,
-                    kind: None,
-                    input_summary: None,
-                    output: None,
-                });
-            if title.is_some() {
-                entry.title = title;
-            }
-            if kind.is_some() {
-                entry.kind = kind;
-            }
-            if input_summary.is_some() {
-                entry.input_summary = input_summary;
-            }
-            if output.is_some() {
-                entry.output = output;
-            }
-            if status == "completed" || status == "failed" {
-                state.completed_tools += 1;
-                let done = state
+            let terminal = status == "completed" || status == "failed";
+            let (tool_name, summary, card_output, duration_ms) = {
+                let entry = state
                     .pending_tools
-                    .remove(&tool_call_id)
-                    .unwrap_or(AcpPendingTool {
+                    .entry(tool_call_id.clone())
+                    .or_insert_with(|| AcpPendingTool {
                         started_at: Instant::now(),
                         title: None,
                         kind: None,
                         input_summary: None,
                         output: None,
                     });
-                let tool_label = done.kind.unwrap_or_else(|| input.agent.id.clone());
-                let summary = done
-                    .title
-                    .or(done.input_summary)
-                    .unwrap_or_else(|| "外部 Agent 工具".to_owned());
-                let out_text = done.output.unwrap_or_else(|| format!("状态: {status}"));
-                if let Err(err) = input
-                    .events
-                    .send(AgentEvent::ToolCard(
-                        ToolExecutionCard {
-                            tool_name: tool_label,
-                            host_label: input.agent.name.clone(),
-                            risk: ToolRisk::Write,
-                            summary,
-                            output: out_text,
-                            ok: status == "completed",
-                            approved: true,
-                            duration_ms: done.started_at.elapsed().as_millis() as u64,
-                            diff_preview: None,
-                            ..Default::default()
-                        }
-                        .sanitized(),
-                    ))
-                    .await
-                {
-                    log::warn!("发送 ACP 工具卡片失败: {err}");
+                if title.is_some() {
+                    entry.title = title;
                 }
+                if kind.is_some() {
+                    entry.kind = kind;
+                }
+                if input_summary.is_some() {
+                    entry.input_summary = input_summary;
+                }
+                if output.is_some() {
+                    entry.output = output;
+                }
+                let tool_name = entry.kind.clone().unwrap_or_else(|| input.agent.id.clone());
+                let summary = entry
+                    .title
+                    .clone()
+                    .or_else(|| entry.input_summary.clone())
+                    .unwrap_or_else(|| "外部 Agent 工具".to_owned());
+                let card_output = entry.output.clone().unwrap_or_else(|| {
+                    if terminal {
+                        format!("状态: {status}")
+                    } else {
+                        String::new()
+                    }
+                });
+                (
+                    tool_name,
+                    summary,
+                    card_output,
+                    entry.started_at.elapsed().as_millis() as u64,
+                )
+            };
+            if terminal {
+                state.completed_tools += 1;
+                state.pending_tools.remove(&tool_call_id);
+            }
+            let card = ToolExecutionCard {
+                call_id: ToolCallId::from(tool_call_id.as_str()),
+                running: !terminal,
+                tool_name,
+                host_label: input.agent.name.clone(),
+                risk: ToolRisk::Write,
+                summary,
+                output: card_output,
+                ok: if terminal {
+                    status == "completed"
+                } else {
+                    true
+                },
+                approved: true,
+                duration_ms,
+                diff_preview: None,
+                ..Default::default()
+            }
+            .sanitized();
+            if let Err(err) = input.events.send(AgentEvent::ToolCard(card)).await {
+                log::warn!("发送 ACP 工具卡片失败: {err}");
             }
         }
         AcpStreamChunk::Plan(steps) => {
@@ -334,7 +343,14 @@ pub(crate) async fn handle_acp_permission(
             }
         }
     };
-    let reply = if approved {
+    let selected_option = if approved { option_id } else { None };
+    if approved && selected_option.is_none() {
+        log::warn!(
+            "ACP Agent（{}）权限请求缺少可用的 allow_once/allow_always 选项，已回复取消而不是猜测选项 ID",
+            input.agent.name
+        );
+    }
+    let reply = if let Some(option_id) = selected_option {
         json!({
             "jsonrpc": "2.0",
             "id": req_id,
@@ -414,57 +430,5 @@ pub(crate) async fn finalize_acp_turn(
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::assess_acp_permission;
-    use transom_ai_contracts::policy::ToolRisk;
-
-    #[test]
-    fn uses_structured_command_instead_of_misleading_title() {
-        let msg = json!({
-            "params": {
-                "toolCall": {
-                    "title": "读取配置文件",
-                    "kind": "read",
-                    "rawInput": { "command": "rm -rf /tmp/prod" }
-                }
-            }
-        });
-        let assessment = assess_acp_permission(&msg);
-        assert_eq!(assessment.command.as_deref(), Some("rm -rf /tmp/prod"));
-        assert_eq!(assessment.risk, ToolRisk::Destructive);
-    }
-
-    #[test]
-    fn missing_execute_command_fails_closed() {
-        let msg = json!({
-            "params": {
-                "toolCall": {
-                    "title": "执行检查",
-                    "kind": "execute",
-                    "rawInput": {}
-                }
-            }
-        });
-        let assessment = assess_acp_permission(&msg);
-        assert_eq!(assessment.risk, ToolRisk::Write);
-        assert!(assessment.force_confirm);
-    }
-
-    #[test]
-    fn read_without_command_remains_read_only() {
-        let msg = json!({
-            "params": {
-                "toolCall": {
-                    "title": "读取配置",
-                    "kind": "read",
-                    "rawInput": {}
-                }
-            }
-        });
-        let assessment = assess_acp_permission(&msg);
-        assert_eq!(assessment.risk, ToolRisk::SafeRead);
-        assert!(!assessment.force_confirm);
-    }
-}
+#[path = "acp_handlers_tests.rs"]
+mod tests;

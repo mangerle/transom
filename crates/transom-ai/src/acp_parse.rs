@@ -163,28 +163,45 @@ pub(crate) fn parse_acp_update(params: &Value) -> Option<AcpStreamChunk> {
     }
 }
 
-/// 从 ACP `session/request_permission` 的候选项中优先挑选自动批准选项 ID。
-pub(crate) fn pick_acp_allow_option(options: Option<&Value>) -> String {
-    if let Some(arr) = options.and_then(Value::as_array) {
-        for preferred in ["allow_always", "allow_once"] {
-            if let Some(id) = arr
-                .iter()
-                .find(|o| o.get("kind").and_then(Value::as_str) == Some(preferred))
-                .and_then(|o| o.get("optionId"))
-                .and_then(Value::as_str)
-            {
-                return id.to_owned();
-            }
-        }
-        if let Some(id) = arr
-            .first()
-            .and_then(|o| o.get("optionId"))
+/// 从 ACP `session/request_permission` 的候选项中挑选明确的允许选项 ID。
+///
+/// 设计原理（Why）：ACP 选项顺序和 ID 由外部 Agent 决定，不能把第一个选项或
+/// 字面量 `"allow"` 当兜底；只有明确标注为 `allow_once` 或 `allow_always` 且
+/// 携带非空字符串 `optionId` 的选项才允许使用，选项缺失、重复或畸形时返回
+/// `None`，由调用方回复取消。
+pub(crate) fn pick_acp_allow_option(options: Option<&Value>) -> Option<String> {
+    let arr = options?.as_array()?;
+    if arr.is_empty() {
+        return None;
+    }
+    let mut ids = Vec::with_capacity(arr.len());
+    for option in arr {
+        let id = option
+            .get("optionId")
             .and_then(Value::as_str)
-        {
-            return id.to_owned();
+            .map(str::trim)
+            .filter(|id| !id.is_empty())?;
+        if ids.contains(&id) {
+            return None;
+        }
+        ids.push(id);
+    }
+    for preferred in ["allow_once", "allow_always"] {
+        let matches: Vec<&str> = arr
+            .iter()
+            .zip(ids.iter())
+            .filter_map(|(option, id)| {
+                (option.get("kind").and_then(Value::as_str) == Some(preferred)).then_some(*id)
+            })
+            .collect();
+        if matches.len() == 1 {
+            return Some(matches[0].to_owned());
+        }
+        if matches.len() > 1 {
+            return None;
         }
     }
-    "allow".to_owned()
+    None
 }
 
 /// 判断 ACP JSON-RPC 错误是否属于上游并发限制或临时限流，可进行退避重试。
@@ -326,7 +343,10 @@ pub(crate) async fn wait_response(
 mod tests {
     use serde_json::json;
 
-    use super::{AcpStreamChunk, format_acp_rpc_error, is_retryable_acp_error, parse_acp_update};
+    use super::{
+        AcpStreamChunk, format_acp_rpc_error, is_retryable_acp_error, parse_acp_update,
+        pick_acp_allow_option,
+    };
     use crate::tools::plan::{PlanStep, PlanStepStatus};
 
     #[test]
@@ -408,6 +428,33 @@ mod tests {
                 },
             ]))
         );
+    }
+
+    #[test]
+    fn permission_option_selection_only_uses_explicit_allow_kinds() {
+        let options = json!([
+            { "optionId": "deny-1", "name": "拒绝", "kind": "reject_once" },
+            { "optionId": "allow-1", "name": "允许", "kind": "allow_once" }
+        ]);
+        assert_eq!(
+            pick_acp_allow_option(Some(&options)),
+            Some("allow-1".to_owned())
+        );
+
+        let no_allow = json!([
+            { "optionId": "deny-1", "name": "拒绝", "kind": "reject_once" }
+        ]);
+        assert_eq!(pick_acp_allow_option(Some(&no_allow)), None);
+        assert_eq!(pick_acp_allow_option(None), None);
+
+        let duplicate = json!([
+            { "optionId": "same", "kind": "allow_once" },
+            { "optionId": "same", "kind": "reject_once" }
+        ]);
+        assert_eq!(pick_acp_allow_option(Some(&duplicate)), None);
+
+        let malformed = json!([{ "optionId": 7, "kind": "allow_once" }]);
+        assert_eq!(pick_acp_allow_option(Some(&malformed)), None);
     }
 
     #[test]

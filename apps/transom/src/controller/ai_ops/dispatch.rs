@@ -420,6 +420,7 @@ pub(super) async fn start_ai_run(
         hook_executor,
         budget_tracker,
         current_turn_entry_id,
+        acp_binding: None,
         cancel,
     };
 

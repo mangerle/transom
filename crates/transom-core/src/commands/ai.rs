@@ -154,6 +154,8 @@ pub struct AiToolCardDto {
     pub run_id: String,
     /// 同一次工具调用的唯一标识（用于进行中卡片原地刷新）。
     pub call_id: String,
+    /// 完成态写入会话树后的稳定条目 ID；运行态或非会话记录卡片为空。
+    pub entry_id: Option<String>,
     /// 工具是否仍在执行中（`true` 表示运行态预览，`false` 表示最终完成态）。
     pub running: bool,
     pub tool_name: String,
@@ -356,6 +358,10 @@ pub enum AiAppEvent {
         conversation_id: String,
         reasoning: String,
         text: String,
+        /// 推理块落盘后的稳定条目 ID；无推理内容时为空。
+        reasoning_entry_id: Option<String>,
+        /// 助手正文落盘后的稳定条目 ID；无正文时为空。
+        text_entry_id: Option<String>,
         tokens_per_sec: Option<f32>,
         metrics: AiTurnMetricsDto,
     },

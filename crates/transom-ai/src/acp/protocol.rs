@@ -33,7 +33,11 @@ pub(super) async fn drive_acp_protocol(
 ) -> Result<(), AiError> {
     let server_name = &input.agent.name;
     let mut id_seq = RpcIdSeq::new();
-    let session_id = initialize_acp_session(input, stdin, reader, &mut id_seq).await?;
+    let session = initialize_acp_session(input, stdin, reader, &mut id_seq).await?;
+    let session_id = session.external_session_id.clone();
+    if let Some(capture) = &input.session_capture {
+        *capture.lock() = Some(session);
+    }
 
     let mut prompt_req_id = id_seq.next();
     let mut attempt = 0usize;

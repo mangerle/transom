@@ -17,6 +17,9 @@ use transom_core::{AiAppEvent, AiToolCardDto};
 use super::super::markdown_blocks::StreamingMarkdownCache;
 use super::super::state_types::UiChatItem;
 
+#[path = "stream_ops.rs"]
+mod stream_ops;
+
 /// 默认消息流末尾展示窗口块数。
 ///
 /// 长会话的滚动容器会参与整个可见子树的布局与绘制，窗口过大会让每次状态变化
@@ -38,6 +41,8 @@ pub(in crate::app::ai) struct MessageStreamModel {
     expanded_cards: HashSet<String>,
     group_revision: u64,
     render_window_blocks: usize,
+    active_run_id: Option<String>,
+    segment_seq: u64,
 }
 
 impl Default for MessageStreamModel {
@@ -48,6 +53,8 @@ impl Default for MessageStreamModel {
             expanded_cards: HashSet::new(),
             group_revision: 0,
             render_window_blocks: DEFAULT_RENDER_WINDOW_BLOCKS,
+            active_run_id: None,
+            segment_seq: 0,
         }
     }
 }
@@ -111,15 +118,8 @@ impl MessageStreamModel {
         self.expanded_cards.clear();
         self.group_revision = self.group_revision.wrapping_add(1);
         self.render_window_blocks = DEFAULT_RENDER_WINDOW_BLOCKS;
-    }
-
-    /// 用历史会话条目整表替换当前消息流并重置窗口。
-    pub(in crate::app::ai) fn replace_items(&mut self, items: Vec<UiChatItem>) {
-        self.items = items;
-        self.rebuild_tool_card_indices();
-        self.expanded_cards.clear();
-        self.group_revision = self.group_revision.wrapping_add(1);
-        self.render_window_blocks = DEFAULT_RENDER_WINDOW_BLOCKS;
+        self.active_run_id = None;
+        self.segment_seq = 0;
     }
 
     /// 追加单条消息条目。
@@ -154,6 +154,8 @@ impl MessageStreamModel {
 
     /// 原地追加流式思考或正文增量。
     pub(in crate::app::ai) fn apply_streaming_delta(&mut self, is_reasoning: bool, delta: &str) {
+        let run_key = self.active_run_id.as_deref().unwrap_or("live");
+        let seq = self.segment_seq;
         if is_reasoning {
             if let Some(UiChatItem::Reasoning {
                 text,
@@ -164,7 +166,7 @@ impl MessageStreamModel {
                 text.push_str(delta);
             } else {
                 self.items.push(UiChatItem::Reasoning {
-                    id: format!("stream-r-{}", self.items.len()),
+                    id: format!("stream-{run_key}-{seq}-r"),
                     text: delta.to_owned(),
                     streaming: true,
                 });
@@ -184,7 +186,7 @@ impl MessageStreamModel {
             text.push_str(delta);
         } else {
             self.items.push(UiChatItem::AssistantText {
-                id: format!("stream-t-{}", self.items.len()),
+                id: format!("stream-{run_key}-{seq}-t"),
                 text: delta.to_owned(),
                 model: None,
                 tokens_per_sec: None,
@@ -208,6 +210,8 @@ impl MessageStreamModel {
                 user_entry_id,
                 ..
             } => {
+                self.active_run_id = Some(run_id.clone());
+                self.segment_seq = 0;
                 if !user_entry_id.trim().is_empty() {
                     let temp_id = format!("local-u-{run_id}");
                     for item in &mut self.items {
@@ -219,20 +223,45 @@ impl MessageStreamModel {
                     }
                 }
             }
-            AiAppEvent::ReasoningDelta { delta, .. } => {
+            AiAppEvent::ReasoningDelta { run_id, delta, .. } => {
+                if self
+                    .active_run_id
+                    .as_deref()
+                    .is_none_or(|active| active != run_id)
+                {
+                    self.active_run_id = Some(run_id.clone());
+                    self.segment_seq = 0;
+                }
                 self.apply_streaming_delta(true, delta);
             }
-            AiAppEvent::TextDelta { delta, .. } => {
+            AiAppEvent::TextDelta { run_id, delta, .. } => {
+                if self
+                    .active_run_id
+                    .as_deref()
+                    .is_none_or(|active| active != run_id)
+                {
+                    self.active_run_id = Some(run_id.clone());
+                    self.segment_seq = 0;
+                }
                 self.apply_streaming_delta(false, delta);
             }
             AiAppEvent::TurnEnd {
                 reasoning,
                 text,
+                reasoning_entry_id,
+                text_entry_id,
                 tokens_per_sec,
                 ..
             } => {
                 self.group_revision = self.group_revision.wrapping_add(1);
-                self.finalize_turn(reasoning, text, active_model_name, *tokens_per_sec);
+                self.finalize_turn(
+                    reasoning,
+                    text,
+                    active_model_name,
+                    *tokens_per_sec,
+                    reasoning_entry_id.clone(),
+                    text_entry_id.clone(),
+                );
             }
             AiAppEvent::ToolCard(dto) => {
                 self.push_tool_card(dto);
@@ -250,24 +279,33 @@ impl MessageStreamModel {
         text: &str,
         model_name: Option<String>,
         tokens_per_sec: Option<f32>,
+        reasoning_entry_id: Option<String>,
+        text_entry_id: Option<String>,
     ) {
-        while matches!(
-            self.items.last(),
-            Some(
-                UiChatItem::Reasoning {
-                    streaming: true,
-                    ..
-                } | UiChatItem::AssistantText {
-                    streaming: true,
-                    ..
+        let run_key = self.active_run_id.as_deref().unwrap_or("live").to_owned();
+        let seq = self.segment_seq;
+        let streaming_prefix = format!("stream-{run_key}-{seq}-");
+        while let Some(item) = self.items.last() {
+            let is_current_stream = match item {
+                UiChatItem::Reasoning { id, .. } | UiChatItem::AssistantText { id, .. } => {
+                    id.starts_with(&streaming_prefix)
                 }
-            )
-        ) {
-            self.items.pop();
+                _ => false,
+            };
+            if is_current_stream {
+                self.items.pop();
+            } else {
+                break;
+            }
         }
+        let durable_or_fallback = |entry_id: Option<String>, kind: &str| {
+            entry_id
+                .filter(|id| !id.trim().is_empty())
+                .unwrap_or_else(|| format!("turn-{run_key}-{seq}-{kind}"))
+        };
         if !reasoning.trim().is_empty() {
             self.items.push(UiChatItem::Reasoning {
-                id: format!("turn-r-{}", self.items.len()),
+                id: durable_or_fallback(reasoning_entry_id, "r"),
                 text: reasoning.to_owned(),
                 streaming: false,
             });
@@ -275,7 +313,7 @@ impl MessageStreamModel {
         if !text.trim().is_empty() {
             let cached_segments = Some(StreamingMarkdownCache::from_complete(text));
             self.items.push(UiChatItem::AssistantText {
-                id: format!("turn-t-{}", self.items.len()),
+                id: durable_or_fallback(text_entry_id, "t"),
                 text: text.to_owned(),
                 model: model_name,
                 tokens_per_sec,
@@ -283,12 +321,17 @@ impl MessageStreamModel {
                 cached_segments,
             });
         }
+        self.segment_seq = self.segment_seq.wrapping_add(1);
     }
 
     fn push_tool_card(&mut self, dto: &AiToolCardDto) {
+        let entry_id = dto.entry_id.clone().filter(|id| !id.trim().is_empty());
         if !dto.call_id.is_empty()
             && let Some(index) = self.tool_card_index(&dto.call_id)
-            && let Some(UiChatItem::ToolCard {
+        {
+            let mut previous_id = None;
+            if let Some(UiChatItem::ToolCard {
+                id,
                 running,
                 tool_name,
                 host_label,
@@ -302,23 +345,40 @@ impl MessageStreamModel {
                 revert_backup_path,
                 ..
             }) = self.items.get_mut(index)
-        {
-            *running = dto.running;
-            *tool_name = dto.tool_name.clone();
-            *host_label = dto.host_label.clone();
-            *risk_label = dto.risk_label.clone();
-            *summary = dto.summary.clone();
-            *output = dto.output.clone();
-            *ok = dto.ok;
-            *duration_ms = dto.duration_ms;
-            *diff_preview = dto.diff_preview.clone();
-            *revert_target_path = dto.revert_target_path.clone();
-            *revert_backup_path = dto.revert_backup_path.clone();
+            {
+                if let Some(new_id) = entry_id.as_ref()
+                    && id != new_id
+                {
+                    previous_id = Some(std::mem::replace(id, new_id.clone()));
+                }
+                *running = dto.running;
+                *tool_name = dto.tool_name.clone();
+                *host_label = dto.host_label.clone();
+                *risk_label = dto.risk_label.clone();
+                *summary = dto.summary.clone();
+                *output = dto.output.clone();
+                *ok = dto.ok;
+                *duration_ms = dto.duration_ms;
+                *diff_preview = dto.diff_preview.clone();
+                *revert_target_path = dto.revert_target_path.clone();
+                *revert_backup_path = dto.revert_backup_path.clone();
+            }
+            if let (Some(old_id), Some(new_id)) = (previous_id, entry_id.as_deref()) {
+                self.migrate_expanded_keys(&old_id, new_id);
+            }
             return;
         }
 
+        let item_id = entry_id.unwrap_or_else(|| {
+            if dto.call_id.trim().is_empty() {
+                let run_key = self.active_run_id.as_deref().unwrap_or("live");
+                format!("tool-{run_key}-{}-{}", self.segment_seq, self.items.len())
+            } else {
+                format!("tool-call-{}", dto.call_id)
+            }
+        });
         self.items.push(UiChatItem::ToolCard {
-            id: format!("tool-{}", self.items.len()),
+            id: item_id,
             call_id: dto.call_id.clone(),
             running: dto.running,
             tool_name: dto.tool_name.clone(),
@@ -401,82 +461,5 @@ impl MessageStreamModel {
 }
 
 #[cfg(test)]
-mod tests {
-    use transom_core::AiToolCardDto;
-
-    use super::MessageStreamModel;
-    use crate::ai::state_types::UiChatItem;
-
-    fn tool_card_dto(call_id: &str, output: &str) -> AiToolCardDto {
-        AiToolCardDto {
-            conversation_id: "c1".to_owned(),
-            run_id: String::new(),
-            call_id: call_id.to_owned(),
-            running: true,
-            tool_name: "remote_exec".to_owned(),
-            host_label: "web-01".to_owned(),
-            risk_label: "只读".to_owned(),
-            summary: "uptime".to_owned(),
-            output: output.to_owned(),
-            ok: true,
-            duration_ms: 300,
-            diff_preview: None,
-            revert_target_path: None,
-            revert_backup_path: None,
-        }
-    }
-
-    #[test]
-    fn tool_card_index_is_rebuilt_after_structural_removal() {
-        let mut stream = MessageStreamModel::default();
-        stream.push_item(UiChatItem::UserText {
-            id: "user-1".to_owned(),
-            text: "历史问题".to_owned(),
-            images: Vec::new(),
-            timestamp: None,
-        });
-        let first = tool_card_dto("call-1", "旧输出");
-        stream.push_tool_card(&first);
-        stream.push_item(UiChatItem::AuditNotice {
-            id: "audit-1".to_owned(),
-            approved: true,
-            label: "审批通过".to_owned(),
-            host_label: "web-01".to_owned(),
-        });
-
-        stream.remove_item_by_id("user-1");
-        stream.push_tool_card(&tool_card_dto("call-1", "新输出"));
-
-        assert_eq!(stream.tool_card_indices.get("call-1"), Some(&0));
-        assert!(matches!(
-            stream.items().first(),
-            Some(UiChatItem::ToolCard { output, .. }) if output == "新输出"
-        ));
-        assert_eq!(
-            stream
-                .items()
-                .iter()
-                .filter(|item| matches!(item, UiChatItem::ToolCard { .. }))
-                .count(),
-            1
-        );
-    }
-
-    #[test]
-    fn streaming_assistant_text_does_not_duplicate_markdown_cache_work() {
-        let mut stream = MessageStreamModel::default();
-        stream.apply_streaming_delta(false, "正在输出");
-
-        match stream.items().last() {
-            Some(UiChatItem::AssistantText {
-                cached_segments,
-                streaming,
-                ..
-            }) => {
-                assert!(*streaming);
-                assert!(cached_segments.is_none());
-            }
-            _ => panic!("期望为流式 AssistantText"),
-        }
-    }
-}
+#[path = "stream_tests.rs"]
+mod tests;

@@ -151,6 +151,7 @@ pub(in crate::controller::ai_ops) fn spawn_revert_remote_file(
             conversation_id: conv_id,
             run_id: String::new(),
             call_id: String::new(),
+            entry_id: None,
             running: false,
             tool_name: "remote_fs_revert".to_owned(),
             host_label,

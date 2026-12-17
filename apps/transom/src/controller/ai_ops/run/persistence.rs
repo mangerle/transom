@@ -14,6 +14,8 @@ pub(super) async fn handle_turn_end(
     turn: transom_ai::TurnOutput,
 ) -> Result<(), transom_ai::AiError> {
     let mut to_append = Vec::with_capacity(2);
+    let mut reasoning_entry_id = None;
+    let mut text_entry_id = None;
     if !turn.reasoning.trim().is_empty() {
         let entry = SessionEntry::new(
             last_leaf_id.clone(),
@@ -22,6 +24,7 @@ pub(super) async fn handle_turn_end(
             },
         );
         *last_leaf_id = Some(entry.id.clone());
+        reasoning_entry_id = Some(entry.id.clone());
         ctx.budget_tracker.record_entry(&entry);
         to_append.push(entry);
     }
@@ -44,6 +47,7 @@ pub(super) async fn handle_turn_end(
             },
         );
         *last_leaf_id = Some(entry.id.clone());
+        text_entry_id = Some(entry.id.clone());
         ctx.budget_tracker.record_entry(&entry);
         to_append.push(entry);
     }
@@ -67,6 +71,8 @@ pub(super) async fn handle_turn_end(
             conversation_id: ctx.conversation_id.clone(),
             reasoning: turn.reasoning,
             text: turn.text,
+            reasoning_entry_id,
+            text_entry_id,
             tokens_per_sec: turn.tokens_per_sec,
             metrics,
         })))
@@ -77,11 +83,17 @@ pub(super) async fn handle_turn_end(
     Ok(())
 }
 
-fn to_tool_card_dto(ctx: &PumpContext, card: ToolExecutionCard, running: bool) -> AiToolCardDto {
+fn to_tool_card_dto(
+    ctx: &PumpContext,
+    card: ToolExecutionCard,
+    running: bool,
+    entry_id: Option<String>,
+) -> AiToolCardDto {
     AiToolCardDto {
         conversation_id: ctx.conversation_id.clone(),
         run_id: ctx.run_id.clone(),
         call_id: card.call_id.to_string(),
+        entry_id,
         running,
         tool_name: card.tool_name,
         host_label: card.host_label,
@@ -102,7 +114,7 @@ pub(super) async fn handle_tool_card(
     card: ToolExecutionCard,
 ) -> Result<(), transom_ai::AiError> {
     if card.running {
-        let dto = to_tool_card_dto(ctx, card, true);
+        let dto = to_tool_card_dto(ctx, card, true, None);
         if let Err(err) = ctx
             .event_tx
             .send_async(AppEvent::Ai(Box::new(AiAppEvent::ToolCard(dto))))
@@ -127,7 +139,8 @@ pub(super) async fn handle_tool_card(
             revert_backup_path: card.revert_backup_path.clone(),
         },
     );
-    *last_leaf_id = Some(entry.id.clone());
+    let entry_id = entry.id.clone();
+    *last_leaf_id = Some(entry_id.clone());
     let audit = AiAuditEntry {
         timestamp: chrono::Utc::now().to_rfc3339(),
         conversation_id: ctx.conversation_id.clone(),
@@ -151,7 +164,7 @@ pub(super) async fn handle_tool_card(
     let card_ok = card.ok;
     let card_summary_text = format!("{} ({})", card.tool_name, card.summary);
 
-    let dto = to_tool_card_dto(ctx, card, false);
+    let dto = to_tool_card_dto(ctx, card, false, Some(entry_id));
     if let Err(err) = ctx
         .event_tx
         .send_async(AppEvent::Ai(Box::new(AiAppEvent::ToolCard(dto))))

@@ -21,6 +21,13 @@ use crate::controller::ai_ops::{AiRunResources, RunResourceGuard};
 use events::emit_ui_event;
 use sink::MainAgentPumpSink;
 
+/// ACP 会话建立后需要回写对话绑定的信息。
+pub(super) struct AcpBindingUpdate {
+    pub(super) agent_id: String,
+    pub(super) model_id: String,
+    pub(super) session_capture: Arc<parking_lot::Mutex<Option<transom_ai::AcpSessionInfo>>>,
+}
+
 /// 控制平面启动一次 AI 运行后的事件泵参数。
 pub(super) struct PumpContext {
     pub(super) run_id: String,
@@ -35,6 +42,7 @@ pub(super) struct PumpContext {
     pub(super) hook_executor: Option<Arc<dyn HookExecutor>>,
     pub(super) budget_tracker: ContextBudgetTracker,
     pub(super) current_turn_entry_id: Arc<parking_lot::RwLock<Option<String>>>,
+    pub(super) acp_binding: Option<AcpBindingUpdate>,
     pub(super) cancel: CancellationToken,
 }
 
@@ -158,7 +166,23 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     )
     .await;
 
-    let (mut ctx, last_leaf_id, persistence_error) = sink.into_parts();
+    let (mut ctx, last_leaf_id, mut persistence_error) = sink.into_parts();
+    if persistence_error.is_none()
+        && let Some(acp) = &ctx.acp_binding
+    {
+        let captured = acp.session_capture.lock().clone();
+        if let Some(info) = captured {
+            let binding = transom_ai::AcpSessionBinding {
+                agent_id: acp.agent_id.clone(),
+                external_session_id: info.external_session_id,
+                cwd: info.cwd,
+                model_id: acp.model_id.clone(),
+            };
+            if let Err(err) = ctx.recorder.save_acp_binding(binding).await {
+                persistence_error = Some(format!("保存 ACP 会话绑定失败: {err}"));
+            }
+        }
+    }
 
     let had_persistence_error = persistence_error.is_some();
     let finalize_error = ctx

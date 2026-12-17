@@ -31,6 +31,7 @@ use super::work_group::{
 };
 use crate::palette::Palette;
 use crate::theme::tokens::space;
+mod reading;
 mod snapshot;
 mod tail;
 
@@ -106,18 +107,6 @@ impl MessageStreamView {
     ) {
         self.model
             .apply_app_event(event, active_model_name, is_current_conversation);
-        self.refresh_block_cache();
-        self.sync_streaming_tail(cx);
-        cx.notify();
-    }
-
-    /// 整表替换历史消息条目（会话切换 / 回滚加载完成时调用）。
-    pub(in crate::app::ai) fn replace_items(
-        &mut self,
-        items: Vec<UiChatItem>,
-        cx: &mut Context<Self>,
-    ) {
-        self.model.replace_items(items);
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
         cx.notify();

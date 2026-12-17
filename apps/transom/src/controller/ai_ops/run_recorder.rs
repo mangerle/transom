@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::OnceCell;
-use transom_ai::{AiAuditEntry, AiError, SessionEntry};
+use transom_ai::{AcpSessionBinding, AiAuditEntry, AiError, SessionEntry};
 use transom_store::AiStore;
 
 /// 绑定单个对话的运行期落盘器（缓存沙箱路径并聚合 Token 统计至轮次结束批量落盘）。
@@ -119,6 +119,15 @@ impl RunRecorder {
         })
         .await
         .map_err(|err| join_error("追加 AI 工具记录", err))?
+    }
+
+    /// 保存对话与外部 ACP 会话的绑定信息。
+    pub(super) async fn save_acp_binding(&self, binding: AcpSessionBinding) -> Result<(), AiError> {
+        let store = self.store.clone();
+        let conversation_id = self.conversation_id.clone();
+        tokio::task::spawn_blocking(move || store.set_acp_binding(&conversation_id, Some(binding)))
+            .await
+            .map_err(|err| join_error("保存 ACP 会话绑定", err))?
     }
 
     /// 一次性落盘本次运行累计的 Token 用量并更新对话索引活动叶节点。

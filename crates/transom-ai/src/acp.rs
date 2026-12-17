@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use parking_lot::Mutex;
 use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -27,12 +28,34 @@ mod process;
 mod protocol;
 mod session;
 
+/// 恢复既有 ACP 外部会话所需的元数据。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AcpSessionResume {
+    /// 上次会话建立时由 Agent 分配的外部会话 ID。
+    pub external_session_id: String,
+    /// 上次会话使用的固定工作目录。
+    pub cwd: String,
+}
+
+/// 本次 ACP 会话初始化或恢复后得到的实际会话信息。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AcpSessionInfo {
+    pub external_session_id: String,
+    pub cwd: String,
+    /// 是否通过 `session/load` 或 `session/resume` 恢复了既有会话。
+    pub resumed: bool,
+}
+
 /// 启动一次 ACP 外部 Agent 对话的输入参数。
 pub struct AcpRunInput {
     pub agent: AcpAgentConfig,
     pub prompt: String,
     pub model: Option<String>,
     pub cwd: Option<String>,
+    /// 既有外部会话信息；存在且 Agent 支持恢复时复用同一外部会话。
+    pub resume: Option<AcpSessionResume>,
+    /// 会话建立后写入实际外部会话 ID 与目录，供控制平面回写对话绑定。
+    pub session_capture: Option<Arc<Mutex<Option<AcpSessionInfo>>>>,
     pub mcp_stdio_exe: Option<String>,
     pub events: mpsc::Sender<AgentEvent>,
     pub execution_mode: Arc<parking_lot::RwLock<ExecutionMode>>,

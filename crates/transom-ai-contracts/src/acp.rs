@@ -7,7 +7,30 @@ use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use crate::config_presets::AcpAgentConfig;
+
+/// 本地对话与外部 ACP Agent 会话的持久绑定。
+///
+/// 设计原理（Why）：外部 ACP 会话的上下文存在 Agent 进程或其远端会话中，
+/// 本地必须保存恢复所需的稳定标识，才能让同一对话的后续轮次继续同一外部会话。
+/// 这里只保存非敏感元数据，不保存任何凭据或完整历史正文。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcpSessionBinding {
+    /// 绑定的 ACP Agent 配置 ID。
+    #[serde(default)]
+    pub agent_id: String,
+    /// Agent 侧 `session/new` 返回的外部会话 ID。
+    #[serde(default)]
+    pub external_session_id: String,
+    /// 会话建立时固定下来的工作目录，恢复会话时沿用。
+    #[serde(default)]
+    pub cwd: String,
+    /// 会话当前使用的模型 ID；为空表示沿用 Agent 默认值。
+    #[serde(default)]
+    pub model_id: String,
+}
 
 /// Claude Code ACP 预设的稳定标识。
 pub const CLAUDE_CODE_ACP_AGENT_ID: &str = "claude-code";

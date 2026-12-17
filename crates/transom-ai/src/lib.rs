@@ -30,7 +30,9 @@ pub use transom_ai_contracts::{
     skills, thinking,
 };
 
-pub use acp::{AcpRunInput, is_acp_command_available, run_acp_turn};
+pub use acp::{
+    AcpRunInput, AcpSessionInfo, AcpSessionResume, is_acp_command_available, run_acp_turn,
+};
 pub use acp_probe::{AcpModelProbeResult, AcpModelProbeSource, probe_acp_models};
 pub use approval::{ApprovalGrantStore, ApprovalScope};
 pub use audit::AiAuditEntry;
@@ -112,6 +114,7 @@ pub use tools::{
     plan::{PlanSnapshot, PlanStep, PlanStepStatus},
     resolve_bulk_targets, target_argument_for_tool, with_io_guard,
 };
+pub use transom_ai_contracts::AcpSessionBinding;
 pub use transom_ai_contracts::ids::{ApprovalRequestId, ConversationId, RunId, ToolCallId};
 pub use working_state::{
     SessionWorkingState, aggressive_compact_history, is_context_overflow_error,

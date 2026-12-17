@@ -32,6 +32,7 @@ fn tool_card_updates_in_place_by_call_id() {
             conversation_id: "c1".to_owned(),
             run_id: String::new(),
             call_id: "call-1".to_owned(),
+            entry_id: None,
             running: true,
             tool_name: "remote_exec".to_owned(),
             host_label: "web-01".to_owned(),
@@ -47,7 +48,6 @@ fn tool_card_updates_in_place_by_call_id() {
     );
     assert_eq!(stream.item_count(), 1);
     assert_eq!(st.conversation.metrics.steps, 0);
-
     apply_event(
         &mut st,
         &mut stream,
@@ -55,6 +55,7 @@ fn tool_card_updates_in_place_by_call_id() {
             conversation_id: "c1".to_owned(),
             run_id: String::new(),
             call_id: "call-1".to_owned(),
+            entry_id: None,
             running: false,
             tool_name: "remote_exec".to_owned(),
             host_label: "web-01".to_owned(),

@@ -1,0 +1,65 @@
+//! 消息流阅读状态快照：滚动位置、自动跟随锁定与卡片展开集合。
+
+use std::collections::HashSet;
+
+use gpui_kit::*;
+
+use super::MessageStreamView;
+use crate::app::ai::state::ConversationViewState;
+use crate::app::ai::state::UiChatItem;
+
+impl MessageStreamView {
+    /// 导出当前阅读状态，供会话切换时暂存。
+    pub(in crate::app::ai) fn reading_state(&self) -> ConversationViewState {
+        ConversationViewState {
+            expanded_cards: self.model.expanded_cards().clone(),
+            scroll_offset_y: -f32::from(self.scroll_handle.offset().y),
+            auto_scroll_locked: self.auto_scroll_locked,
+        }
+    }
+
+    /// 用历史条目替换消息流并恢复对应会话的展开状态与阅读位置。
+    pub(in crate::app::ai) fn replace_items_with_state(
+        &mut self,
+        items: Vec<UiChatItem>,
+        state: ConversationViewState,
+        cx: &mut Context<Self>,
+    ) {
+        let ConversationViewState {
+            expanded_cards,
+            scroll_offset_y,
+            auto_scroll_locked,
+        } = state;
+        self.model
+            .replace_items_with_expanded(items, expanded_cards);
+        self.restore_reading_state(
+            ConversationViewState {
+                expanded_cards: HashSet::new(),
+                scroll_offset_y,
+                auto_scroll_locked,
+            },
+            cx,
+        );
+        self.refresh_block_cache();
+        self.sync_streaming_tail(cx);
+        cx.notify();
+    }
+
+    /// 仅恢复阅读位置与自动跟随锁定，不重建消息模型。
+    pub(in crate::app::ai) fn restore_reading_state(
+        &mut self,
+        state: ConversationViewState,
+        cx: &mut Context<Self>,
+    ) {
+        self.auto_scroll_locked = state.auto_scroll_locked;
+        self.active_nav_dot = None;
+        self.last_follow_scroll = None;
+        let offset_y = if state.scroll_offset_y.is_finite() {
+            state.scroll_offset_y.max(0.0)
+        } else {
+            0.0
+        };
+        self.scroll_handle.set_offset(point(px(0.0), px(-offset_y)));
+        cx.notify();
+    }
+}

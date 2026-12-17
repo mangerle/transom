@@ -33,6 +33,7 @@ mod turn_nav;
 mod view;
 mod view_events;
 mod view_overlays;
+mod view_state;
 
 use cards::{
     approval, bulk_matrix, choice_card, diff_view, plan_card, queue_card, tool_card,

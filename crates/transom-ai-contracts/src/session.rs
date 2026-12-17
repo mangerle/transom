@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::acp::AcpSessionBinding;
 use crate::error::AiError;
 use crate::thinking::ThinkingEffort;
 
@@ -42,6 +43,9 @@ pub struct ConversationSummary {
     pub active_leaf_id: Option<String>,
     #[serde(default)]
     pub archived: bool,
+    /// 最近一次 ACP 外部会话绑定；内置 Agent 或未使用 ACP 的对话为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_session: Option<AcpSessionBinding>,
 }
 
 /// 树状会话中的单条记录（对应 JSONL 文件中的一行）。

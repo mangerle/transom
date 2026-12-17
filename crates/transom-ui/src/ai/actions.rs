@@ -19,6 +19,7 @@ impl AiAssistantView {
             return;
         }
         self.editing_title = false;
+        self.save_conversation_view_state(cx);
         self.stash_current_run_context(cx);
         self.state.conversation.load_seq = self.state.conversation.load_seq.wrapping_add(1);
         let load_seq = self.state.conversation.load_seq;
@@ -74,10 +75,7 @@ impl AiAssistantView {
                                 .remove(&display_conversation_id);
                             this.state
                                 .restore_background_pause(&display_conversation_id);
-                            this.message_stream.update(cx, |stream, cx| {
-                                stream.replace_items(items, cx);
-                            });
-                            this.sync_message_stream(true, false, cx);
+                            this.restore_loaded_conversation(items, &display_conversation_id, cx);
                         }
                         Err(err) => {
                             this.message_stream.update(cx, |stream, cx| {
@@ -121,6 +119,7 @@ impl AiAssistantView {
             .conversation
             .conversations
             .retain(|c| c.id != conv_id);
+        self.state.conversation.view_states.remove(conv_id);
         if self.state.conversation.active_conversation_id.as_deref() == Some(conv_id) {
             self.clear_conversation(cx);
         }

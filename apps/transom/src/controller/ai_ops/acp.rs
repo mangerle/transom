@@ -1,21 +1,25 @@
 //! 控制平面 ACP 外部 Agent 独立调度与模型探测辅助。
 
+use std::sync::Arc;
 use std::time::Duration;
 
+use parking_lot::Mutex;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    AcpAgentConfig, AcpRunInput, ProviderProtocol, default_acp_presets, discover_models,
-    language_instruction, probe_acp_models, test_provider_connection,
+    AcpAgentConfig, AcpRunInput, AcpSessionBinding, AcpSessionResume, ProviderProtocol,
+    default_acp_presets, discover_models, language_instruction, probe_acp_models,
+    test_provider_connection,
 };
 use transom_core::{AiAppEvent, AiPromptRequest};
+use transom_store::AiStore;
 
 use super::build_tool_context;
 use super::context_builder::ToolContextBuildParams;
 use super::credentials::load_provider_api_key;
 use super::dispatch::{PreparedRunBase, prepare_run_base};
 use super::process::{MAX_PROCESS_CAPTURE_BYTES, capture_command_output};
-use super::run::{PumpContext, RunPlan, execute_and_pump};
+use super::run::{AcpBindingUpdate, PumpContext, RunPlan, execute_and_pump};
 use crate::controller::state::{ControllerCtx, ControllerState};
 
 pub(super) fn parse_protocol(raw: &str) -> ProviderProtocol {
@@ -218,11 +222,24 @@ pub(super) async fn start_acp_only_run(
         effective_prompt.push_str(&format!("\n\n[附件: {label}]\n{content}"));
     }
     let initial_leaf_id = history_branch.last().map(|entry| entry.id.clone());
+    let existing_binding = load_acp_binding(ctx.ai_store.clone(), conversation_id.clone()).await;
+    let resume = existing_binding.and_then(|binding| {
+        (binding.agent_id == agent.id && !binding.external_session_id.trim().is_empty()).then_some(
+            AcpSessionResume {
+                external_session_id: binding.external_session_id,
+                cwd: binding.cwd,
+            },
+        )
+    });
+    let agent_id = agent.id.clone();
+    let session_capture = Arc::new(Mutex::new(None));
     let input = AcpRunInput {
         agent,
         prompt: effective_prompt,
         model: (!effective_model.is_empty()).then_some(effective_model.clone()),
         cwd: None,
+        resume,
+        session_capture: Some(session_capture.clone()),
         mcp_stdio_exe: std::env::current_exe()
             .ok()
             .map(|path| path.display().to_string()),
@@ -257,6 +274,11 @@ pub(super) async fn start_acp_only_run(
             )
         },
         current_turn_entry_id,
+        acp_binding: Some(AcpBindingUpdate {
+            agent_id,
+            model_id: effective_model,
+            session_capture,
+        }),
         cancel,
     };
     state.ai.run_set.spawn(execute_and_pump(RunPlan::acp(
@@ -266,6 +288,24 @@ pub(super) async fn start_acp_only_run(
         event_rx,
         pump_ctx,
     )));
+}
+
+/// 读取指定对话持久保存的 ACP 会话绑定；读取失败记录告警并按新会话处理。
+async fn load_acp_binding(
+    store: Arc<AiStore>,
+    conversation_id: String,
+) -> Option<AcpSessionBinding> {
+    match tokio::task::spawn_blocking(move || store.acp_binding(&conversation_id)).await {
+        Ok(Ok(binding)) => binding,
+        Ok(Err(error)) => {
+            log::warn!("读取对话 ACP 会话绑定失败: {error}");
+            None
+        }
+        Err(error) => {
+            log::warn!("读取对话 ACP 会话绑定任务异常结束: {error}");
+            None
+        }
+    }
 }
 
 pub(super) fn spawn_install_acp_agent(

@@ -108,6 +108,7 @@ fn session_tree_restores_active_branch_from_index() {
             updated_at: "2026-11-28T00:00:00Z".to_owned(),
             active_leaf_id: Some(kept.id.clone()),
             archived: false,
+            acp_session: None,
         })
         .expect("写入索引失败");
 
@@ -138,6 +139,7 @@ fn session_index_and_jsonl_roundtrip() {
             updated_at: "2026-11-26T10:00:00Z".to_owned(),
             active_leaf_id: None,
             archived: false,
+            acp_session: None,
         })
         .expect("写入索引失败");
 
@@ -199,6 +201,7 @@ fn sqlite_index_persists_across_reopen_and_updates_leaf() {
             updated_at: "2026-11-28T01:00:00Z".to_owned(),
             active_leaf_id: None,
             archived: false,
+            acp_session: None,
         })
         .expect("写入初始会话失败");
     store
@@ -224,4 +227,39 @@ fn sqlite_index_persists_across_reopen_and_updates_leaf() {
         .list_all_conversations()
         .expect("重开后读取失败");
     assert_eq!(after[0].active_leaf_id.as_deref(), Some("leaf-9"));
+}
+
+#[test]
+fn acp_binding_round_trips_through_conversation_summary() {
+    let dir = tempfile::tempdir().expect("创建临时目录失败");
+    let store = AiStore::with_root(dir.path().to_path_buf());
+    store
+        .upsert_conversation(ConversationSummary {
+            id: "c-acp".to_owned(),
+            title: "ACP 对话".to_owned(),
+            scope: SessionScope::Global,
+            model_id: "acp:model".to_owned(),
+            effort: None,
+            updated_at: "2026-12-17T00:00:00Z".to_owned(),
+            active_leaf_id: None,
+            archived: false,
+            acp_session: None,
+        })
+        .expect("写入对话失败");
+    assert_eq!(store.acp_binding("c-acp").expect("读取绑定失败"), None);
+
+    let binding = transom_ai_contracts::AcpSessionBinding {
+        agent_id: "claude-code".to_owned(),
+        external_session_id: "ext-1".to_owned(),
+        cwd: "/tmp/project".to_owned(),
+        model_id: "claude-sonnet-4-5".to_owned(),
+    };
+    store
+        .set_acp_binding("c-acp", Some(binding.clone()))
+        .expect("保存绑定失败");
+    let reopened = AiStore::with_root(dir.path().to_path_buf());
+    assert_eq!(
+        reopened.acp_binding("c-acp").expect("重开后读取绑定失败"),
+        Some(binding)
+    );
 }

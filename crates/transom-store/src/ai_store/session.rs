@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{OptionalExtension, params};
-use transom_ai_contracts::{AiError, ConversationSummary, SessionEntry, SessionScope, SessionTree};
+use transom_ai_contracts::{
+    AcpSessionBinding, AiError, ConversationSummary, SessionEntry, SessionScope, SessionTree,
+};
 use transom_core::{AppError, ErrorCode};
 
 use super::AiStore;
@@ -152,6 +154,26 @@ impl AiStore {
     ) -> Result<(), AiError> {
         self.mutate_conversation(conversation_id, |summary| {
             summary.title = new_title.to_owned();
+        })
+    }
+
+    /// 读取指定对话当前保存的 ACP 外部会话绑定。
+    pub fn acp_binding(&self, conversation_id: &str) -> Result<Option<AcpSessionBinding>, AiError> {
+        Ok(self
+            .load_index_arc()?
+            .iter()
+            .find(|summary| summary.id == conversation_id)
+            .and_then(|summary| summary.acp_session.clone()))
+    }
+
+    /// 更新指定对话的 ACP 外部会话绑定。
+    pub fn set_acp_binding(
+        &self,
+        conversation_id: &str,
+        binding: Option<AcpSessionBinding>,
+    ) -> Result<(), AiError> {
+        self.mutate_conversation(conversation_id, move |summary| {
+            summary.acp_session = binding;
         })
     }
 

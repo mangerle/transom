@@ -389,6 +389,7 @@ fn prepare_conversation_blocking(
         updated_at: chrono::Utc::now().to_rfc3339(),
         active_leaf_id: Some(header.id.clone()),
         archived: false,
+        acp_session: None,
     };
     if let Err(err) = store.upsert_conversation(summary) {
         let cleanup = store.delete_conversation(&conversation_id);
