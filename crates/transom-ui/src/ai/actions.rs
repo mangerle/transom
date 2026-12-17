@@ -181,6 +181,7 @@ impl AiAssistantView {
         self.state.run.queue_paused_by_cancel = false;
         self.state.run.pending_interrupt_send = None;
         self.state.view.status_panel_expanded = true;
+        self.state.reset_conversation_navigation();
         self.state.view.clear_status();
         self.state.view.drawer = AiDrawerTab::Chat;
         self.state.view.active_popup = AiActivePopup::None;

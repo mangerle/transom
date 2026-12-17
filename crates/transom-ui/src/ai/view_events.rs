@@ -19,6 +19,8 @@ pub(super) struct AiPanelTasks {
     pub(super) memory_load: Option<Task<()>>,
     pub(super) view_state_save: Option<Task<()>>,
     pub(super) prompt_ack_timeout: Option<Task<()>>,
+    pub(super) search: Option<Task<()>>,
+    pub(super) branches: Option<Task<()>>,
 }
 
 impl AiAssistantView {
@@ -109,6 +111,12 @@ impl AiAssistantView {
             }
             MessageStreamEvent::ContinueAfterPause => self.continue_after_pause(cx),
             MessageStreamEvent::StopCurrentRun => self.cancel_running(cx),
+            MessageStreamEvent::RegenerateMessage(entry_id) => {
+                self.regenerate_message(entry_id, cx);
+            }
+            MessageStreamEvent::ForkConversation(entry_id) => {
+                self.fork_conversation(entry_id, cx);
+            }
             MessageStreamEvent::GoalAction(action) => {
                 self.handle_goal_action(action.clone(), window, cx);
             }
@@ -277,6 +285,16 @@ impl AiAssistantView {
             }
             _ => None,
         };
+        let finished_conversation = match &event {
+            AiAppEvent::RunFinished {
+                conversation_id, ..
+            } if self.state.conversation.active_conversation_id.as_deref()
+                == Some(conversation_id.as_str()) =>
+            {
+                Some(conversation_id.clone())
+            }
+            _ => None,
+        };
         let reload_conv = match &event {
             AiAppEvent::ConversationRolledBack {
                 conversation_id, ..
@@ -357,6 +375,21 @@ impl AiAssistantView {
                 .or_default()
                 .apply_app_event(&event, bg_model, false);
         }
+        let branch_switched = match &event {
+            AiAppEvent::ConversationBranchSwitched {
+                conversation_id,
+                leaf_entry_id,
+                error: None,
+            } => Some((conversation_id.clone(), leaf_entry_id.clone())),
+            _ => None,
+        };
+        let forked_conversation = match &event {
+            AiAppEvent::ConversationForked {
+                new_conversation_id,
+                ..
+            } => Some(new_conversation_id.clone()),
+            _ => None,
+        };
         let outcome = self.state.apply_app_event(event);
         if let Some(settings) = outcome.settings_snapshot {
             if let Err(err) = self.config_form.apply_settings(&settings, window, cx) {
@@ -411,6 +444,15 @@ impl AiAssistantView {
         }
         if let Some(cancelled) = finished_cancelled {
             self.maybe_drain_queue_after_finish(cancelled, cx);
+        }
+        if let Some(conversation_id) = finished_conversation {
+            self.refresh_conversation_branches(conversation_id, cx);
+        }
+        if let Some((conversation_id, leaf_entry_id)) = branch_switched {
+            self.reload_conversation_branch(&conversation_id, &leaf_entry_id, cx);
+        }
+        if let Some(new_conversation_id) = forked_conversation {
+            self.refresh_conversations_and_select(new_conversation_id, cx);
         }
         if let Some(wake_prompt) = subagent_wake {
             if !self.state.active_run_is_current() {

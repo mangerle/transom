@@ -128,6 +128,23 @@ pub enum AiAppEvent {
         conversation_id: Option<String>,
         error: String,
     },
+    /// 会话活动分支切换结果；`error` 非空表示切换失败。
+    ConversationBranchSwitched {
+        conversation_id: String,
+        leaf_entry_id: String,
+        error: Option<String>,
+    },
+    /// 会话已从指定消息分叉出新对话。
+    ConversationForked {
+        source_conversation_id: String,
+        new_conversation_id: String,
+        title: String,
+    },
+    /// 会话分叉失败的中文原因。
+    ConversationForkFailed {
+        conversation_id: String,
+        error: String,
+    },
     AcpInstallStatus {
         agent_id: String,
         running: bool,

@@ -9,6 +9,11 @@ impl AiPanelState {
     /// 把从 JSONL 加载的树状会话主分支还原为 UI 消息列表，并恢复该会话的推理指标。
     pub(crate) fn load_entries(&mut self, entries: Vec<SessionEntry>) -> Vec<UiChatItem> {
         self.conversation.metrics.restore_from_entries(&entries);
+        self.convert_entries(entries)
+    }
+
+    /// 将历史条目转换为界面消息项，不重置会话累计指标（供分页向前合并使用）。
+    pub(crate) fn convert_entries(&self, entries: Vec<SessionEntry>) -> Vec<UiChatItem> {
         let mut items = Vec::with_capacity(entries.len());
         for entry in entries {
             match entry.kind {

@@ -6,7 +6,7 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
-use transom_ui_icons::{AppIcon, AppIconElement};
+use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use super::{ChatItemCallbacks, ChatItemRenderParams, copy_icon_and_tip};
 use crate::app::ai::activity::activity_indicator;
@@ -91,6 +91,58 @@ pub(super) fn render_assistant_message(
         let (copy_icon, copy_tip) = copy_icon_and_tip(is_copied);
         let on_copy = Rc::clone(&callbacks.code.on_copy);
         let full_text = text.to_owned();
+        let can_act = !id.starts_with("stream-") && !id.starts_with("local-u-");
+        let regen_tip = rust_i18n::t!("ai.regenerate_reply").to_string();
+        let fork_tip = rust_i18n::t!("ai.fork_conversation").to_string();
+        let on_regen = Rc::clone(&callbacks.on_regenerate);
+        let on_fork = Rc::clone(&callbacks.on_fork);
+        let regen_id = id.to_owned();
+        let fork_id = id.to_owned();
+        let mut actions = h_flex().gap(rems(space::XS)).items_center();
+        if can_act {
+            actions = actions
+                .child(
+                    Button::new(SharedString::from(format!("ai-regen-asst-{id}")))
+                        .ghost()
+                        .xsmall()
+                        .accessibility_label(regen_tip.clone())
+                        .tooltip(regen_tip)
+                        .child(
+                            div()
+                                .text_color(p.text.muted)
+                                .child(AppIconElement::new(AppIcon::Ui(UiIcon::REFRESH)).small()),
+                        )
+                        .on_click(move |_, w, cx| on_regen(regen_id.clone(), w, cx)),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("ai-fork-asst-{id}")))
+                        .ghost()
+                        .xsmall()
+                        .accessibility_label(fork_tip.clone())
+                        .tooltip(fork_tip)
+                        .child(
+                            div()
+                                .text_color(p.text.muted)
+                                .child(AppIconElement::new(AppIcon::Ui(UiIcon::MERGE)).small()),
+                        )
+                        .on_click(move |_, w, cx| on_fork(fork_id.clone(), w, cx)),
+                );
+        }
+        actions = actions.child(
+            Button::new(SharedString::from(format!("ai-copy-asst-{id}")))
+                .ghost()
+                .xsmall()
+                .accessibility_label(copy_tip.clone())
+                .tooltip(copy_tip)
+                .child(
+                    div()
+                        .text_color(if is_copied { p.success } else { p.text.muted })
+                        .child(AppIconElement::new(AppIcon::Ui(copy_icon)).small()),
+                )
+                .on_click(move |_, w, cx| {
+                    on_copy(copy_key.clone(), full_text.clone(), w, cx);
+                }),
+        );
 
         col = col.child(
             h_flex()
@@ -99,21 +151,7 @@ pub(super) fn render_assistant_message(
                 .justify_between()
                 .items_center()
                 .child(meta_bar)
-                .child(
-                    Button::new(SharedString::from(format!("ai-copy-asst-{id}")))
-                        .ghost()
-                        .xsmall()
-                        .accessibility_label(copy_tip.clone())
-                        .tooltip(copy_tip)
-                        .child(
-                            div()
-                                .text_color(if is_copied { p.success } else { p.text.muted })
-                                .child(AppIconElement::new(AppIcon::Ui(copy_icon)).small()),
-                        )
-                        .on_click(move |_, w, cx| {
-                            on_copy(copy_key.clone(), full_text.clone(), w, cx);
-                        }),
-                ),
+                .child(actions),
         );
     }
     col.into_any_element()

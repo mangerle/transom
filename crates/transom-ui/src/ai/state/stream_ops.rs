@@ -34,6 +34,39 @@ impl MessageStreamModel {
         self.segment_seq = 0;
     }
 
+    /// 将更早一页历史消息插入消息流头部，保持稳定条目 ID 与既有展开集合不变。
+    pub(in crate::app::ai) fn prepend_items(&mut self, mut older: Vec<UiChatItem>) {
+        if older.is_empty() {
+            return;
+        }
+        let mut combined = Vec::with_capacity(older.len().saturating_add(self.items.len()));
+        combined.append(&mut older);
+        combined.append(&mut self.items);
+        self.items = combined;
+        self.rebuild_tool_card_indices();
+        self.group_revision = self.group_revision.wrapping_add(1);
+    }
+
+    /// 删除指定用户消息之后的所有消息项（重新生成前切换到新分支视图）。
+    pub(in crate::app::ai) fn truncate_after_item_id(&mut self, user_entry_id: &str) -> bool {
+        let Some(index) = self.items.iter().position(
+            |item| matches!(item, UiChatItem::UserText { id, .. } if id == user_entry_id),
+        ) else {
+            return false;
+        };
+        self.items.truncate(index.saturating_add(1));
+        self.rebuild_tool_card_indices();
+        self.group_revision = self.group_revision.wrapping_add(1);
+        true
+    }
+
+    /// 确保指定工作组或卡片处于展开状态。
+    pub(in crate::app::ai) fn ensure_expanded(&mut self, key: &str) {
+        if self.expanded_cards.insert(key.to_owned()) {
+            self.group_revision = self.group_revision.wrapping_add(1);
+        }
+    }
+
     /// 工具卡片从临时运行态 ID 迁移为落盘稳定 ID 时，同步迁移展开状态键。
     pub(super) fn migrate_expanded_keys(&mut self, old_id: &str, new_id: &str) {
         if old_id == new_id {

@@ -2,7 +2,8 @@
 
 pub(crate) use super::state_types::{
     ActiveAiRun, ActiveAiSessionInfo, ActiveAiSessionKind, AiActivePopup, AiConfigSection,
-    AiDrawerTab, AiTargetMode, AiViewUiState, UiChatImage, UiChatItem, UserMessageDelivery,
+    AiDrawerTab, AiTargetMode, AiViewUiState, ConversationBranchInfo, UiChatImage, UiChatItem,
+    UserMessageDelivery,
 };
 pub(in crate::app::ai) use stream::MessageStreamModel;
 pub(crate) use transom_ai_contracts::ConversationViewState;
@@ -37,6 +38,7 @@ mod acp_probe_tests;
 #[cfg(test)]
 mod goal_tests;
 mod history;
+mod navigation;
 #[cfg(test)]
 mod pause_tests;
 mod run;
@@ -443,6 +445,26 @@ impl AiPanelState {
                     self.view.status_error = Some(error);
                 }
             }
+            AiAppEvent::ConversationBranchSwitched {
+                conversation_id,
+                error,
+                ..
+            } => {
+                if let Some(error) = error
+                    && self.conversation_is_current(&conversation_id)
+                {
+                    self.view.status_error = Some(error);
+                }
+            }
+            AiAppEvent::ConversationForkFailed {
+                conversation_id,
+                error,
+            } => {
+                if self.conversation_is_current(&conversation_id) {
+                    self.view.status_error = Some(error);
+                }
+            }
+            AiAppEvent::ConversationForked { .. } => {}
             other @ (AiAppEvent::ManagedTaskStarted(_)
             | AiAppEvent::ManagedTaskOutput { .. }
             | AiAppEvent::ManagedTaskFinished { .. }) => {

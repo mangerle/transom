@@ -11,8 +11,10 @@ use transom_core::{
     AiAppEvent, AiPromptRequest, AiPromptTargetKind, AiRunState, AiRunStateMachine, AppEvent,
 };
 
-use super::context_builder::{
-    ToolContextBuildParams, build_tool_context, emit_run_error, prepare_conversation,
+use super::context_builder::{ToolContextBuildParams, build_tool_context, emit_run_error};
+use super::conversation_prepare::{
+    PreparedConversation, entry_images_base64, image_data_urls, prepare_conversation,
+    reused_user_text,
 };
 use super::goals::{BeginRunOutcome, now_epoch_ms};
 use super::run::{PumpContext, RunPlan, execute_and_pump};
@@ -77,6 +79,8 @@ pub(super) struct PreparedRunBase {
     pub(super) effective_prompt: String,
     pub(super) goal_id: Option<String>,
     pub(super) goal_prompt: Option<String>,
+    /// 重新生成时复用的既有用户消息；普通提问为 None。
+    pub(super) reused_user_entry: Option<SessionEntry>,
     pub(super) available_skills: Vec<transom_ai::SkillSummary>,
     pub(super) resource_guard: RunResourceGuard,
     pub(super) cancel: CancellationToken,
@@ -112,20 +116,24 @@ pub(super) async fn prepare_run_base(
             }
         },
     };
-    let (conversation_id, title, history_branch) =
-        match prepare_conversation(ctx, req, &scope, model_label).await {
-            Ok(conversation) => conversation,
-            Err(err) => {
-                emit_run_error(
-                    ctx,
-                    req.run_id.clone(),
-                    req.conversation_id.clone().unwrap_or_default(),
-                    format!("准备 AI 对话失败: {err}"),
-                )
-                .await;
-                return None;
-            }
-        };
+    let PreparedConversation {
+        conversation_id,
+        title,
+        history_branch,
+        reused_user_entry,
+    } = match prepare_conversation(ctx, req, &scope, model_label).await {
+        Ok(conversation) => conversation,
+        Err(err) => {
+            emit_run_error(
+                ctx,
+                req.run_id.clone(),
+                req.conversation_id.clone().unwrap_or_default(),
+                format!("准备 AI 对话失败: {err}"),
+            )
+            .await;
+            return None;
+        }
+    };
     let approval_host_id = if matches!(req.target_kind, AiPromptTargetKind::Ssh) {
         req.session_id.map(|session_id| session_id.to_string())
     } else {
@@ -140,7 +148,11 @@ pub(super) async fn prepare_run_base(
         AiPromptTargetKind::Local => Some("local".to_owned()),
         AiPromptTargetKind::Global => None,
     };
-    let prompt_for_skills = req.prompt.clone();
+    let prompt_for_skills = reused_user_entry
+        .as_ref()
+        .and_then(reused_user_text)
+        .map(str::to_owned)
+        .unwrap_or_else(|| req.prompt.clone());
     let disabled = disabled_skills.to_vec();
     let store = ctx.ai_store.clone();
     let prompt_context = tokio::task::spawn_blocking(move || {
@@ -245,6 +257,7 @@ pub(super) async fn prepare_run_base(
         effective_prompt,
         goal_id,
         goal_prompt,
+        reused_user_entry,
         available_skills,
         resource_guard,
         cancel,
@@ -347,6 +360,7 @@ pub(super) async fn start_ai_run(
         effective_prompt,
         goal_id,
         goal_prompt,
+        reused_user_entry,
         available_skills,
         resource_guard,
         cancel,
@@ -406,6 +420,12 @@ pub(super) async fn start_ai_run(
         },
     );
     let host_label = tool_ctx.host_label();
+    let images_base64 = if let Some(entry) = &reused_user_entry {
+        entry_images_base64(entry)
+    } else {
+        std::mem::take(&mut req.images_base64)
+    };
+    let user_images = image_data_urls(&images_base64);
     let hook_executor: Option<Arc<dyn transom_ai::HookExecutor>> = (!settings.hooks.is_empty())
         .then(|| {
             Arc::new(hooks_exec::ControllerHookExecutor {
@@ -418,7 +438,7 @@ pub(super) async fn start_ai_run(
         target: target.clone(),
         session_cache_key: conversation_id.clone(),
         prompt: effective_prompt,
-        images_base64: req.images_base64,
+        images_base64,
         history_branch,
         memory: memory.clone(),
         active_skill_prompt,
@@ -469,10 +489,10 @@ pub(super) async fn start_ai_run(
         state_machine: AiRunStateMachine::new(AiRunState::Accepted),
     };
 
-    state
-        .ai
-        .run_set
-        .spawn(execute_and_pump(RunPlan::rig(input, event_rx, pump_ctx)));
+    let plan = RunPlan::rig(input, event_rx, pump_ctx)
+        .with_reused_user_entry(reused_user_entry)
+        .with_user_images(user_images);
+    state.ai.run_set.spawn(execute_and_pump(plan));
 }
 
 /// 停机时取消所有在途 AI 运行与反向 MCP 服务并限时等待回收。

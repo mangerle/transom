@@ -77,6 +77,8 @@ fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
             in_progress,
         } => {
             let view = params.view;
+            let regen_view = view.clone();
+            let fork_view = view.clone();
             render_work_group(
                 WorkGroupParams {
                     id,
@@ -93,6 +95,16 @@ fn render_virtual_block(params: VirtualBlockParams<'_>) -> AnyElement {
                     tool_outputs: params.tool_outputs,
                     details_reveal: params.details_reveal,
                     reduce_motion: params.reduce_motion,
+                    on_regenerate: Some(Rc::new(move |entry_id, _, cx| {
+                        regen_view.update(cx, |_, cx| {
+                            cx.emit(MessageStreamEvent::RegenerateMessage(entry_id));
+                        });
+                    })),
+                    on_fork: Some(Rc::new(move |entry_id, _, cx| {
+                        fork_view.update(cx, |_, cx| {
+                            cx.emit(MessageStreamEvent::ForkConversation(entry_id));
+                        });
+                    })),
                 },
                 move |tid, _, cx| {
                     view.update(cx, |_, cx| {

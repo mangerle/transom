@@ -11,6 +11,7 @@ use super::virtual_scroll::{
     viewport_top_for_anchor,
 };
 use crate::app::ai::message_stream_types::MessageStreamEvent;
+use crate::app::ai::work_group::{DisplayBlock, chat_item_id};
 
 impl MessageStreamView {
     /// 按当前高度缓存、滚动偏移或待恢复锚点解析本次虚拟渲染窗口。
@@ -190,6 +191,56 @@ impl MessageStreamView {
     }
 
     /// 将布局缓存与测量缓存回到初始状态（清空/切换模型时调用）。
+    /// 滚动到指定消息条目所在展示块，并在命中折叠工作组时自动展开。
+    pub(in crate::app::ai) fn scroll_to_item_id(&mut self, item_id: &str, cx: &mut Context<Self>) {
+        self.refresh_block_cache();
+        let target_index = self
+            .model
+            .items()
+            .iter()
+            .position(|item| chat_item_id(item) == item_id);
+        let Some(target_index) = target_index else {
+            return;
+        };
+        let block_index = self.block_cache.as_ref().and_then(|cache| {
+            cache.blocks.iter().position(|block| match block {
+                DisplayBlock::Single(index) => *index == target_index,
+                DisplayBlock::WorkGroup { start, end, .. } => {
+                    *start <= target_index && target_index < *end
+                }
+            })
+        });
+        let Some(block_index) = block_index else {
+            return;
+        };
+        if let Some(DisplayBlock::WorkGroup { id, .. }) = self
+            .block_cache
+            .as_ref()
+            .and_then(|cache| cache.blocks.get(block_index))
+        {
+            let group_id = id.clone();
+            self.model.ensure_expanded(&group_id);
+            self.refresh_block_cache();
+        }
+        let key = self
+            .block_cache
+            .as_ref()
+            .and_then(|cache| cache.blocks.get(block_index))
+            .map(|block| block_key(block, self.model.items()).to_owned());
+        let Some(key) = key else {
+            return;
+        };
+        self.pending_anchor = Some(ScrollAnchor {
+            block_id: key,
+            offset_y: px(0.0),
+        });
+        self.auto_scroll_locked = true;
+        self.has_new_progress = false;
+        self.active_nav_dot = None;
+        cx.emit(MessageStreamEvent::ViewStateChanged);
+        cx.notify();
+    }
+
     pub(super) fn reset_virtual_state(&mut self) {
         self.height_cache.borrow_mut().clear();
         self.tool_outputs.clear();

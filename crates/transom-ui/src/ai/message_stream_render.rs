@@ -75,7 +75,9 @@ pub(in crate::app::ai) fn render_single_stream_block(
     let v_exp = view.clone();
     let v_full = view.clone();
     let v_rb = view.clone();
-    let v_img = view;
+    let v_img = view.clone();
+    let v_regen = view.clone();
+    let v_fork = view;
     let subagent_task = find_subagent_task(managed_tasks, item);
     let item_el = render_chat_item(
         ChatItemRenderParams {
@@ -113,6 +115,16 @@ pub(in crate::app::ai) fn render_single_stream_block(
             on_preview_image: Rc::new(move |title, base64, _, cx| {
                 v_img.update(cx, |_, cx| {
                     cx.emit(MessageStreamEvent::PreviewImage { title, base64 });
+                });
+            }),
+            on_regenerate: Rc::new(move |entry_id, _, cx| {
+                v_regen.update(cx, |_, cx| {
+                    cx.emit(MessageStreamEvent::RegenerateMessage(entry_id));
+                });
+            }),
+            on_fork: Rc::new(move |entry_id, _, cx| {
+                v_fork.update(cx, |_, cx| {
+                    cx.emit(MessageStreamEvent::ForkConversation(entry_id));
                 });
             }),
             code: code_callbacks,

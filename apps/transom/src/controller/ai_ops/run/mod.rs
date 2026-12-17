@@ -72,6 +72,8 @@ pub(super) struct RunPlan {
     ctx: PumpContext,
     driver: AgentDriver,
     user_prompt: String,
+    user_images: Vec<String>,
+    reused_user_entry: Option<SessionEntry>,
     initial_leaf_id: Option<String>,
     event_rx: mpsc::Receiver<AgentEvent>,
 }
@@ -89,6 +91,8 @@ impl RunPlan {
             ctx,
             driver: AgentDriver::Rig(Box::new(driver)),
             user_prompt,
+            user_images: Vec::new(),
+            reused_user_entry: None,
             initial_leaf_id,
             event_rx,
         }
@@ -106,9 +110,26 @@ impl RunPlan {
             ctx,
             driver: AgentDriver::Acp(Box::new(driver)),
             user_prompt,
+            user_images: Vec::new(),
+            reused_user_entry: None,
             initial_leaf_id,
             event_rx,
         }
+    }
+
+    /// 重新生成回答时复用既有用户消息，不重复追加用户条目并把新分支挂在其下。
+    pub(super) fn with_reused_user_entry(mut self, entry: Option<SessionEntry>) -> Self {
+        if let Some(entry) = &entry {
+            self.initial_leaf_id = Some(entry.id.clone());
+        }
+        self.reused_user_entry = entry;
+        self
+    }
+
+    /// 设置新建用户消息时持久化的图片 Data URL 列表。
+    pub(super) fn with_user_images(mut self, images: Vec<String>) -> Self {
+        self.user_images = images;
+        self
     }
 }
 
@@ -118,41 +139,52 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
         mut ctx,
         driver,
         user_prompt,
+        user_images,
+        reused_user_entry,
         initial_leaf_id,
         event_rx,
     } = plan;
     let mut last_leaf_id = initial_leaf_id;
 
-    // 先落盘用户提问条目
-    let user_entry = SessionEntry::new(
-        last_leaf_id.clone(),
-        SessionEntryKind::Message {
-            role: ChatRole::User,
-            text: user_prompt,
-            images: Vec::new(),
-            model: None,
-            tokens_per_sec: None,
-            usage: None,
-        },
-    );
-    if let Err(err) = ctx
-        .recorder
-        .append_entry("追加 AI 用户提问", user_entry.clone())
-        .await
-    {
-        finish_with_storage_error(&mut ctx, err.to_string()).await;
-        return;
-    }
-    last_leaf_id = Some(user_entry.id.clone());
-    *ctx.current_turn_entry_id.write() = Some(user_entry.id.clone());
-    ctx.budget_tracker.record_entry(&user_entry);
+    // 先落盘用户提问条目；重新生成时复用既有用户消息，仅把新回复写入其下的新分支。
+    let user_entry_id = if let Some(existing) = reused_user_entry {
+        let id = existing.id.clone();
+        last_leaf_id = Some(id.clone());
+        *ctx.current_turn_entry_id.write() = Some(id.clone());
+        ctx.budget_tracker.record_entry(&existing);
+        id
+    } else {
+        let user_entry = SessionEntry::new(
+            last_leaf_id.clone(),
+            SessionEntryKind::Message {
+                role: ChatRole::User,
+                text: user_prompt,
+                images: user_images,
+                model: None,
+                tokens_per_sec: None,
+                usage: None,
+            },
+        );
+        if let Err(err) = ctx
+            .recorder
+            .append_entry("追加 AI 用户提问", user_entry.clone())
+            .await
+        {
+            finish_with_storage_error(&mut ctx, err.to_string()).await;
+            return;
+        }
+        last_leaf_id = Some(user_entry.id.clone());
+        *ctx.current_turn_entry_id.write() = Some(user_entry.id.clone());
+        ctx.budget_tracker.record_entry(&user_entry);
+        user_entry.id.clone()
+    };
     if let Err(err) = ctx
         .event_tx
         .send_async(AppEvent::Ai(Box::new(AiAppEvent::RunStarted {
             run_id: ctx.run_id.clone(),
             conversation_id: ctx.conversation_id.clone(),
             title: ctx.title.clone(),
-            user_entry_id: user_entry.id.clone(),
+            user_entry_id,
         })))
         .await
     {

@@ -146,6 +146,14 @@ pub(crate) enum UserMessageDelivery {
     Unknown,
 }
 
+/// 会话分支切换器中展示的分支摘要。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ConversationBranchInfo {
+    pub(crate) leaf_entry_id: String,
+    pub(crate) label: String,
+    pub(crate) active: bool,
+}
+
 /// 消息流中的单条展示项。
 #[derive(Clone, Debug)]
 pub(crate) enum UiChatItem {

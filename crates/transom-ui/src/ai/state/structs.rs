@@ -55,6 +55,20 @@ pub(crate) struct AiConversationUiState {
     pub(crate) view_states: HashMap<String, ConversationViewState>,
     /// 各对话的长期目标快照（按对话 ID 索引，独立于聊天消息流）。
     pub(crate) goals: HashMap<String, AiGoal>,
+    /// 当前对话的活动分支叶节点 ID。
+    pub(crate) active_leaf_id: Option<String>,
+    /// 当前对话可切换的分支列表。
+    pub(crate) branches: Vec<super::super::state_types::ConversationBranchInfo>,
+    /// 当前分支是否还有更早的历史页可加载。
+    pub(crate) history_has_more: bool,
+    /// 已从叶节点向根方向加载的条目数（用于下一页偏移）。
+    pub(crate) history_loaded_entries: usize,
+    /// 会话内搜索面板是否展开。
+    pub(crate) search_open: bool,
+    /// 会话内搜索是否包含工具输出。
+    pub(crate) search_include_tools: bool,
+    /// 最近一次会话内搜索结果。
+    pub(crate) search_results: Vec<transom_ai_contracts::SessionSearchHit>,
 }
 
 impl Default for AiConversationUiState {
@@ -76,6 +90,13 @@ impl Default for AiConversationUiState {
             memory_load_seq: 0,
             view_states: HashMap::new(),
             goals: HashMap::new(),
+            active_leaf_id: None,
+            branches: Vec::new(),
+            history_has_more: false,
+            history_loaded_entries: 0,
+            search_open: false,
+            search_include_tools: false,
+            search_results: Vec::new(),
         }
     }
 }

@@ -3,10 +3,7 @@
 use std::time::Duration;
 
 use gpui_kit::*;
-use transom_core::{
-    AiCommand, AiHostTargetDto, AiPromptRequest, AiPromptTargetKind, AiRunStage, AppCommand,
-    HostProtection, TabId,
-};
+use transom_core::{AiCommand, AiRunStage, AppCommand};
 
 use super::actions_terminal::collect_mentioned_scope_tabs;
 use super::attachments::{ComposerAttachment, pack_attachments_for_request};
@@ -141,81 +138,13 @@ impl AiAssistantView {
         }
         let run_id = uuid::Uuid::new_v4().to_string();
         let local_item_id = format!("local-u-{run_id}");
-        let effective_model_id = if let Some(acp_id) = &self.state.config.active_acp_agent_id {
-            self.state
-                .config
-                .settings
-                .acp_agents
-                .iter()
-                .find(|a| &a.id == acp_id)
-                .map(|a| format!("acp:{}", a.default_model))
-                .unwrap_or_else(|| self.state.config.selected_model_id.clone())
-        } else {
-            self.state.config.selected_model_id.clone()
-        };
-        let req = AiPromptRequest {
-            run_id: run_id.clone(),
-            conversation_id: self.state.conversation.active_conversation_id.clone(),
-            tab_id: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.tab_id),
-            session_id: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.session_id),
-            target_kind: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.prompt_target_kind())
-                .unwrap_or(AiPromptTargetKind::Global),
-            host_name: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.host_name.clone()),
-            login: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.login.clone()),
-            platform: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.platform.clone()),
-            protection: self
-                .state
-                .conversation
-                .active_session
-                .as_ref()
-                .map(|s| s.protection)
-                .unwrap_or(HostProtection::Normal),
-            model_id: effective_model_id,
-            effort: if let Some(agent) = self.active_acp_agent() {
-                agent.default_effort
-            } else {
-                self.state
-                    .config
-                    .selected_effort
-                    .map(|e| e.as_str().to_owned())
-            },
-            prompt: draft.prompt.clone(),
+        let req = self.build_prompt_request(
+            run_id.clone(),
+            draft.prompt.clone(),
             images_base64,
             attachment_text,
-            extra_hosts: self.collect_request_extra_hosts(),
-            acp_agent_id: self.state.config.active_acp_agent_id.clone(),
-            plan_mode: false,
-        };
+            None,
+        );
         if let Err(err) = self
             .command_tx
             .try_send(AppCommand::Ai(Box::new(AiCommand::SendPrompt(Box::new(
@@ -270,54 +199,6 @@ impl AiAssistantView {
         self.sync_message_stream(true, true, cx);
         cx.notify();
         true
-    }
-
-    fn collect_request_extra_hosts(&self) -> Vec<AiHostTargetDto> {
-        let mut hosts: Vec<AiHostTargetDto> = self
-            .state
-            .conversation
-            .connected_sessions
-            .iter()
-            .filter(|s| self.state.conversation.extra_scope_tabs.contains(&s.tab_id))
-            .map(|s| AiHostTargetDto {
-                tab_id: s.tab_id,
-                session_id: s.session_id,
-                host_name: s.host_name.clone(),
-                login: s.login.clone(),
-                platform: s.platform.clone(),
-                protection: s.protection,
-            })
-            .collect();
-        let primary_sid = self
-            .state
-            .conversation
-            .active_session
-            .as_ref()
-            .map(|s| s.session_id);
-        for sid in &self.state.conversation.extra_scope_sessions {
-            if Some(*sid) == primary_sid || hosts.iter().any(|h| h.session_id == *sid) {
-                continue;
-            }
-            if let Some(c) = self.state.composer.mention_candidates.iter().find(|c| {
-                matches!(
-                    c.kind,
-                    super::mention_menu::AiMentionKind::SshHost {
-                        connected: false,
-                        session_id,
-                    } if session_id == *sid
-                )
-            }) {
-                hosts.push(AiHostTargetDto {
-                    tab_id: TabId::new(),
-                    session_id: *sid,
-                    host_name: c.label.clone(),
-                    login: c.detail.clone(),
-                    platform: "linux".to_owned(),
-                    protection: HostProtection::Normal,
-                });
-            }
-        }
-        hosts
     }
 
     /// 投递确认超时：仅标记未知并提示核对，不自动重发。

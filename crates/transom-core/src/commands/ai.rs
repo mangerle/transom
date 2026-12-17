@@ -209,6 +209,9 @@ pub struct AiPromptRequest {
     pub acp_agent_id: Option<String>,
     /// 是否处于仅只读规划（Plan）模式。
     pub plan_mode: bool,
+    /// 重新生成指定助手回复时填入其条目 ID；控制平面会复用对应分支上的用户消息，
+    /// 不重复追加用户条目，并把新回复写入同一条目的新分支。
+    pub regenerate_from_entry_id: Option<String>,
 }
 
 /// AI 供应商凭据变更，与配置保存共同提交并在失败时补偿。
@@ -289,6 +292,16 @@ pub enum AiCommand {
     RenameConversation {
         conversation_id: String,
         title: String,
+    },
+    /// 切换会话的活动分支叶节点。
+    SwitchConversationBranch {
+        conversation_id: String,
+        leaf_entry_id: String,
+    },
+    /// 从指定消息节点分叉出继承此前上下文的新对话。
+    ForkConversation {
+        conversation_id: String,
+        entry_id: String,
     },
     /// 读取全部会话目标快照；`request_id` 用于界面匹配响应。
     LoadGoals { request_id: String },

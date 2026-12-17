@@ -11447,6 +11447,63 @@ ai:
   goal_link_id_required:
     en: Please enter a ticket or operation goal ID.
     zh-CN: 请输入任务单号或运维目标标识。
+  regenerate_reply:
+    en: Regenerate
+    zh-CN: 重新生成
+  fork_conversation:
+    en: Fork to New Chat
+    zh-CN: 分叉新对话
+  regenerate_busy:
+    en: Wait for the current run to finish or stop it before regenerating.
+    zh-CN: 当前有运行中的回复，请等待完成或停止后再重新生成。
+  conversation_busy_action:
+    en: Wait for the current run to finish or stop it before switching branches or forking.
+    zh-CN: 当前有运行中的回复，请等待完成或停止后再切换分支或分叉对话。
+  branch_label:
+    en: Branches
+    zh-CN: 分支
+  branch_reasoning_only:
+    en: Thinking
+    zh-CN: 思考
+  branch_compaction:
+    en: Compacted summary
+    zh-CN: 压缩摘要
+  branch_empty:
+    en: Empty branch
+    zh-CN: 空白分支
+  load_earlier_history:
+    en: Load earlier messages
+    zh-CN: 加载更早消息
+  load_history_failed:
+    en: "Failed to load earlier history: %{error}"
+    zh-CN: "加载更早历史失败：%{error}"
+  chat_search_open:
+    en: Search conversation
+    zh-CN: 搜索会话
+  chat_search_close:
+    en: Close search
+    zh-CN: 关闭搜索
+  chat_search_placeholder:
+    en: Search assistant answers in the current branch
+    zh-CN: 搜索当前分支的助手回答
+  chat_search_tools:
+    en: Include tool output
+    zh-CN: 包含工具输出
+  chat_search_submit:
+    en: Search
+    zh-CN: 搜索
+  chat_search_empty:
+    en: No matching content found.
+    zh-CN: 未找到匹配内容。
+  chat_search_kind_answer:
+    en: Answer
+    zh-CN: 回答
+  chat_search_kind_tool:
+    en: Tool
+    zh-CN: 工具
+  chat_search_failed:
+    en: "Conversation search failed: %{error}"
+    zh-CN: "会话搜索失败：%{error}"
   status_banner_error:
     en: Run failed
     zh-CN: 运行出错

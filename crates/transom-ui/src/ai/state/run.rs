@@ -267,7 +267,10 @@ impl AiPanelState {
             AiAppEvent::RunStateProbed { .. }
             | AiAppEvent::GoalUpdated { .. }
             | AiAppEvent::GoalsLoaded { .. }
-            | AiAppEvent::GoalActionFailed { .. } => true,
+            | AiAppEvent::GoalActionFailed { .. }
+            | AiAppEvent::ConversationBranchSwitched { .. }
+            | AiAppEvent::ConversationForked { .. }
+            | AiAppEvent::ConversationForkFailed { .. } => true,
             AiAppEvent::ContextCompacted {
                 conversation_id, ..
             }

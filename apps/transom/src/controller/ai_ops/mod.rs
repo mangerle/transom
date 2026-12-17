@@ -2,6 +2,7 @@
 
 mod acp;
 pub(in crate::controller) mod app_bridge;
+mod branches;
 mod bridge;
 mod checkpoint_ops;
 mod command_handlers;
@@ -9,6 +10,7 @@ mod compact;
 mod config_service;
 mod context_builder;
 mod control;
+mod conversation_prepare;
 mod credentials;
 mod dispatch;
 mod event_pump;
@@ -111,6 +113,9 @@ pub(in crate::controller) async fn handle_ai_command(
         | AiCommand::LinkGoalItem { .. }
         | AiCommand::UnlinkGoalItem { .. } => {
             goals::handle_goal_command(state, ctx, cmd).await;
+        }
+        AiCommand::SwitchConversationBranch { .. } | AiCommand::ForkConversation { .. } => {
+            branches::handle_branch_command(ctx, cmd).await;
         }
         AiCommand::CompactConversation { .. }
         | AiCommand::RollbackCheckpoint { .. }

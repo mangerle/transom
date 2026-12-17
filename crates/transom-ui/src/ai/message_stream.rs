@@ -170,6 +170,44 @@ impl MessageStreamView {
         cx.notify();
     }
 
+    /// 判断指定条目 ID 是否已在当前消息流模型中。
+    pub(in crate::app::ai) fn contains_item_id(&self, item_id: &str) -> bool {
+        self.model
+            .items()
+            .iter()
+            .any(|item| super::work_group::chat_item_id(item) == item_id)
+    }
+
+    /// 查找指定助手回复之前最近的用户消息条目 ID（用于重新生成）。
+    pub(in crate::app::ai) fn find_user_before_assistant(
+        &self,
+        assistant_entry_id: &str,
+    ) -> Option<String> {
+        let items = self.model.items();
+        let index = items.iter().position(
+            |item| matches!(item, UiChatItem::AssistantText { id, .. } if id == assistant_entry_id),
+        )?;
+        items[..index].iter().rev().find_map(|item| match item {
+            UiChatItem::UserText { id, .. } if !id.starts_with("local-u-") => Some(id.clone()),
+            _ => None,
+        })
+    }
+
+    /// 截断指定用户消息之后的本地消息项并刷新视图。
+    pub(in crate::app::ai) fn truncate_after_entry(
+        &mut self,
+        user_entry_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.model.truncate_after_item_id(user_entry_id) {
+            return;
+        }
+        self.reset_virtual_state();
+        self.refresh_block_cache();
+        self.sync_streaming_tail(cx);
+        cx.notify();
+    }
+
     /// 按消息 ID 删除条目。
     pub(in crate::app::ai) fn remove_item_by_id(
         &mut self,

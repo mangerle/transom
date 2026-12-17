@@ -15,6 +15,7 @@ use transom_store::AiStore;
 
 use super::build_tool_context;
 use super::context_builder::ToolContextBuildParams;
+use super::conversation_prepare::{entry_images_base64, image_data_urls};
 use super::credentials::load_provider_api_key;
 use super::dispatch::{PreparedRunBase, prepare_run_base};
 use super::process::{MAX_PROCESS_CAPTURE_BYTES, capture_command_output};
@@ -174,6 +175,7 @@ pub(super) async fn start_acp_only_run(
         mut effective_prompt,
         goal_id,
         goal_prompt,
+        reused_user_entry,
         resource_guard,
         cancel,
         steer_queue: _,
@@ -226,7 +228,12 @@ pub(super) async fn start_acp_only_run(
     if let Some((label, content)) = req.attachment_text.take() {
         effective_prompt.push_str(&format!("\n\n[附件: {label}]\n{content}"));
     }
-    let images_base64 = std::mem::take(&mut req.images_base64);
+    let images_base64 = if let Some(entry) = &reused_user_entry {
+        entry_images_base64(entry)
+    } else {
+        std::mem::take(&mut req.images_base64)
+    };
+    let user_images = image_data_urls(&images_base64);
     let effort = req.effort.clone();
     let initial_leaf_id = history_branch.last().map(|entry| entry.id.clone());
     let existing_binding = load_acp_binding(ctx.ai_store.clone(), conversation_id.clone()).await;
@@ -291,13 +298,16 @@ pub(super) async fn start_acp_only_run(
         cancel,
         state_machine: AiRunStateMachine::new(AiRunState::Accepted),
     };
-    state.ai.run_set.spawn(execute_and_pump(RunPlan::acp(
+    let plan = RunPlan::acp(
         input,
         prompt_for_record,
         initial_leaf_id,
         event_rx,
         pump_ctx,
-    )));
+    )
+    .with_reused_user_entry(reused_user_entry)
+    .with_user_images(user_images);
+    state.ai.run_set.spawn(execute_and_pump(plan));
 }
 
 /// 读取指定对话持久保存的 ACP 会话绑定；读取失败记录告警并按新会话处理。

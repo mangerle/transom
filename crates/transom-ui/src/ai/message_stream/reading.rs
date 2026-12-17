@@ -42,6 +42,21 @@ impl MessageStreamView {
         cx.notify();
     }
 
+    /// 在消息流头部合并更早一页消息，并用传入阅读状态保持当前视口锚点。
+    pub(in crate::app::ai) fn prepend_items_with_state(
+        &mut self,
+        older: Vec<UiChatItem>,
+        state: ConversationViewState,
+        cx: &mut Context<Self>,
+    ) {
+        self.model.prepend_items(older);
+        self.reset_virtual_state();
+        self.apply_reading_state(state);
+        self.refresh_block_cache();
+        self.sync_streaming_tail(cx);
+        cx.notify();
+    }
+
     /// 仅恢复阅读位置与自动跟随锁定，不重建消息模型。
     pub(in crate::app::ai) fn restore_reading_state(
         &mut self,
@@ -58,17 +73,20 @@ impl MessageStreamView {
         self.active_nav_dot = None;
         self.last_follow_scroll = None;
         self.has_new_progress = false;
+        let fallback_offset = if state.scroll_offset_y.is_finite() {
+            state.scroll_offset_y.max(0.0)
+        } else {
+            0.0
+        };
+        // 无论锚点是否存在都先恢复像素偏移：分支切换后若锚点块不在新分支，
+        // 虚拟布局回退时仍能停留在相近阅读位置而不是跳回顶部。
+        self.scroll_handle
+            .set_offset(point(px(0.0), px(-fallback_offset)));
         if let Some(anchor) = ScrollAnchor::from_state(state.anchor_block_id, state.anchor_offset_y)
         {
             self.pending_anchor = Some(anchor);
         } else {
             self.pending_anchor = None;
-            let offset_y = if state.scroll_offset_y.is_finite() {
-                state.scroll_offset_y.max(0.0)
-            } else {
-                0.0
-            };
-            self.scroll_handle.set_offset(point(px(0.0), px(-offset_y)));
         }
     }
 }

@@ -59,6 +59,7 @@ pub(crate) struct AiAssistantView {
     pub(super) panel_expanded: bool,
     pub(super) title_input: Entity<InputState>,
     pub(super) target_search_input: Entity<InputState>,
+    pub(super) chat_search_input: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -207,6 +208,19 @@ impl AiAssistantView {
 
         let (target_search_input, target_search_sub) =
             super::composer::target_popup::init_target_search_input(window, cx);
+        let chat_search_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(rust_i18n::t!("ai.chat_search_placeholder").to_string())
+        });
+        let chat_search_sub = cx.subscribe_in(
+            &chat_search_input,
+            window,
+            |this, _, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.submit_chat_search(cx);
+                }
+            },
+        );
 
         let init_store = ai_store.clone();
         let init_load_task = cx.spawn_in(window, async move |this, cx| {
@@ -265,6 +279,7 @@ impl AiAssistantView {
             choice_sub,
             title_sub,
             target_search_sub,
+            chat_search_sub,
             skills_sub,
             stream_sub,
         ];
@@ -301,6 +316,7 @@ impl AiAssistantView {
             panel_expanded: false,
             title_input,
             target_search_input,
+            chat_search_input,
             _subscriptions: subscriptions,
         }
     }
@@ -323,6 +339,9 @@ impl AiAssistantView {
             .overflow_hidden();
         if let Some(tabs_bar) = self.render_running_tabs_bar(p, cx) {
             container = container.child(tabs_bar);
+        }
+        if let Some(nav) = self.render_chat_navigation_bar(p, cx) {
+            container = container.child(nav);
         }
         container = container.child(self.message_stream.clone());
 

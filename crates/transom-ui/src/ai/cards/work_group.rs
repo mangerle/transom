@@ -8,7 +8,9 @@ use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use crate::app::ai::activity::activity_indicator;
-use crate::app::ai::cards::{ChatItemCallbacks, ChatItemRenderParams, render_chat_item};
+use crate::app::ai::cards::{
+    ChatItemCallbacks, ChatItemRenderParams, EntryActionCallback, render_chat_item,
+};
 use crate::app::ai::markdown_blocks::CodeBlockCallbacks;
 use crate::app::ai::metrics::format_duration_zh;
 use crate::app::ai::state::UiChatItem;
@@ -44,6 +46,8 @@ pub(in crate::app::ai) struct WorkGroupParams<'a> {
     pub(in crate::app::ai) tool_outputs: ToolOutputSessions,
     pub(in crate::app::ai) details_reveal: Option<WorkGroupReveal>,
     pub(in crate::app::ai) reduce_motion: bool,
+    pub(in crate::app::ai) on_regenerate: Option<EntryActionCallback>,
+    pub(in crate::app::ai) on_fork: Option<EntryActionCallback>,
 }
 
 /// 渲染可折叠的中间工作块（运行中显示实时进度条，完成后折叠为单行摘要）。
@@ -53,6 +57,14 @@ pub(in crate::app::ai) fn render_work_group(
     code_callbacks: CodeBlockCallbacks,
 ) -> AnyElement {
     let p = params.p;
+    let on_regenerate = params
+        .on_regenerate
+        .clone()
+        .unwrap_or_else(|| Rc::new(|_, _, _| {}));
+    let on_fork = params
+        .on_fork
+        .clone()
+        .unwrap_or_else(|| Rc::new(|_, _, _| {}));
     let stats = summarize_work_group_stats(params.items);
     let expanded = params.expanded_cards.contains(params.id);
     let chevron = if expanded {
@@ -234,6 +246,8 @@ pub(in crate::app::ai) fn render_work_group(
                     on_toggle_full_output: Rc::new(move |w, cx| t_full(full_key.clone(), w, cx)),
                     on_rollback: Rc::new(|_, _, _| {}),
                     on_preview_image: Rc::new(|_, _, _, _| {}),
+                    on_regenerate: Rc::clone(&on_regenerate),
+                    on_fork: Rc::clone(&on_fork),
                     code: code_callbacks.clone(),
                 },
             ));

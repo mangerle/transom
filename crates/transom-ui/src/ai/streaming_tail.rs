@@ -251,7 +251,9 @@ pub(in crate::app::ai) fn build_tail_callbacks(
     let p_exp = parent.clone();
     let p_full = parent.clone();
     let p_rb = parent.clone();
-    let p_img = parent;
+    let p_img = parent.clone();
+    let p_regen = parent.clone();
+    let p_fork = parent;
     ChatItemCallbacks {
         on_toggle_expand: Rc::new(move |_, cx| {
             let _ = &p_exp;
@@ -269,6 +271,16 @@ pub(in crate::app::ai) fn build_tail_callbacks(
         on_preview_image: Rc::new(move |title, base64, _, cx| {
             p_img.update(cx, |_, cx| {
                 cx.emit(MessageStreamEvent::PreviewImage { title, base64 });
+            });
+        }),
+        on_regenerate: Rc::new(move |entry_id, _, cx| {
+            p_regen.update(cx, |_, cx| {
+                cx.emit(MessageStreamEvent::RegenerateMessage(entry_id));
+            });
+        }),
+        on_fork: Rc::new(move |entry_id, _, cx| {
+            p_fork.update(cx, |_, cx| {
+                cx.emit(MessageStreamEvent::ForkConversation(entry_id));
             });
         }),
         code,

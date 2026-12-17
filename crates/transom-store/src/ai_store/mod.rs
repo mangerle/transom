@@ -6,6 +6,7 @@
 //! - 所有动态文件名均经过 `resolve_sandbox_path` 规范化校验，杜绝路径穿越。
 
 mod audit;
+mod branch;
 mod checkpoint;
 mod goal;
 mod journal;
@@ -14,6 +15,7 @@ mod memory_usage;
 mod session;
 mod view_state;
 
+pub use branch::BranchPage;
 pub use knowledge::{KnowledgeDoc, KnowledgeFingerprint};
 
 use std::fs;

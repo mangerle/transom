@@ -38,6 +38,10 @@ pub(in crate::app::ai) enum MessageStreamEvent {
     StopCurrentRun,
     /// 会话长期目标卡片交互（暂停/恢复/完成/停止/编辑/清除/解除关联）。
     GoalAction(GoalCardAction),
+    /// 从指定助手回复重新生成新一轮回答。
+    RegenerateMessage(String),
+    /// 从指定消息条目分叉出新对话。
+    ForkConversation(String),
     PreviewImage {
         title: String,
         base64: String,

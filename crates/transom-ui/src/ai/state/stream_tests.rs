@@ -280,3 +280,39 @@ fn delivery_advances_from_accepted_to_running_and_unknown_override() {
     assert!(stream.set_user_delivery("entry-2", UserMessageDelivery::Unknown));
     assert!(!stream.set_user_delivery("entry-2", UserMessageDelivery::Unknown));
 }
+
+#[test]
+fn truncate_after_user_and_prepend_older_items_keep_stable_ids() {
+    let mut model = super::MessageStreamModel::default();
+    model.push_item(super::UiChatItem::UserText {
+        id: "u1".to_owned(),
+        text: "问题".to_owned(),
+        images: Vec::new(),
+        timestamp: None,
+        delivery: super::UserMessageDelivery::None,
+    });
+    model.push_item(super::UiChatItem::AssistantText {
+        id: "a1".to_owned(),
+        text: "旧回答".to_owned(),
+        model: None,
+        tokens_per_sec: None,
+        streaming: false,
+        cached_segments: None,
+    });
+    assert!(model.truncate_after_item_id("u1"));
+    assert_eq!(model.item_count(), 1);
+    assert!(!model.truncate_after_item_id("missing"));
+
+    model.prepend_items(vec![super::UiChatItem::Reasoning {
+        id: "early".to_owned(),
+        text: "更早内容".to_owned(),
+        streaming: false,
+    }]);
+    assert_eq!(model.item_count(), 2);
+    assert!(matches!(
+        model.items().first(),
+        Some(super::UiChatItem::Reasoning { id, .. }) if id == "early"
+    ));
+    model.ensure_expanded("work-group-1");
+    assert!(model.expanded_cards().contains("work-group-1"));
+}

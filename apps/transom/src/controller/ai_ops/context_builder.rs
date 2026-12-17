@@ -6,9 +6,8 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    AgentEvent, BulkHostTarget, ConversationSummary, LockedSession, MAX_BULK_TARGETS,
-    ResolvedToolTarget, SessionEntry, SessionEntryKind, SessionPromptContext, SessionScope,
-    SnapshotBlobStore, ThinkingEffort, ToolRuntimeContext,
+    AgentEvent, BulkHostTarget, LockedSession, MAX_BULK_TARGETS, ResolvedToolTarget,
+    SessionPromptContext, SessionScope, SnapshotBlobStore, ToolRuntimeContext,
 };
 use transom_core::{AiAppEvent, AiPromptRequest, AppEvent};
 use uuid::Uuid;
@@ -320,112 +319,6 @@ pub(super) fn build_tool_context(
             ),
         },
         target_resolver: Some(target_resolver),
-    }
-}
-
-/// 加载现有对话分支或创建新对话。
-///
-/// # Errors
-/// 会话文件、索引读取失败，或新对话头与索引写入失败时返回
-/// [`transom_ai::AiError::StorageFailed`]；调用方必须中止运行，不得静默切换到新对话。
-pub(super) async fn prepare_conversation(
-    ctx: &ControllerCtx,
-    req: &AiPromptRequest,
-    scope: &SessionScope,
-    model_name: &str,
-) -> Result<(String, String, Vec<SessionEntry>), transom_ai::AiError> {
-    let store = ctx.ai_store.clone();
-    let req = req.clone();
-    let scope = scope.clone();
-    let model_name = model_name.to_owned();
-    tokio::task::spawn_blocking(move || {
-        prepare_conversation_blocking(&store, &req, &scope, &model_name)
-    })
-    .await
-    .map_err(|error| transom_ai::AiError::StorageFailed {
-        target: "准备 AI 对话任务".to_owned(),
-        reason: error.to_string(),
-    })?
-}
-
-fn prepare_conversation_blocking(
-    store: &AiStore,
-    req: &AiPromptRequest,
-    scope: &SessionScope,
-    model_name: &str,
-) -> Result<(String, String, Vec<SessionEntry>), transom_ai::AiError> {
-    if let Some(conversation_id) = &req.conversation_id {
-        let tree = store.load_session_tree(conversation_id).map_err(|err| {
-            transom_ai::AiError::StorageFailed {
-                target: format!("加载 AI 对话 {conversation_id}"),
-                reason: err.to_string(),
-            }
-        })?;
-        let title = store
-            .load_index()
-            .map_err(|err| transom_ai::AiError::StorageFailed {
-                target: "加载 AI 对话索引".to_owned(),
-                reason: err.to_string(),
-            })?
-            .into_iter()
-            .find(|item| &item.id == conversation_id)
-            .map(|item| item.title)
-            .ok_or_else(|| transom_ai::AiError::StorageFailed {
-                target: conversation_id.clone(),
-                reason: "对话文件存在但索引条目缺失".to_owned(),
-            })?;
-        let branch = tree.active_branch().into_iter().cloned().collect();
-        return Ok((conversation_id.clone(), title, branch));
-    }
-
-    let conversation_id = format!("chat-{}", Uuid::new_v4());
-    let title = short_title(&req.prompt);
-    let header = SessionEntry::new(
-        None,
-        SessionEntryKind::Header {
-            title: title.clone(),
-            scope: scope.clone(),
-            model_id: model_name.to_owned(),
-        },
-    );
-    store.append_session_entry(&conversation_id, &header)?;
-    let summary = ConversationSummary {
-        id: conversation_id.clone(),
-        title: title.clone(),
-        scope: scope.clone(),
-        model_id: req.model_id.clone(),
-        effort: req.effort.as_deref().and_then(ThinkingEffort::parse),
-        updated_at: chrono::Utc::now().to_rfc3339(),
-        active_leaf_id: Some(header.id.clone()),
-        archived: false,
-        acp_session: None,
-    };
-    if let Err(err) = store.upsert_conversation(summary) {
-        let cleanup = store.delete_conversation(&conversation_id);
-        let reason = match cleanup {
-            Ok(()) => err.to_string(),
-            Err(cleanup_err) => {
-                format!("{err}; 清理未索引对话文件失败: {cleanup_err}")
-            }
-        };
-        return Err(transom_ai::AiError::StorageFailed {
-            target: conversation_id,
-            reason,
-        });
-    }
-    Ok((conversation_id, title, vec![header]))
-}
-
-fn short_title(prompt: &str) -> String {
-    let trimmed = prompt.trim();
-    let mut chars = trimmed.chars();
-    let head: String = chars.by_ref().take(36).collect();
-    if chars.next().is_some() {
-        format!("{head}…")
-    } else if head.is_empty() {
-        "新对话".to_owned()
-    } else {
-        head
     }
 }
 

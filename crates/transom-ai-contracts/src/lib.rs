@@ -23,6 +23,7 @@ pub mod memory;
 pub mod policy;
 pub mod policy_rules;
 pub mod session;
+mod session_branch;
 pub mod skills;
 pub mod thinking;
 pub mod view_state;
@@ -74,6 +75,7 @@ pub use session::{
     ChatRole, ConversationSummary, SessionEntry, SessionEntryKind, SessionScope, SessionTree,
     TurnUsageRecord, extract_host_mentions,
 };
+pub use session_branch::{SessionSearchHit, SessionSearchHitKind};
 pub use skills::{
     SkillDefinition, SkillSummary, builtin_skills, delete_custom_skill, extract_skill_command,
     import_skill_from_path, load_all_skills, load_skills_with_disabled, match_skill,

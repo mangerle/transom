@@ -64,6 +64,8 @@ pub(in crate::app::ai) type RollbackCallback = Rc<dyn Fn(String, &mut Window, &m
 /// 点击消息内图片缩略图触发大图预览的回调类型 `(title, base64)`。
 pub(in crate::app::ai) type PreviewImageCallback =
     Rc<dyn Fn(String, String, &mut Window, &mut App)>;
+/// 针对单条消息条目执行操作（重新生成/分叉）的回调类型 `(entry_id)`。
+pub(in crate::app::ai) type EntryActionCallback = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 /// 消息项交互回调集合。
 #[derive(Clone)]
@@ -72,6 +74,8 @@ pub(in crate::app::ai) struct ChatItemCallbacks {
     pub(in crate::app::ai) on_toggle_full_output: ToggleCardCallback,
     pub(in crate::app::ai) on_rollback: RollbackCallback,
     pub(in crate::app::ai) on_preview_image: PreviewImageCallback,
+    pub(in crate::app::ai) on_regenerate: EntryActionCallback,
+    pub(in crate::app::ai) on_fork: EntryActionCallback,
     pub(in crate::app::ai) code: CodeBlockCallbacks,
 }
 
@@ -262,6 +266,27 @@ fn render_user_bubble(
                 )
                 .on_click(move |_, w, cx| on_copy(copy_key.clone(), copied_text.clone(), w, cx)),
         )
+        .child({
+            if !id.starts_with("local-u-") {
+                let entry_id = id.to_owned();
+                let on_fork = Rc::clone(&callbacks.on_fork);
+                let fork_tip = rust_i18n::t!("ai.fork_conversation").to_string();
+                Button::new(SharedString::from(format!("ai-fork-user-{id}")))
+                    .ghost()
+                    .xsmall()
+                    .accessibility_label(fork_tip.clone())
+                    .tooltip(fork_tip)
+                    .child(
+                        div()
+                            .text_color(p.text.muted)
+                            .child(AppIconElement::new(AppIcon::Ui(UiIcon::MERGE)).small()),
+                    )
+                    .on_click(move |_, w, cx| on_fork(entry_id.clone(), w, cx))
+                    .into_any_element()
+            } else {
+                div().into_any_element()
+            }
+        })
         .child({
             let entry_id = id.to_owned();
             let on_rb = Rc::clone(&callbacks.on_rollback);
