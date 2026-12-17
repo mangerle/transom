@@ -151,6 +151,8 @@ pub(crate) struct FeatureState {
     pub(crate) stats_sampling: bool,
     pub(crate) ai_panel: Entity<crate::ai::AiAssistantView>,
     pub(crate) ai_panel_open: bool,
+    /// AI 面板展开模式：隐藏主工作区内容，让助手占满主内容行。
+    pub(crate) ai_panel_expanded: bool,
     pub(crate) inline_assist: crate::ai::inline_assist::InlineAssistState,
     pub(crate) dismissed_failed_blocks: HashMap<TabId, u64>,
 }

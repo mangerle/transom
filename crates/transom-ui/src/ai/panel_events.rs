@@ -9,14 +9,12 @@ use super::state::ActiveAiSessionKind;
 use crate::divider::h_resizable;
 use crate::theme::tokens::{rem_px, size};
 
-/// 同步当前活动终端与已连接 SSH 会话列表，并把主工作区与 AI 面板装配为水平可拖拽分栏。
-pub(crate) fn wrap_with_ai_panel_split(
+/// 同步当前活动终端、已连接 SSH 会话、提及候选与展开状态到 AI 面板实体。
+pub(crate) fn sync_ai_panel_context(
     state: &crate::app::AppState,
-    resizable_group: AnyElement,
-    rem: Pixels,
     window: &mut Window,
     cx: &mut Context<crate::app::AppShell>,
-) -> AnyElement {
+) {
     let to_ai_info = |tab_id: TabId| -> Option<super::ActiveAiSessionInfo> {
         let tab = state.workspace.tab(tab_id)?;
         let session = tab.session()?;
@@ -56,10 +54,21 @@ pub(crate) fn wrap_with_ai_panel_split(
         .filter(|info| info.connected)
         .collect();
     let mention_candidates = build_mention_candidates(state);
+    let expanded = state.features.ai_panel_expanded;
     state.features.ai_panel.update(cx, |panel, cx| {
         panel.set_sessions(active_ai_session, connected_ssh_sessions, window, cx);
         panel.set_mention_candidates(mention_candidates, cx);
+        panel.set_panel_expanded(expanded, cx);
     });
+}
+
+/// 把主工作区与 AI 面板装配为水平可拖拽分栏。
+pub(crate) fn wrap_with_ai_panel_split(
+    state: &crate::app::AppState,
+    resizable_group: AnyElement,
+    rem: Pixels,
+    window: &mut Window,
+) -> AnyElement {
     let max_w = (window.viewport_size().width.as_f32() * 0.72).clamp(400.0, 960.0);
     let ai_split = h_resizable("workspace-ai-split")
         .with_state(&state.ui.ai_panel_split)
@@ -174,6 +183,10 @@ pub(crate) fn on_ai_panel_event(
     match event {
         AiPanelEvent::CloseRequested => {
             state.features.ai_panel_open = false;
+            state.features.ai_panel_expanded = false;
+        }
+        AiPanelEvent::ToggleExpandedRequested => {
+            state.features.ai_panel_expanded = !state.features.ai_panel_expanded;
         }
         AiPanelEvent::SaveSnippetRequested { name, command } => {
             crate::snippets::add_quick_snippet(state, name.clone(), command.clone(), cx);

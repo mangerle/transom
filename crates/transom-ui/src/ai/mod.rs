@@ -147,6 +147,8 @@ pub(crate) fn dispatch_ai_event(
 pub(crate) enum AiPanelEvent {
     /// 请求收起右侧 AI 面板。
     CloseRequested,
+    /// 请求切换 AI 面板的展开模式（隐藏主工作区或恢复分栏）。
+    ToggleExpandedRequested,
     /// 请求将执行过的命令保存为快捷命令（Snippet）。
     SaveSnippetRequested { name: String, command: String },
     /// 请求将命令文本安全填入当前活动终端（不自动回车执行）。

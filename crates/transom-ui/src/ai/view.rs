@@ -49,6 +49,8 @@ pub(crate) struct AiAssistantView {
     pub(super) policy_hooks_form: super::policy_hooks_drawer::PolicyHooksFormState,
     pub(super) model_picker: super::model_picker::ModelPickerState,
     pub(super) editing_title: bool,
+    /// 外壳当前是否处于 AI 面板展开模式（由外壳同步注入，用于顶栏按钮显示）。
+    pub(super) panel_expanded: bool,
     pub(super) title_input: Entity<InputState>,
     pub(super) target_search_input: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
@@ -279,10 +281,20 @@ impl AiAssistantView {
             policy_hooks_form,
             model_picker,
             editing_title: false,
+            panel_expanded: false,
             title_input,
             target_search_input,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// 同步外壳的 AI 面板展开模式，供顶栏按钮切换图标与提示。
+    pub(crate) fn set_panel_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        if self.panel_expanded == expanded {
+            return;
+        }
+        self.panel_expanded = expanded;
+        cx.notify();
     }
 
     fn render_chat_body(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {

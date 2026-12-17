@@ -100,14 +100,25 @@ impl AppShell {
             main_row = main_row.child(activity_bar);
         }
         if self.state.features.ai_panel_open && !self.state.ui.immersive {
-            let split = crate::ai::panel_events::wrap_with_ai_panel_split(
-                &self.state,
-                resizable_group.into_any_element(),
-                rem,
-                window,
-                cx,
-            );
-            main_row = main_row.child(split);
+            crate::ai::panel_events::sync_ai_panel_context(&self.state, window, cx);
+            if self.state.features.ai_panel_expanded {
+                main_row = main_row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .child(self.state.features.ai_panel.clone()),
+                );
+            } else {
+                let split = crate::ai::panel_events::wrap_with_ai_panel_split(
+                    &self.state,
+                    resizable_group.into_any_element(),
+                    rem,
+                    window,
+                );
+                main_row = main_row.child(split);
+            }
         } else {
             main_row = main_row.child(
                 div()

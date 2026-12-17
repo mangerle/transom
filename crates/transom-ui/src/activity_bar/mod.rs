@@ -321,6 +321,9 @@ fn activate_activity_item(
         ActivityItemId::CloudSync => crate::cloud_sync::toggle_cloud_sync_sidebar(app_state, cx),
         ActivityItemId::AiAssistant => {
             app_state.features.ai_panel_open = !app_state.features.ai_panel_open;
+            if !app_state.features.ai_panel_open {
+                app_state.features.ai_panel_expanded = false;
+            }
             cx.notify();
         }
         ActivityItemId::Unknown => {}

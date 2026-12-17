@@ -10310,6 +10310,12 @@ ai:
   collapse:
     en: Collapse
     zh-CN: 收起
+  expand_panel:
+    en: Expand AI panel
+    zh-CN: 展开 AI 面板
+  exit_expanded_panel:
+    en: Restore split view
+    zh-CN: 还原分栏视图
   send:
     en: Send
     zh-CN: 发送

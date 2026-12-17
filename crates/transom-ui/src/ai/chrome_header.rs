@@ -5,7 +5,7 @@ use gpui_kit::component::Sizable as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
-use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
+use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, UiIcon};
 
 use super::AiPanelEvent;
 use super::empty_state::header_icon_btn;
@@ -21,6 +21,7 @@ impl AiAssistantView {
         let v_mem = cx.entity();
         let v_skills = cx.entity();
         let v_cfg = cx.entity();
+        let v_expand = cx.entity();
         let v_close = cx.entity();
 
         let title = self
@@ -193,6 +194,26 @@ impl AiAssistantView {
                                         AiDrawerTab::Config
                                     };
                                 cx.notify();
+                            });
+                        },
+                    ))
+                    .child(header_icon_btn(
+                        "ai-expand-btn",
+                        if self.panel_expanded {
+                            AppIcon::Custom(CustomIcon::FULLSCREEN_EXIT)
+                        } else {
+                            AppIcon::Custom(CustomIcon::FULLSCREEN)
+                        },
+                        if self.panel_expanded {
+                            rust_i18n::t!("ai.exit_expanded_panel").to_string()
+                        } else {
+                            rust_i18n::t!("ai.expand_panel").to_string()
+                        },
+                        self.panel_expanded,
+                        p,
+                        move |_, cx| {
+                            v_expand.update(cx, |_, cx| {
+                                cx.emit(AiPanelEvent::ToggleExpandedRequested);
                             });
                         },
                     ))

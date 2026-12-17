@@ -177,6 +177,7 @@ pub(super) fn assemble_state(
             stats_sampling: true,
             ai_panel,
             ai_panel_open: false,
+            ai_panel_expanded: false,
             inline_assist: crate::ai::inline_assist::InlineAssistState::new(window, cx),
             dismissed_failed_blocks: HashMap::new(),
         },
