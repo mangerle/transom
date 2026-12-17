@@ -45,7 +45,8 @@ pub(super) fn spawn_compact_conversation(
             }
         };
         let branch: Vec<&SessionEntry> = tree.active_branch();
-        let first_kept = branch.last().map(|e| e.id.clone()).unwrap_or_default();
+        // 手动压缩覆盖当前分支全部历史，不保留未摘要尾部。
+        let first_kept = String::new();
         let previous_summary = split_previous_compaction(&branch).0.map(str::to_owned);
         let local_fallback =
             fallback_compaction_summary(&branch, &focus_instructions, previous_summary.as_deref());

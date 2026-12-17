@@ -109,7 +109,13 @@ pub(super) async fn exec_app_domain_tool(
         },
     )
     .await;
-    result.map(|out| snap.output_store.store_and_preview(name, &out, 8_000))
+    match result {
+        Ok(out) => Ok(snap
+            .output_store
+            .store_and_preview_async(name, &out, 8_000)
+            .await),
+        Err(error) => Err(error),
+    }
 }
 
 pub(super) async fn exec_bulk(
@@ -245,5 +251,6 @@ pub(super) async fn exec_bulk(
     .await;
     Ok(snap
         .output_store
-        .store_and_preview("remote_exec_bulk", &combined, 8_000))
+        .store_and_preview_async("remote_exec_bulk", &combined, 8_000)
+        .await)
 }

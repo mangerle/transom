@@ -10,6 +10,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use parking_lot::Mutex;
 use uuid::Uuid;
 
@@ -33,6 +34,25 @@ pub const DEFAULT_READ_LINES: usize = 120;
 /// 单次分页读取最大行数。
 pub const MAX_READ_LINES: usize = 300;
 
+/// 持久化工具输出工件载荷。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredOutputArtifact {
+    pub tool_name: String,
+    pub text: String,
+}
+
+/// 工具输出工件持久化后端；由控制平面绑定 `AiStore` 提供跨重启恢复能力。
+#[async_trait]
+pub trait OutputArtifactBackend: Send + Sync {
+    async fn save_artifact(
+        &self,
+        output_id: &str,
+        tool_name: &str,
+        text: &str,
+    ) -> Result<(), String>;
+    async fn load_artifact(&self, output_id: &str) -> Result<Option<StoredOutputArtifact>, String>;
+}
+
 #[derive(Debug)]
 struct StoredOutput {
     tool_name: String,
@@ -42,11 +62,21 @@ struct StoredOutput {
 }
 
 /// 线程安全的会话级工具输出句柄池。
-#[derive(Debug)]
 pub struct ToolOutputStore {
     inner: Mutex<StoreInner>,
     max_entries: usize,
     max_total_bytes: usize,
+    backend: Option<Arc<dyn OutputArtifactBackend>>,
+}
+
+impl std::fmt::Debug for ToolOutputStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolOutputStore")
+            .field("max_entries", &self.max_entries)
+            .field("max_total_bytes", &self.max_total_bytes)
+            .field("persistent", &self.backend.is_some())
+            .finish()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -62,12 +92,23 @@ impl ToolOutputStore {
         Self::with_limits(MAX_STORED_OUTPUTS, MAX_STORE_TOTAL_BYTES)
     }
 
+    /// 创建绑定持久化后端的输出句柄池。
+    pub fn with_backend(backend: Arc<dyn OutputArtifactBackend>) -> Self {
+        Self {
+            inner: Mutex::new(StoreInner::default()),
+            max_entries: MAX_STORED_OUTPUTS,
+            max_total_bytes: MAX_STORE_TOTAL_BYTES,
+            backend: Some(backend),
+        }
+    }
+
     /// 创建指定条目数与字节上限的输出句柄池。
     pub fn with_limits(max_entries: usize, max_total_bytes: usize) -> Self {
         Self {
             inner: Mutex::new(StoreInner::default()),
             max_entries: max_entries.max(1),
             max_total_bytes: max_total_bytes.max(1),
+            backend: None,
         }
     }
 
@@ -113,6 +154,55 @@ impl ToolOutputStore {
         )
     }
 
+    /// 异步落盘超限工具输出并返回带 `output_id` 的预览。
+    ///
+    /// 与同步内存版共用清洗、脱敏与截断规则；配置持久化后端时先落盘成功再返回句柄，
+    /// 避免模型在重启后看到失效的 `output_id`。
+    pub async fn store_and_preview_async(
+        &self,
+        tool_name: &str,
+        raw: &str,
+        max_preview_chars: usize,
+    ) -> String {
+        let cleaned = redact_secrets_for_model(&strip_ansi(raw));
+        if max_preview_chars < 64
+            || cleaned.len() <= max_preview_chars
+            || cleaned.chars().count() <= max_preview_chars
+        {
+            return cleaned;
+        }
+        let line_count = cleaned.lines().count().max(1);
+        let byte_len = cleaned.len();
+        let preview = clip_head_tail(&cleaned, max_preview_chars);
+        if byte_len > self.max_total_bytes {
+            return format!(
+                "{preview}\n\n[完整输出超过缓存上限: {line_count} 行 / {byte_len} 字节，未生成 output_id]"
+            );
+        }
+        let id = format!("out-{}", &Uuid::new_v4().simple().to_string()[..8]);
+        if let Some(backend) = self.backend.clone()
+            && let Err(err) = backend.save_artifact(&id, tool_name, &cleaned).await
+        {
+            log::warn!("持久化工具输出工件失败（{tool_name}）: {err}");
+            return format!("{preview}\n\n[完整输出持久化失败，未生成 output_id: {err}]");
+        }
+        let stored = StoredOutput {
+            tool_name: tool_name.to_owned(),
+            text: cleaned,
+            line_count,
+            byte_len,
+        };
+        if !self.insert(id.clone(), stored) && self.backend.is_none() {
+            return format!(
+                "{preview}\n\n[完整输出超过缓存上限: {line_count} 行 / {byte_len} 字节，未生成 output_id]"
+            );
+        }
+        format!(
+            "{preview}\n\n[完整输出已缓存: output_id={id}，共 {line_count} 行 / {byte_len} 字节；\
+            如需查看中间片段或检索关键字，请调用 read_tool_output(output_id=\"{id}\")]"
+        )
+    }
+
     /// 按行偏移或关键字分页读取已缓存的工具输出。
     ///
     /// # Errors
@@ -145,7 +235,31 @@ impl ToolOutputStore {
         limit_lines: usize,
         pattern: Option<&str>,
     ) -> Result<String, ToolError> {
-        let entry = self.snapshot(output_id)?;
+        let entry = match self.snapshot(output_id) {
+            Ok(entry) => entry,
+            Err(cache_error) => {
+                let Some(backend) = self.backend.clone() else {
+                    return Err(cache_error);
+                };
+                let Some(artifact) = backend.load_artifact(output_id).await.map_err(|error| {
+                    ToolError::ExecutionFailed {
+                        tool: "read_tool_output",
+                        reason: format!("读取持久化输出工件失败（{output_id}）: {error}"),
+                    }
+                })?
+                else {
+                    return Err(cache_error);
+                };
+                let entry = Arc::new(StoredOutput {
+                    tool_name: artifact.tool_name,
+                    line_count: artifact.text.lines().count().max(1),
+                    byte_len: artifact.text.len(),
+                    text: artifact.text,
+                });
+                self.insert_arc(output_id.to_owned(), entry.clone());
+                entry
+            }
+        };
         let output_id = output_id.to_owned();
         let pattern = pattern.map(str::to_owned);
         tokio::task::spawn_blocking(move || {
@@ -181,6 +295,10 @@ impl ToolOutputStore {
     }
 
     fn insert(&self, id: String, item: StoredOutput) -> bool {
+        self.insert_arc(id, Arc::new(item))
+    }
+
+    fn insert_arc(&self, id: String, item: Arc<StoredOutput>) -> bool {
         let mut guard = self.inner.lock();
         if item.byte_len > self.max_total_bytes {
             return false;
@@ -197,7 +315,7 @@ impl ToolOutputStore {
         }
         guard.total_bytes = guard.total_bytes.saturating_add(item.byte_len);
         guard.order.push_back(id.clone());
-        guard.entries.insert(id, Arc::new(item));
+        guard.entries.insert(id, item);
         true
     }
 }
@@ -291,10 +409,19 @@ fn contains_ignore_ascii_case(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// 进程级对话输出池 LRU，控制同时存活的对话数量。
-#[derive(Debug)]
 pub struct ToolOutputStorePool {
     inner: Mutex<OutputStorePoolInner>,
     max_entries: usize,
+    backend: Option<Arc<dyn OutputArtifactBackend>>,
+}
+
+impl std::fmt::Debug for ToolOutputStorePool {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolOutputStorePool")
+            .field("max_entries", &self.max_entries)
+            .field("persistent", &self.backend.is_some())
+            .finish()
+    }
 }
 
 #[derive(Debug)]
@@ -318,6 +445,16 @@ impl ToolOutputStorePool {
                 order: VecDeque::with_capacity(max_entries.max(1)),
             }),
             max_entries: max_entries.max(1),
+            backend: None,
+        }
+    }
+
+    /// 创建绑定持久化后端的进程级输出池。
+    pub fn with_backend(backend: Arc<dyn OutputArtifactBackend>) -> Self {
+        Self {
+            max_entries: MAX_CONVERSATION_OUTPUT_STORES,
+            backend: Some(backend),
+            ..Self::new(MAX_CONVERSATION_OUTPUT_STORES)
         }
     }
 
@@ -342,7 +479,10 @@ impl ToolOutputStorePool {
             };
             guard.entries.remove(&oldest);
         }
-        let store = Arc::new(ToolOutputStore::new());
+        let store = Arc::new(match &self.backend {
+            Some(backend) => ToolOutputStore::with_backend(backend.clone()),
+            None => ToolOutputStore::new(),
+        });
         guard
             .entries
             .insert(conversation_id.to_string(), store.clone());
@@ -507,5 +647,63 @@ mod tests {
 
         assert!(!preview.contains("output_id="));
         assert!(preview.contains("未生成 output_id"));
+    }
+    struct MemoryArtifactBackend {
+        entries: parking_lot::Mutex<std::collections::HashMap<String, super::StoredOutputArtifact>>,
+    }
+
+    #[async_trait::async_trait]
+    impl super::OutputArtifactBackend for MemoryArtifactBackend {
+        async fn save_artifact(
+            &self,
+            output_id: &str,
+            tool_name: &str,
+            text: &str,
+        ) -> Result<(), String> {
+            self.entries.lock().insert(
+                output_id.to_owned(),
+                super::StoredOutputArtifact {
+                    tool_name: tool_name.to_owned(),
+                    text: text.to_owned(),
+                },
+            );
+            Ok(())
+        }
+
+        async fn load_artifact(
+            &self,
+            output_id: &str,
+        ) -> Result<Option<super::StoredOutputArtifact>, String> {
+            Ok(self.entries.lock().get(output_id).cloned())
+        }
+    }
+
+    #[tokio::test]
+    async fn persisted_output_survives_store_recreation() {
+        let backend = std::sync::Arc::new(MemoryArtifactBackend {
+            entries: parking_lot::Mutex::new(std::collections::HashMap::new()),
+        });
+        let store = ToolOutputStore::with_backend(backend.clone());
+        let raw = format!(
+            "{}needle_for_persisted_read{}",
+            "x".repeat(900),
+            "y".repeat(900)
+        );
+        let preview = store
+            .store_and_preview_async("remote_exec", &raw, 120)
+            .await;
+        let id = preview
+            .split_once("output_id=")
+            .and_then(|(_, rest)| rest.split('，').next())
+            .expect("预览应包含 output_id")
+            .to_owned();
+        drop(store);
+
+        let fresh = ToolOutputStore::with_backend(backend);
+        let page = fresh
+            .read_async(&id, 0, 10, Some("needle_for_persisted_read"))
+            .await
+            .expect("重建输出池后应从持久化后端恢复内容");
+        assert!(page.contains("needle_for_persisted_read"));
     }
 }

@@ -7,15 +7,15 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
     ExecCommandResult, HookAction, HookContext, HookEvent, HookExecutor, HookOutcome, HookRule,
-    RemoteExecutor, ToolError, redact_secrets_for_model, rule_matches, send_webhook_json,
+    ToolError, redact_secrets_for_model, rule_matches, send_webhook_json,
 };
 
+use super::app_bridge::{AppBridgeDeps, run_hook_remote_command};
 use super::process::{MAX_PROCESS_CAPTURE_BYTES, capture_command_output};
 
 async fn exec_hook_local(
@@ -74,10 +74,27 @@ fn render_webhook_text(event: HookEvent, ctx: &HookContext, template: Option<&st
 }
 
 /// 控制平面持有的钩子执行器。
+///
+/// Shell 钩子始终在解析后的工具目标上执行：本机钩子在本地执行，远端钩子通过共享
+/// 目标解析与 SSH 通道执行，避免跨主机工具触发错误主机上的校验命令。
 pub(in crate::controller) struct ControllerHookExecutor {
-    pub(in crate::controller) rules: Vec<HookRule>,
-    pub(in crate::controller) remote_exec: Option<Arc<dyn RemoteExecutor>>,
-    pub(in crate::controller) cancel: CancellationToken,
+    rules: Vec<HookRule>,
+    app_bridge_deps: Option<AppBridgeDeps>,
+    cancel: CancellationToken,
+}
+
+impl ControllerHookExecutor {
+    pub(in crate::controller) fn new(
+        rules: Vec<HookRule>,
+        app_bridge_deps: AppBridgeDeps,
+        cancel: CancellationToken,
+    ) -> Self {
+        Self {
+            rules,
+            app_bridge_deps: Some(app_bridge_deps),
+            cancel,
+        }
+    }
 }
 
 impl HookExecutor for ControllerHookExecutor {
@@ -98,16 +115,21 @@ impl HookExecutor for ControllerHookExecutor {
                         if cmd.is_empty() {
                             continue;
                         }
-                        let run_local =
-                            target.as_deref() == Some("local") || self.remote_exec.is_none();
+                        let target_ref = ctx.target_id.as_deref().or(target.as_deref());
+                        let run_local = target_ref.is_none() || target_ref == Some("local");
                         let res = if run_local {
                             exec_hook_local(cmd, Duration::from_secs(15), self.cancel.clone()).await
-                        } else if let Some(remote) = &self.remote_exec {
-                            remote
-                                .exec(cmd, Duration::from_secs(15), self.cancel.clone())
-                                .await
+                        } else if let Some(deps) = &self.app_bridge_deps {
+                            run_hook_remote_command(
+                                deps,
+                                target_ref.unwrap_or("active"),
+                                cmd,
+                                Duration::from_secs(15),
+                                self.cancel.clone(),
+                            )
+                            .await
                         } else {
-                            continue;
+                            Err(ToolError::NoActiveSession)
                         };
                         match res {
                             Ok(out) if out.exit_code == 0 => {
@@ -152,7 +174,11 @@ impl HookExecutor for ControllerHookExecutor {
                             "event": event.label(),
                             "target": ctx.target_label,
                         });
-                        match send_webhook_json(url, &payload).await {
+                        let sent = tokio::select! {
+                            _ = self.cancel.cancelled() => Err("运行已取消".to_owned()),
+                            res = send_webhook_json(url, &payload) => res,
+                        };
+                        match sent {
                             Ok(()) => {
                                 outcome.notes.push(format!("{} 已通知", rule.name));
                             }
@@ -177,6 +203,7 @@ mod tests {
     fn webhook_summary_is_redacted() {
         let ctx = HookContext {
             target_label: "prod-01".to_owned(),
+            target_id: Some("session-1".to_owned()),
             summary: "Authorization: Bearer abcdefghijklmnopqrstuvwxyz".to_owned(),
             ..HookContext::default()
         };

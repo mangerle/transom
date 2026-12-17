@@ -28,6 +28,49 @@ use super::task_runner::{
     ManagedTaskHandle, ManagedTaskRegistry, ManagedTaskStartSpec, task_start_error,
 };
 use crate::controller::ai_ops::AiRunResources;
+use crate::controller::state::ControllerCtx;
+use transom_ai::ThinkingEffort;
+
+/// 从已配置模型中挑选可用的轻量快速模型供 `model_tier = "fast"` 子 Agent 使用。
+pub(super) async fn resolve_fast_subagent_target(
+    settings: &transom_ai::AiSettings,
+    primary: &transom_ai::ModelTarget,
+    ctx: &ControllerCtx,
+) -> Option<transom_ai::ModelTarget> {
+    let settings = settings.clone();
+    let primary = primary.clone();
+    let store = ctx.ai_store.clone();
+    let secrets = ctx.secret_store.clone();
+    tokio::task::spawn_blocking(move || {
+        let fast_keywords = ["mini", "flash", "haiku", "lite", "nano", "small"];
+        for (prov, model) in settings.models() {
+            if model.name == primary.model && prov.base_url == primary.base_url {
+                continue;
+            }
+            let low_id = model.id.to_ascii_lowercase();
+            let low_name = model.name.to_ascii_lowercase();
+            if fast_keywords
+                .iter()
+                .any(|keyword| low_id.contains(keyword) || low_name.contains(keyword))
+            {
+                let key = store
+                    .load_provider_api_key(secrets.as_ref(), &prov.id)
+                    .ok()
+                    .flatten()
+                    .map(|secret| secret.to_string())
+                    .unwrap_or_default();
+                if let Ok(target) = settings.build_target(&model.id, Some(ThinkingEffort::Low), key)
+                {
+                    return Some(target);
+                }
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
 
 pub(in crate::controller) struct ControllerSubagentRunner {
     pub(in crate::controller) parent_run_id: String,
@@ -237,11 +280,11 @@ impl SubagentRunner for ControllerSubagentRunner {
         };
 
         let hook_executor: Option<Arc<dyn HookExecutor>> = (!self.hooks.is_empty()).then(|| {
-            Arc::new(ControllerHookExecutor {
-                rules: self.hooks.clone(),
-                remote_exec: None,
-                cancel: child_cancel.clone(),
-            }) as Arc<dyn HookExecutor>
+            Arc::new(ControllerHookExecutor::new(
+                self.hooks.clone(),
+                self.app_bridge_deps.clone(),
+                child_cancel.clone(),
+            )) as Arc<dyn HookExecutor>
         });
 
         let steer_queue = Arc::new(Mutex::new(std::collections::VecDeque::new()));
@@ -277,6 +320,8 @@ impl SubagentRunner for ControllerSubagentRunner {
             prompt: prompt.clone(),
             images_base64: Vec::new(),
             history_branch: history_branch.clone(),
+            working_state_md: None,
+            limits: transom_ai::RunLimits::default(),
             memory: self.memory.clone(),
             active_skill_prompt: Some(mode_instruction.to_owned()),
             goal_context: self.goal_context.clone(),

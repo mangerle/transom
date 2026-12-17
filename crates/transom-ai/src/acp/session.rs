@@ -13,12 +13,15 @@ use serde_json::{Value, json};
 use tokio::io::BufReader;
 use tokio::process::{ChildStdin, ChildStdout};
 
+use crate::acp::protocol::reply_unsupported_request;
 use crate::acp_parse::{format_acp_rpc_error, wait_response, write_json_line};
 use crate::protocol_lines::{MAX_PROTOCOL_LINE_BYTES, read_bounded_line};
+use crate::stage::try_emit_stage;
 use transom_ai_contracts::acp::{
     AcpCapabilities, AcpConfigOption, parse_acp_capabilities, parse_acp_config_options,
 };
 use transom_ai_contracts::error::AiError;
+use transom_core::AiRunStage;
 
 use super::capabilities::apply_session_config;
 
@@ -197,6 +200,14 @@ pub(super) async fn initialize_acp_session(
                 log::warn!(
                     "ACP Agent（{server_name}）未声明 session/load 或 session/resume 能力，将为当前轮次新建外部会话"
                 );
+                try_emit_stage(
+                    &input.events,
+                    AiRunStage::Notice {
+                        text: format!(
+                            "外部 Agent（{server_name}）不支持会话恢复，本轮已新建外部会话上下文"
+                        ),
+                    },
+                );
                 let (id, options) = create_session(
                     input,
                     stdin,
@@ -330,7 +341,11 @@ async fn wait_restore_response(
         if value.get("id").and_then(Value::as_i64) == Some(expected_id) {
             return Ok(value);
         }
-        if value.get("method").and_then(Value::as_str) == Some("session/request_permission")
+        let method = value
+            .get("method")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if method == "session/request_permission"
             && let Some(request_id) = value.get("id").cloned()
         {
             log::debug!("ACP Agent（{server_name}）在会话恢复回放期间请求权限，已自动取消");
@@ -340,6 +355,10 @@ async fn wait_restore_response(
                 "result": { "outcome": { "outcome": "cancelled" } }
             });
             write_json_line(stdin, &reply, server_name).await?;
+        } else if !method.is_empty()
+            && let Some(request_id) = value.get("id").cloned()
+        {
+            reply_unsupported_request(stdin, server_name, request_id, method).await?;
         }
     }
 }

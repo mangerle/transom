@@ -34,6 +34,8 @@ pub(in crate::controller) struct RunResourceGuard {
 struct RunResourceTable {
     next_generation: u64,
     runs: HashMap<String, RunControl>,
+    /// 同一对话同一时刻只允许一个活动运行写入会话树与目标统计。
+    conversation_leases: HashMap<String, String>,
     approvals: HashMap<ApprovalRequestId, OwnedSender<AiApprovalDecision>>,
     handoffs: HashMap<String, OwnedSender<Result<Option<String>, ()>>>,
     terminal_requests: HashMap<String, OwnedSender<Option<String>>>,
@@ -42,8 +44,15 @@ struct RunResourceTable {
 
 struct RunControl {
     generation: u64,
+    conversation_id: Option<String>,
     cancel: CancellationToken,
     steer_queue: Arc<Mutex<VecDeque<String>>>,
+}
+
+/// 运行注册失败原因。
+pub(in crate::controller) enum RunRegistrationError {
+    DuplicateRunId,
+    ConversationBusy,
 }
 
 struct OwnedSender<T> {
@@ -63,27 +72,79 @@ impl AiRunResources {
     }
 
     /// 注册一个新运行；同一 ID 已存在时拒绝覆盖。
+    #[cfg(test)]
     pub(in crate::controller) fn register_run(
         &self,
         run_id: &str,
         cancel: CancellationToken,
         steer_queue: Arc<Mutex<VecDeque<String>>>,
     ) -> bool {
+        self.register_run_inner(run_id, None, cancel, steer_queue)
+            .is_ok()
+    }
+
+    /// 注册新运行并获取对话级单写者租约。
+    pub(in crate::controller) fn register_conversation_run(
+        &self,
+        run_id: &str,
+        conversation_id: &str,
+        cancel: CancellationToken,
+        steer_queue: Arc<Mutex<VecDeque<String>>>,
+    ) -> Result<(), RunRegistrationError> {
+        self.register_run_inner(
+            run_id,
+            Some(conversation_id.to_owned()),
+            cancel,
+            steer_queue,
+        )
+    }
+
+    fn register_run_inner(
+        &self,
+        run_id: &str,
+        conversation_id: Option<String>,
+        cancel: CancellationToken,
+        steer_queue: Arc<Mutex<VecDeque<String>>>,
+    ) -> Result<(), RunRegistrationError> {
         let mut table = self.inner.lock();
         if table.runs.contains_key(run_id) {
-            return false;
+            return Err(RunRegistrationError::DuplicateRunId);
+        }
+        if let Some(conversation_id) = conversation_id.as_deref()
+            && table.conversation_leases.contains_key(conversation_id)
+        {
+            return Err(RunRegistrationError::ConversationBusy);
         }
         let generation = table.next_generation.saturating_add(1);
         table.next_generation = generation;
+        if let Some(conversation_id) = &conversation_id {
+            table
+                .conversation_leases
+                .insert(conversation_id.clone(), run_id.to_owned());
+        }
         table.runs.insert(
             run_id.to_owned(),
             RunControl {
                 generation,
+                conversation_id,
                 cancel,
                 steer_queue,
             },
         );
-        true
+        Ok(())
+    }
+
+    /// 查询对话当前活动运行 ID（用于状态断言与测试）。
+    #[cfg(test)]
+    pub(in crate::controller) fn active_run_for_conversation(
+        &self,
+        conversation_id: &str,
+    ) -> Option<String> {
+        self.inner
+            .lock()
+            .conversation_leases
+            .get(conversation_id)
+            .cloned()
     }
 
     /// 判断指定运行是否仍登记为活动运行。
@@ -272,7 +333,18 @@ impl AiRunResources {
     /// 清理指定运行及其全部等待资源，返回清理的请求数量。
     pub(in crate::controller) fn finish_owner(&self, owner: &str) -> usize {
         let mut table = self.inner.lock();
-        table.runs.remove(owner);
+        if let Some(control) = table.runs.remove(owner)
+            && let Some(conversation_id) = control.conversation_id
+            && table
+                .conversation_leases
+                .get(&conversation_id)
+                .is_some_and(|active| active == owner)
+        {
+            table.conversation_leases.remove(&conversation_id);
+        }
+        table
+            .conversation_leases
+            .retain(|_, active| active != owner);
         let approvals_before = table.approvals.len();
         table
             .approvals
@@ -432,5 +504,41 @@ mod tests {
         resources.register_approval(Some("run-1"), generation, id.clone(), tx);
         assert!(resources.take_approval(&id, generation + 1).is_none());
         assert!(resources.take_approval(&id, generation).is_some());
+    }
+    #[test]
+    fn conversation_lease_blocks_concurrent_run_and_releases_on_finish() {
+        use super::RunRegistrationError;
+        let resources = AiRunResources::default();
+        let queue = || std::sync::Arc::new(Mutex::new(std::collections::VecDeque::new()));
+        assert!(
+            resources
+                .register_conversation_run("run-1", "conv-1", CancellationToken::new(), queue(),)
+                .is_ok()
+        );
+        assert_eq!(
+            resources.active_run_for_conversation("conv-1").as_deref(),
+            Some("run-1")
+        );
+        assert!(matches!(
+            resources.register_conversation_run(
+                "run-2",
+                "conv-1",
+                CancellationToken::new(),
+                queue(),
+            ),
+            Err(RunRegistrationError::ConversationBusy)
+        ));
+        assert!(
+            resources
+                .register_conversation_run("run-3", "conv-2", CancellationToken::new(), queue(),)
+                .is_ok()
+        );
+        resources.finish_owner("run-1");
+        assert_eq!(resources.active_run_for_conversation("conv-1"), None);
+        assert!(
+            resources
+                .register_conversation_run("run-4", "conv-1", CancellationToken::new(), queue(),)
+                .is_ok()
+        );
     }
 }

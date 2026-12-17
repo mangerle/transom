@@ -16,14 +16,11 @@
 use transom_ai_contracts::session::{SessionEntry, SessionEntryKind};
 use transom_core::{AiContextBreakdownDto, AiContextUsageSource};
 
-use crate::compaction::{
-    HISTORY_TOOL_OUTPUT_CHAR_LIMIT, entries_since_last_compaction, estimate_tokens,
-    truncate_tool_output,
-};
+use crate::compaction::{entries_since_last_compaction, estimate_tokens};
+use crate::context_ledger::project_entry;
 use transom_ai_contracts::COMPACTION_SUMMARY_PREFIX;
 
-/// 单张图片进入上下文时的保守 Token 估算（供应商未上报用量时使用）。
-pub const IMAGE_TOKEN_ESTIMATE: u32 = 1024;
+pub use crate::context_ledger::IMAGE_TOKEN_ESTIMATE;
 
 /// Rig 运行上下文账本的初始化参数对象。
 pub struct RigContextSeed<'a> {
@@ -113,47 +110,26 @@ impl ContextBudgetTracker {
 
     /// 计入一条新持久化的会话记录。
     ///
-    /// Rig 按与 `extract_turn_pairs` 一致的规则累计（忽略思考/审计/头部、工具输出按
-    /// 回放上限截断、遇到压缩节点重置旧历史）；ACP 的历史由外部 Agent 维护，忽略本地记录。
+    /// 与 `context_ledger` 共用同一投影规则：忽略思考/审计/头部；工具记录与图片按回放
+    /// 规则计入；遇到压缩节点重置旧历史，仅保留摘要与之后内容。
     pub fn record_entry(&mut self, entry: &SessionEntry) {
         if self.mode != AccountingMode::Rig {
             return;
         }
-        match &entry.kind {
-            SessionEntryKind::Message { text, .. } => {
-                if !text.trim().is_empty() {
-                    self.history_tokens = self.history_tokens.saturating_add(estimate_tokens(text));
-                }
+        if matches!(entry.kind, SessionEntryKind::Compaction { .. }) {
+            if let Some(projected) = project_entry(entry, 0) {
+                self.history_tokens = projected.history_tokens;
             }
-            SessionEntryKind::Compaction { summary, .. } => {
-                let rendered = format!("{COMPACTION_SUMMARY_PREFIX}{summary}");
-                self.history_tokens = estimate_tokens(&rendered);
-                self.tool_output_tokens = 0;
-            }
-            SessionEntryKind::Attachment { label, content } => {
-                let rendered = format!("[附加上下文: {label}]\n{content}");
-                self.history_tokens = self
-                    .history_tokens
-                    .saturating_add(estimate_tokens(&rendered));
-            }
-            SessionEntryKind::ToolRecord {
-                tool_name,
-                summary,
-                output,
-                ok,
-                ..
-            } => {
-                let status = if *ok { "成功" } else { "失败" };
-                let prefix = format!("[工具记录 {tool_name} ({status})]\n请求: {summary}\n输出:\n");
-                self.history_tokens = self.history_tokens.saturating_add(estimate_tokens(&prefix));
-                let clipped = truncate_tool_output(output, HISTORY_TOOL_OUTPUT_CHAR_LIMIT);
-                self.tool_output_tokens = self
-                    .tool_output_tokens
-                    .saturating_add(estimate_tokens(&clipped));
-            }
-            SessionEntryKind::Reasoning { .. }
-            | SessionEntryKind::Header { .. }
-            | SessionEntryKind::AuditNotice { .. } => {}
+            self.tool_output_tokens = 0;
+            self.image_tokens = 0;
+            return;
+        }
+        if let Some(projected) = project_entry(entry, 0) {
+            self.history_tokens = self.history_tokens.saturating_add(projected.history_tokens);
+            self.tool_output_tokens = self
+                .tool_output_tokens
+                .saturating_add(projected.tool_output_tokens);
+            self.image_tokens = self.image_tokens.saturating_add(projected.image_tokens);
         }
     }
 
@@ -319,47 +295,87 @@ pub fn context_breakdown_after_compaction(
     summary: &str,
     context_window: u32,
 ) -> AiContextBreakdownDto {
-    let Some(previous) = previous else {
-        let rendered = format!("{COMPACTION_SUMMARY_PREFIX}{summary}");
-        let history_tokens = estimate_tokens(&rendered);
-        return build_dto(
-            history_tokens,
-            [0, 0, 0, history_tokens, 0, 0],
-            0,
-            context_window.max(1),
-            AiContextUsageSource::Estimated,
-        );
-    };
-    let external_acp = previous.other_tokens > 0
-        || (previous.system_tokens == 0
-            && previous.memory_tokens == 0
-            && previous.tools_tokens == 0
-            && previous.used_tokens > 0);
-    if external_acp {
+    context_breakdown_after_compaction_with_retained(
+        previous,
+        summary,
+        std::iter::empty(),
+        context_window,
+    )
+}
+
+/// 压缩后上下文统计快照：摘要替换旧历史，同时保留 `retained` 尾部记录的可见 Token。
+///
+/// 自动压缩保留最近消息段时使用；手动压缩传入空迭代器，行为等价于仅保留摘要。
+pub fn context_breakdown_after_compaction_with_retained<'a>(
+    previous: Option<&AiContextBreakdownDto>,
+    summary: &str,
+    retained: impl IntoIterator<Item = &'a SessionEntry>,
+    context_window: u32,
+) -> AiContextBreakdownDto {
+    let external_acp = previous.is_some_and(|previous| {
+        previous.other_tokens > 0
+            || (previous.system_tokens == 0
+                && previous.memory_tokens == 0
+                && previous.tools_tokens == 0
+                && previous.used_tokens > 0)
+    });
+    if external_acp && let Some(previous) = previous {
         return previous.clone();
     }
     let rendered = format!("{COMPACTION_SUMMARY_PREFIX}{summary}");
-    let history_tokens = estimate_tokens(&rendered);
+    let mut history_tokens = estimate_tokens(&rendered);
+    let mut tool_output_tokens = 0u32;
+    let mut image_tokens = 0u32;
+    for entry in retained {
+        if let Some(projected) = project_entry(entry, 0) {
+            history_tokens = history_tokens.saturating_add(projected.history_tokens);
+            tool_output_tokens = tool_output_tokens.saturating_add(projected.tool_output_tokens);
+            image_tokens = image_tokens.saturating_add(projected.image_tokens);
+        }
+    }
+    let (system_tokens, memory_tokens, tools_tokens, window) =
+        previous.map_or((0, 0, 0, context_window.max(1)), |previous| {
+            let window = if previous.context_window > 0 {
+                previous.context_window
+            } else {
+                context_window.max(1)
+            };
+            (
+                previous.system_tokens,
+                previous.memory_tokens,
+                previous.tools_tokens,
+                window,
+            )
+        });
     let parts = [
-        previous.system_tokens,
-        previous.memory_tokens,
-        previous.tools_tokens,
+        system_tokens,
+        memory_tokens,
+        tools_tokens,
         history_tokens,
-        0,
-        0,
+        tool_output_tokens,
+        image_tokens,
     ];
     let used_tokens = parts.iter().copied().fold(0u32, u32::saturating_add);
     build_dto(
         used_tokens,
         parts,
         0,
-        if previous.context_window > 0 {
-            previous.context_window
-        } else {
-            context_window.max(1)
-        },
+        window,
         AiContextUsageSource::Estimated,
     )
+}
+
+/// 从会话条目中读取最近一条可用的上下文统计快照（压缩节点或助手消息用量）。
+pub fn latest_context_breakdown(entries: &[SessionEntry]) -> Option<&AiContextBreakdownDto> {
+    entries.iter().rev().find_map(|entry| match &entry.kind {
+        SessionEntryKind::Message {
+            usage: Some(usage), ..
+        } => usage.context_breakdown.as_ref(),
+        SessionEntryKind::Compaction {
+            context_breakdown, ..
+        } => context_breakdown.as_ref(),
+        _ => None,
+    })
 }
 
 /// 生成本地结构化压缩摘要（支持附带用户指定的保留重点 `focus_instructions`）。

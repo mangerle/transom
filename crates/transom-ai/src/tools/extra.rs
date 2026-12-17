@@ -248,7 +248,7 @@ impl Tool for RemoteExecBulkTool {
             .collect::<Vec<_>>()
             .join("\n\n");
 
-        let clipped = self.ctx.format_tool_output(Self::NAME, &combined);
+        let clipped = self.ctx.format_tool_output(Self::NAME, &combined).await;
         self.ctx
             .record_card(ToolExecutionCard {
                 call_id: call_id.into(),

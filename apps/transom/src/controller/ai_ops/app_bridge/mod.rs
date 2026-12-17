@@ -26,7 +26,9 @@ pub(in crate::controller) use target_resolver::{
 };
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
-use transom_ai::{AppActionBridge, AppBridgeDomain, SessionScope, ToolError, ToolIoContext};
+use transom_ai::{
+    AppActionBridge, AppBridgeDomain, RemoteExecutor as _, SessionScope, ToolError, ToolIoContext,
+};
 use transom_api::{ApiHttpService, ApiProjectStore};
 use transom_core::{
     AiAppEvent, AiPanelCapability, AiUiActionRequest, AppEvent, BackupService, ConnectionId,
@@ -315,6 +317,26 @@ impl ControllerAppActionBridge {
             }
         }
     }
+}
+
+/// 在解析后的远端目标上执行 Hook Shell 命令，确保 Hook 与工具调用绑定同一主机。
+pub(in crate::controller) async fn run_hook_remote_command(
+    deps: &AppBridgeDeps,
+    target: &str,
+    command: &str,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> Result<transom_ai::ExecCommandResult, transom_ai::ToolError> {
+    let bridge = ControllerAppActionBridge::new(deps.clone());
+    let timeout_secs = timeout.as_secs().max(1);
+    let session =
+        target_resolver::resolve_or_connect_target(&bridge, Some(target), timeout_secs).await?;
+    let exec = super::bridge::SshRemoteExecutor {
+        remote: session.remote.clone(),
+        tasks: Some(deps.runtime.tasks.clone()),
+        host_label: session.meta.host_name.clone(),
+    };
+    exec.exec(command, timeout, cancel).await
 }
 
 #[async_trait]

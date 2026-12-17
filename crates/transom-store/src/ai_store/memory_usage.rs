@@ -15,7 +15,92 @@ use super::{AiStore, resolve_id_file_path};
 use crate::db::map_sql_err;
 use crate::file_io::write_atomic;
 
+const MAX_TOOL_OUTPUT_ARTIFACT_BYTES: usize = 16 * 1024 * 1024;
+
+fn validate_artifact_id(output_id: &str) -> Result<(), AiError> {
+    if output_id.is_empty()
+        || output_id.len() > 64
+        || !output_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return Err(AiError::StorageFailed {
+            target: "tool_output_artifact".to_owned(),
+            reason: format!("非法工具输出句柄: {output_id}"),
+        });
+    }
+    Ok(())
+}
+
 impl AiStore {
+    /// 持久化超长工具输出工件（脱敏后的正文与工具名），供重启后按 output_id 恢复读取。
+    pub fn save_tool_output_artifact(
+        &self,
+        output_id: &str,
+        tool_name: &str,
+        text: &str,
+    ) -> Result<(), AiError> {
+        validate_artifact_id(output_id)?;
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "tool_name": tool_name,
+            "text": text,
+        }))
+        .map_err(|err| AiError::StorageFailed {
+            target: format!("tool_output_artifact:{output_id}"),
+            reason: err.to_string(),
+        })?;
+        if payload.len() > MAX_TOOL_OUTPUT_ARTIFACT_BYTES {
+            return Err(AiError::StorageFailed {
+                target: format!("tool_output_artifact:{output_id}"),
+                reason: format!("工具输出工件超过体积上限: {} 字节", payload.len()),
+            });
+        }
+        let root = self.root.join("tool-outputs");
+        let relative = format!("{output_id}.json");
+        let path = resolve_sandbox_path(&root, Path::new(&relative))?;
+        write_atomic(&path, &payload).map_err(|err| AiError::StorageFailed {
+            target: path.display().to_string(),
+            reason: err.to_string(),
+        })
+    }
+
+    /// 按 output_id 读取持久化工具输出工件；不存在返回 `None`。
+    pub fn load_tool_output_artifact(
+        &self,
+        output_id: &str,
+    ) -> Result<Option<(String, String)>, AiError> {
+        validate_artifact_id(output_id)?;
+        let root = self.root.join("tool-outputs");
+        let relative = format!("{output_id}.json");
+        let path = resolve_sandbox_path(&root, Path::new(&relative))?;
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => {
+                return Err(AiError::StorageFailed {
+                    target: path.display().to_string(),
+                    reason: err.to_string(),
+                });
+            }
+        };
+        let value: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|err| AiError::StorageFailed {
+                target: path.display().to_string(),
+                reason: err.to_string(),
+            })?;
+        let tool_name = value
+            .get("tool_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("tool")
+            .to_owned();
+        let text = value
+            .get("text")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_owned();
+        Ok(Some((tool_name, text)))
+    }
+
     /// 读取三层记忆中的全局记忆与指定主机记忆。
     pub fn load_memory(&self, host_id: Option<&str>) -> Result<MemorySnapshot, AiError> {
         let mem_root = self.root.join("memory");
@@ -373,5 +458,30 @@ mod tests {
         totals.rollover("2026-11-26", "2026-11");
         assert_eq!(totals.today_tokens, 0);
         assert_eq!(totals.month_tokens, 0);
+    }
+    #[test]
+    fn tool_output_artifact_roundtrips_and_rejects_invalid_ids() {
+        let dir = tempfile::tempdir().expect("创建临时目录失败");
+        let store = AiStore::with_root(dir.path().to_path_buf());
+        store
+            .save_tool_output_artifact("out-1234abcd", "remote_exec", "完整输出")
+            .expect("保存工具输出工件失败");
+        let loaded = store
+            .load_tool_output_artifact("out-1234abcd")
+            .expect("读取工具输出工件失败")
+            .expect("工件应存在");
+        assert_eq!(loaded.0, "remote_exec");
+        assert_eq!(loaded.1, "完整输出");
+        assert!(
+            store
+                .save_tool_output_artifact("../escape", "x", "y")
+                .is_err()
+        );
+        assert_eq!(
+            store
+                .load_tool_output_artifact("out-missing")
+                .expect("不存在应返回 None"),
+            None
+        );
     }
 }

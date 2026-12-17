@@ -64,7 +64,7 @@ pub(super) struct ControllerState {
 
 impl ControllerState {
     /// 空状态：全部表为空，收尾与批次集合就位。
-    pub(super) fn new(event_tx: flume::Sender<AppEvent>) -> Self {
+    pub(super) fn new(event_tx: flume::Sender<AppEvent>, ai_store: Arc<AiStore>) -> Self {
         Self {
             sessions: HashMap::new(),
             sftp_tasks: HashMap::new(),
@@ -80,7 +80,7 @@ impl ControllerState {
             container_connects: HashMap::new(),
             container_ops: JoinSet::new(),
             git_set: JoinSet::new(),
-            ai: AiControlState::new(event_tx),
+            ai: AiControlState::new(event_tx, ai_store),
         }
     }
 

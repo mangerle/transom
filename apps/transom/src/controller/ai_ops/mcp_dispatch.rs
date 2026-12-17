@@ -8,10 +8,10 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    ApprovalGrantStore, ApprovalRequestId, ApprovalScope, CommandPolicyContext, ExecPolicyRule,
+    ApprovalGrantStore, ApprovalRequestId, ApprovalScope, EffectPolicyRequest, ExecPolicyRule,
     ExecutionMode, HostProtection, PolicyDecision, RemoteExecutor, RemoteFsExecutor,
     ResolvedToolTarget, RuntimeInspector, TerminalContextProvider, ToolIoContext, ToolRisk,
-    evaluate_bulk_policy, evaluate_command_chain, evaluate_command_policy, evaluate_policy,
+    evaluate_effect_policy,
 };
 use transom_core::{AiAppEvent, AiApprovalDto, AppEvent};
 use uuid::Uuid;
@@ -39,46 +39,34 @@ pub(super) struct McpToolPolicyParams<'a> {
 /// 外部 MCP 使用独立授权命名空间，但必须与内置 Agent 一样应用用户命令规则、
 /// 命令链风险和审批授权，避免外部客户端获得更宽的自动执行权限。
 pub(super) fn evaluate_tool_policy(params: McpToolPolicyParams<'_>) -> PolicyDecision {
-    let Some(command) = (params.tool_name == "remote_exec")
+    let command = (params.tool_name == "remote_exec")
         .then(|| params.args["command"].as_str())
-        .flatten()
-    else {
-        return evaluate_policy(
-            params.target.protection,
-            params.mode,
-            params.base_risk,
-            params.force_confirm,
-        );
-    };
+        .flatten();
     let scope = ApprovalScope::new(
         MCP_APPROVAL_NAMESPACE,
         params.target.host_id.clone(),
         params.target.protection,
     );
     let grants = params.grants.read();
-    let chain = evaluate_command_chain(command, params.rules, &grants, &scope);
     // 外部 MCP 不受内置 Agent 的 AllowAll 快捷放行影响：用户显式配置的 Ask
-    // 规则仍必须强制审批，避免外部客户端获得比用户限制更宽的自动执行权限。
-    if params.mode == ExecutionMode::AllowAll && chain.force_ask && chain.denied_reason.is_none() {
-        return PolicyDecision::RequireApproval;
-    }
-    evaluate_command_policy(&CommandPolicyContext {
+    // 规则与不确定命令仍必须强制审批，避免外部客户端获得更宽权限。
+    evaluate_effect_policy(EffectPolicyRequest {
         protection: params.target.protection,
         mode: params.mode,
         plan_mode: false,
         base_risk: params.base_risk,
         force_confirm: params.force_confirm,
-        command: Some(command),
+        command,
         exec_policy_rules: params.rules,
         approval_scope: &scope,
         approval_grants: &grants,
+        bulk_protections: None,
+        ask_wins_over_allow_all: true,
     })
+    .decision
 }
 
 /// 计算外部 MCP 多主机批量执行的统一策略裁决。
-///
-/// 先执行与内置 Agent 相同的命令链规则，再应用多主机保护策略；最终风险取两者
-/// 的较高等级，任何强制确认信号都会阻止自动放行。
 pub(super) fn evaluate_bulk_tool_policy(
     mode: ExecutionMode,
     rules: &[ExecPolicyRule],
@@ -97,19 +85,24 @@ pub(super) fn evaluate_bulk_tool_policy(
     };
     let scope = ApprovalScope::new(MCP_APPROVAL_NAMESPACE, None, worst_protection);
     let grants = grants.read();
-    let chain = evaluate_command_chain(command, rules, &grants, &scope);
-    if let Some(reason) = chain.denied_reason {
-        return (PolicyDecision::Deny { reason }, false, chain.worst_risk);
-    }
-    let risk = base_risk.max(chain.worst_risk);
-    let (mut decision, mut requires_fresh_approval) = evaluate_bulk_policy(protections, mode, risk);
-    if decision == PolicyDecision::Allow
-        && (requires_confirmation || chain.requires_confirmation || chain.force_ask)
-    {
-        decision = PolicyDecision::RequireApproval;
-        requires_fresh_approval = true;
-    }
-    (decision, requires_fresh_approval, risk)
+    let outcome = evaluate_effect_policy(EffectPolicyRequest {
+        protection: worst_protection,
+        mode,
+        plan_mode: false,
+        base_risk,
+        force_confirm: requires_confirmation,
+        command: Some(command),
+        exec_policy_rules: rules,
+        approval_scope: &scope,
+        approval_grants: &grants,
+        bulk_protections: Some(protections),
+        ask_wins_over_allow_all: true,
+    });
+    (
+        outcome.decision,
+        outcome.requires_fresh_approval,
+        outcome.risk,
+    )
 }
 
 pub(super) async fn enforce_decision(

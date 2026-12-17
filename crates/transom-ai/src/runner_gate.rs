@@ -1,6 +1,6 @@
 //! Agent 运行期生命周期钩子 [`Gate`]：Plan 拦截、链式命令策略、生命周期 Hooks 与终端接管。
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
@@ -20,17 +20,14 @@ use crate::approval_flow::{PolicyApprovalOutcome, PolicyApprovalParams, request_
 use crate::hooks::{HookContext, HookEvent, HookExecutor};
 use crate::runner::{AgentEvent, HandoffRequest, TurnOutput};
 use crate::stage::try_emit_stage;
-use crate::tools::bulk::{resolve_bulk_targets, resolve_target};
 use crate::tools::{
     ResolvedToolTarget, ToolRiskAssessment, ToolRuntimeContext, assess_tool_call_value,
     target_argument_for_tool,
 };
 use transom_ai_contracts::approval::{ApprovalGrantStore, ApprovalScope};
-use transom_ai_contracts::exec_policy::{ExecPolicyRule, evaluate_command_chain};
+use transom_ai_contracts::exec_policy::ExecPolicyRule;
 use transom_ai_contracts::policy::{
-    CommandPolicyContext, ExecutionMode, HostProtection, PolicyDecision, ToolRisk,
-    detect_blocking_command, evaluate_bulk_policy, evaluate_command_policy,
-    format_blocking_command_hint,
+    ExecutionMode, PolicyDecision, ToolRisk, detect_blocking_command, format_blocking_command_hint,
 };
 
 /// 运行期生命周期钩子：取消、Plan 护栏、策略引擎、Hooks 与流式增量转发。
@@ -52,6 +49,8 @@ pub(crate) struct Gate {
     pub(crate) last_delta_stage: AtomicU8,
     pub(crate) visible_output_emitted: Arc<AtomicBool>,
     pub(crate) last_summary: Arc<Mutex<String>>,
+    /// 已放行调用对应的 Hook 基础上下文，按调用 ID 交给 on_outcome 执行 PostToolUse。
+    pub(crate) pending_tool_hooks: Mutex<HashMap<String, HookContext>>,
 }
 
 impl Gate {
@@ -205,16 +204,60 @@ impl AgentHook for Gate {
     }
 
     async fn on_outcome(&self, _ctx: &RigHookContext, event: OutcomeEvent<'_>) -> OutcomeAction {
-        if let Some(result) = event.tool_result()
-            && let Some(steer) = self.drain_steer_notes()
-        {
-            let merged = format!(
-                "{}\n\n[用户中途引导补充]\n{steer}",
-                result.output().as_text().unwrap_or_default()
-            );
-            return OutcomeAction::rewrite_tool_result(&event, merged);
+        let Some(result) = event.tool_result() else {
+            return OutcomeAction::proceed();
+        };
+        let ok = !result.is_error();
+        let call_id = event.call_id.map(|id| id.wire().into_owned());
+        let base_context = call_id
+            .as_deref()
+            .and_then(|id| self.pending_tool_hooks.lock().remove(id));
+        let mut sections = Vec::new();
+        if let Some(exec) = &self.hook_executor {
+            let mut hook_ctx = base_context.unwrap_or_else(|| HookContext {
+                tool_name: event.tool_name().map(str::to_owned),
+                args_json: event.tool_args().map(str::to_owned),
+                command: None,
+                target_label: String::new(),
+                target_id: None,
+                tool_ok: None,
+                summary: String::new(),
+            });
+            hook_ctx.tool_ok = Some(ok);
+            let outcome = exec.execute(HookEvent::PostToolUse, &hook_ctx).await;
+            for note in outcome.notes {
+                try_emit_stage(
+                    &self.events,
+                    AiRunStage::Notice {
+                        text: format!("Hook: {note}"),
+                    },
+                );
+                sections.push(format!("[PostToolUse Hook] {note}"));
+            }
+            if let Some(reason) = outcome.blocked_reason {
+                try_emit_stage(
+                    &self.events,
+                    AiRunStage::Notice {
+                        text: format!("Hook 失败: {reason}"),
+                    },
+                );
+                sections.push(format!("[PostToolUse Hook 失败] {reason}"));
+            }
         }
-        OutcomeAction::proceed()
+        if let Some(steer) = self.drain_steer_notes() {
+            sections.push(format!(
+                "[用户中途引导补充]\n{steer}\n请立即按上述补充调整并继续执行。"
+            ));
+        }
+        if sections.is_empty() {
+            return OutcomeAction::proceed();
+        }
+        let mut merged = result.output().as_text().unwrap_or_default().to_owned();
+        if !merged.is_empty() {
+            merged.push_str("\n\n");
+        }
+        merged.push_str(&sections.join("\n\n"));
+        OutcomeAction::rewrite_tool_result(&event, merged)
     }
 
     async fn on_dispatch(&self, _ctx: &RigHookContext, event: DispatchEvent<'_>) -> DispatchAction {
@@ -243,6 +286,16 @@ impl AgentHook for Gate {
         };
         let assessment =
             assess_tool_call_value(tool_name, &parsed, args_json, &self.tool_ctx, &target);
+        let hook_target_id = hook_target_id(&target);
+        let hook_base = HookContext {
+            tool_name: Some(tool_name.to_owned()),
+            args_json: Some(args_json.to_owned()),
+            command: cmd_str.map(str::to_owned),
+            target_label: assessment.summary.host_label.clone(),
+            target_id: hook_target_id.clone(),
+            tool_ok: None,
+            summary: assessment.summary.detail.clone(),
+        };
         self.visible_output_emitted.store(true, Ordering::Release);
         if tool_name != "update_plan" {
             try_emit_stage(
@@ -254,22 +307,27 @@ impl AgentHook for Gate {
         }
 
         if let Some(blocked) = self
-            .check_preconditions(tool_name, args_json, cmd_str, &assessment)
+            .check_preconditions(tool_name, args_json, cmd_str, &assessment, hook_target_id)
             .await
         {
             return blocked;
         }
 
         let decision = self.decide_policy(tool_name, &parsed, cmd_str, &assessment, &target);
-
-        match decision {
+        let action = match decision {
             PolicyDecision::Allow => DispatchAction::proceed(),
             PolicyDecision::Deny { reason } => DispatchAction::skip(reason),
             PolicyDecision::RequireApproval => {
                 self.await_approval_or_handoff(assessment, cmd_str, &target)
                     .await
             }
+        };
+        if matches!(action, DispatchAction::Proceed)
+            && let Some(call_id) = event.call_id.map(|id| id.wire().into_owned())
+        {
+            self.pending_tool_hooks.lock().insert(call_id, hook_base);
         }
+        action
     }
 }
 
@@ -281,6 +339,7 @@ impl Gate {
         args_json: &str,
         command: Option<&str>,
         assessment: &ToolRiskAssessment,
+        hook_target_id: Option<String>,
     ) -> Option<DispatchAction> {
         if self.plan_mode && matches!(assessment.risk, ToolRisk::Write | ToolRisk::Destructive) {
             return Some(DispatchAction::skip(
@@ -293,6 +352,7 @@ impl Gate {
                 args_json: Some(args_json.to_owned()),
                 command: command.map(str::to_owned),
                 target_label: assessment.summary.host_label.clone(),
+                target_id: hook_target_id,
                 tool_ok: None,
                 summary: assessment.summary.detail.clone(),
             };
@@ -304,81 +364,6 @@ impl Gate {
             }
         }
         None
-    }
-
-    /// 结合命令链策略、批量主机策略与基础保护级别计算最终裁决。
-    fn decide_policy(
-        &self,
-        tool_name: &str,
-        parsed: &serde_json::Value,
-        cmd_str: Option<&str>,
-        assessment: &ToolRiskAssessment,
-        target: &ResolvedToolTarget,
-    ) -> PolicyDecision {
-        let mode = *self.execution_mode.read();
-        let command = match tool_name {
-            "remote_exec" | "remote_exec_bulk" => cmd_str,
-            "compare_hosts" if parsed["kind"].as_str() == Some("command") => {
-                parsed["target"].as_str()
-            }
-            _ => None,
-        };
-
-        if tool_name == "remote_exec_bulk" || tool_name == "compare_hosts" {
-            let mut effective_risk = assessment.risk;
-            if let Some(cmd) = command {
-                let grants = self.approval_grants.read();
-                let chain = evaluate_command_chain(
-                    cmd,
-                    &self.exec_policy_rules,
-                    &grants,
-                    &self.approval_scope,
-                );
-                if let Some(denied) = chain.denied_reason {
-                    return PolicyDecision::Deny { reason: denied };
-                }
-                if chain.worst_risk > effective_risk {
-                    effective_risk = chain.worst_risk;
-                }
-            }
-            let selected = if tool_name == "remote_exec_bulk" {
-                resolve_bulk_targets(&self.tool_ctx.bulk_hosts, parsed)
-            } else {
-                let target_a = parsed["host_a"].as_str().unwrap_or("");
-                let target_b = parsed["host_b"].as_str().unwrap_or("");
-                resolve_target(&self.tool_ctx.bulk_hosts, target_a).and_then(|target_a| {
-                    resolve_target(&self.tool_ctx.bulk_hosts, target_b)
-                        .map(|target_b| vec![target_a, target_b])
-                })
-            };
-            let selected = match selected {
-                Ok(selected) => selected,
-                Err(err) => {
-                    return PolicyDecision::Deny {
-                        reason: format!("多主机目标解析失败: {err}"),
-                    };
-                }
-            };
-            let targets: Vec<HostProtection> =
-                selected.iter().map(|target| target.protection).collect();
-            return evaluate_bulk_policy(&targets, mode, effective_risk).0;
-        }
-
-        let grants = self.approval_grants.read();
-        let approval_scope = self
-            .approval_scope
-            .with_target(target.host_id.clone(), target.protection);
-        evaluate_command_policy(&CommandPolicyContext {
-            protection: target.protection,
-            mode,
-            plan_mode: self.plan_mode,
-            base_risk: assessment.risk,
-            force_confirm: assessment.force_confirm,
-            command,
-            exec_policy_rules: &self.exec_policy_rules,
-            approval_scope: &approval_scope,
-            approval_grants: &grants,
-        })
     }
 
     /// 挂起等待用户审批决策；若用户选择移交终端，则进一步等待终端接管结果。
@@ -409,13 +394,16 @@ impl Gate {
             command: cmd_str,
             approval_scope: &scope,
             approval_grants: &self.approval_grants,
-            timeout: None,
+            timeout: Some(Duration::from_secs(120)),
         })
         .await
         {
             PolicyApprovalOutcome::Decision(decision) => decision,
             PolicyApprovalOutcome::Cancelled => return DispatchAction::stop("用户已取消"),
-            PolicyApprovalOutcome::ChannelClosed | PolicyApprovalOutcome::TimedOut => {
+            PolicyApprovalOutcome::TimedOut => {
+                return DispatchAction::stop("等待用户审批超时（120 秒），已取消本次工具调用");
+            }
+            PolicyApprovalOutcome::ChannelClosed => {
                 return DispatchAction::stop("审批通道已断开");
             }
         };
@@ -472,6 +460,15 @@ impl Gate {
             _ => DispatchAction::skip("用户取消了终端手动接管，请调整方案。"),
         }
     }
+}
+
+fn hook_target_id(target: &ResolvedToolTarget) -> Option<String> {
+    target.host_id.clone().or_else(|| {
+        target
+            .label
+            .eq_ignore_ascii_case("本机 (Local)")
+            .then(|| "local".to_owned())
+    })
 }
 
 fn compute_tokens_per_sec(tokens: Option<u64>, elapsed: Option<Duration>) -> Option<f32> {

@@ -159,6 +159,19 @@ pub struct AiGoalSummary {
     pub finished_at_ms: u64,
 }
 
+/// 长期目标上一轮的进度检查点（用于跨轮续跑恢复上下文）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiGoalProgress {
+    /// 最近一轮有效进展摘要（截断至 2000 字符）。
+    #[serde(default)]
+    pub summary: String,
+    /// 进度对应的会话条目 ID，便于回溯原始回复。
+    #[serde(default)]
+    pub last_entry_id: Option<String>,
+    #[serde(default)]
+    pub updated_at_ms: u64,
+}
+
 /// 会话长期目标完整状态。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AiGoal {
@@ -200,6 +213,8 @@ pub struct AiGoal {
     pub timeline: Vec<AiGoalTimelineEvent>,
     #[serde(default)]
     pub links: Vec<AiGoalLink>,
+    #[serde(default)]
+    pub progress: Option<AiGoalProgress>,
     #[serde(default)]
     pub summary: Option<AiGoalSummary>,
 }

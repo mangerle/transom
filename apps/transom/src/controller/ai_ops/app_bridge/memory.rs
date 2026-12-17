@@ -228,6 +228,11 @@ pub(super) async fn handle_memory_skills(
     let act = action.to_owned();
     let disabled_skills = bridge.deps.stores.ai_config.snapshot().disabled_skills;
     let allowed_skills = bridge.deps.target.allowed_skills.clone();
+    let active_session_id = bridge
+        .deps
+        .target
+        .active_session_id
+        .map(|session_id| session_id.to_string());
 
     tokio::task::spawn_blocking(move || match act.as_str() {
         "read_memory" => {
@@ -253,6 +258,14 @@ pub(super) async fn handle_memory_skills(
                         target: "memory".to_owned(),
                         reason: "scope=host 必须提供 host_id".to_owned(),
                     })?;
+                if let Some(active) = active_session_id.as_deref()
+                    && active != hid
+                {
+                    return Err(transom_ai::AiError::StorageFailed {
+                        target: "memory".to_owned(),
+                        reason: "只能写入当前会话绑定主机的长期记忆".to_owned(),
+                    });
+                }
                 let snap = store.load_memory(Some(hid))?;
                 let updated = append_host_fact(&snap.host_markdown, &content, "AI 记录");
                 store.save_host_memory(hid, &updated)?;
@@ -273,6 +286,14 @@ pub(super) async fn handle_memory_skills(
                         target: "memory".to_owned(),
                         reason: "scope=host 必须提供 host_id".to_owned(),
                     })?;
+                if let Some(active) = active_session_id.as_deref()
+                    && active != hid
+                {
+                    return Err(transom_ai::AiError::StorageFailed {
+                        target: "memory".to_owned(),
+                        reason: "只能修改当前会话绑定主机的长期记忆".to_owned(),
+                    });
+                }
                 store.save_host_memory(hid, &content)?;
                 Ok(format!("已更新主机 {hid} 的长期记忆"))
             } else {
@@ -300,6 +321,12 @@ pub(super) async fn handle_memory_skills(
             Ok(serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".to_owned()))
         }
         "save_skill" => {
+            if !skill_allowed(allowed_skills.as_deref(), &skill_name, &skill_name) {
+                return Err(transom_ai::AiError::StorageFailed {
+                    target: "ai_memory_skills".to_owned(),
+                    reason: "当前会话的技能白名单不允许修改该技能".to_owned(),
+                });
+            }
             let title_val = if title.is_empty() {
                 &skill_name
             } else {
@@ -310,6 +337,12 @@ pub(super) async fn handle_memory_skills(
             Ok(format!("已保存技能到 {}", path.display()))
         }
         "delete_skill" => {
+            if !skill_allowed(allowed_skills.as_deref(), &skill_name, &skill_name) {
+                return Err(transom_ai::AiError::StorageFailed {
+                    target: "ai_memory_skills".to_owned(),
+                    reason: "当前会话的技能白名单不允许删除该技能".to_owned(),
+                });
+            }
             let removed = store.delete_custom_skill(&skill_name)?;
             if removed {
                 Ok(format!("已删除自定义技能 {skill_name}"))

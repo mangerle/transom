@@ -68,7 +68,7 @@ impl Tool for InspectHostRuntimeTool {
             .host_runtime_snapshot_with_io(&self.ctx.io_context())
             .await
             .map_err(to_rig_err)?;
-        let clipped = self.ctx.format_tool_output(Self::NAME, &snapshot);
+        let clipped = self.ctx.format_tool_output(Self::NAME, &snapshot).await;
         self.ctx
             .record_outcome_card(
                 super::ToolCardMeta::new(
@@ -173,7 +173,7 @@ impl Tool for ContainerOpsTool {
             )
             .await
             .map_err(to_rig_err)?;
-        let clipped = self.ctx.format_tool_output(Self::NAME, &out);
+        let clipped = self.ctx.format_tool_output(Self::NAME, &out).await;
         let summary = format!("容器 {}", args.action);
         self.ctx
             .record_outcome_card(

@@ -391,10 +391,21 @@ impl AiGoalService {
     }
 
     /// 运行结束：结算当前轮次、检查轮次/时长上限，达到上限自动停止并生成汇总。
+    #[cfg(test)]
     pub(in crate::controller) async fn finish_run(
         &self,
         run_id: &str,
         now_ms: u64,
+    ) -> Result<Option<AiGoal>, String> {
+        self.finish_run_with_checkpoint(run_id, now_ms, None).await
+    }
+
+    /// 运行结束并携带最近有效进展检查点，持久化到目标供下一轮续跑恢复。
+    pub(in crate::controller) async fn finish_run_with_checkpoint(
+        &self,
+        run_id: &str,
+        now_ms: u64,
+        progress: Option<(String, Option<String>)>,
     ) -> Result<Option<AiGoal>, String> {
         let mut state = self.inner.state.lock().await;
         let Some(link) = state.run_links.remove(run_id) else {
@@ -408,6 +419,9 @@ impl AiGoalService {
         }
         let mut goal = previous;
         goal.refresh_elapsed(now_ms);
+        if let Some((summary, entry_id)) = progress {
+            goal.update_progress(&summary, entry_id, now_ms);
+        }
         if goal.status == AiGoalStatus::Active
             && let Some(reason) = budget_reason_for_goal(
                 &goal,
@@ -647,5 +661,42 @@ mod tests {
         assert!(cleared.links.is_empty());
         service.clear("conv-1").await.expect("清除应成功");
         assert!(service.snapshot().await.0.is_empty());
+    }
+    #[tokio::test]
+    async fn progress_checkpoint_is_persisted_and_injected_into_next_turn() {
+        let dir = tempfile::tempdir().expect("应创建临时目录");
+        let store = Arc::new(AiStore::with_root(dir.path().to_path_buf()));
+        let service = AiGoalService::load(store).await;
+        service
+            .create("conv-progress", &draft(None, None), 1_000)
+            .await
+            .expect("目标创建失败");
+        assert!(matches!(
+            service.begin_run("conv-progress", "run-1", 2_000).await,
+            BeginRunOutcome::Attributed { .. }
+        ));
+        let finished = service
+            .finish_run_with_checkpoint(
+                "run-1",
+                3_000,
+                Some((
+                    "已完成 Nginx 配置检查，下一步重启服务".to_owned(),
+                    Some("entry-assistant-1".to_owned()),
+                )),
+            )
+            .await
+            .expect("结算失败")
+            .expect("目标应存在");
+        let progress = finished.progress.expect("应持久化进度检查点");
+        assert!(progress.summary.contains("Nginx"));
+        assert_eq!(progress.last_entry_id.as_deref(), Some("entry-assistant-1"));
+        match service.begin_run("conv-progress", "run-2", 4_000).await {
+            BeginRunOutcome::Attributed { prompt, .. } => {
+                let prompt = prompt.expect("应提供目标上下文");
+                assert!(prompt.contains("上一轮进度检查点"));
+                assert!(prompt.contains("已完成 Nginx 配置检查"));
+            }
+            _ => panic!("第二轮应归属目标"),
+        }
     }
 }

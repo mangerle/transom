@@ -6,8 +6,8 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    AgentEvent, BulkHostTarget, LockedSession, MAX_BULK_TARGETS, ResolvedToolTarget,
-    SessionPromptContext, SessionScope, SnapshotBlobStore, ToolRuntimeContext,
+    AgentEvent, BulkHostTarget, HookExecutor, HookRule, LockedSession, MAX_BULK_TARGETS,
+    ResolvedToolTarget, SessionPromptContext, SessionScope, SnapshotBlobStore, ToolRuntimeContext,
 };
 use transom_core::{AiAppEvent, AiConversationResourceScope, AiPromptRequest, AppEvent};
 use uuid::Uuid;
@@ -20,6 +20,7 @@ use super::bridge::{
     HostRuntimeBridge, LazyHeadlessRemoteExecutor, SshRemoteExecutor, SshRemoteFsBridge,
     UiTerminalBridge,
 };
+use super::hooks_exec::ControllerHookExecutor;
 use super::subagent;
 use crate::controller::state::{ControllerCtx, ControllerState};
 use transom_store::AiStore;
@@ -72,13 +73,15 @@ pub(super) struct ToolContextBuildParams<'a> {
     pub(super) goal_id: Option<String>,
     /// 会话级资源范围（工具/技能/MCP/扩展能力白名单）。
     pub(super) resource_scope: &'a AiConversationResourceScope,
+    /// 生命周期 Hook 规则；与工具执行共享同一个目标解析上下文。
+    pub(super) hook_rules: &'a [HookRule],
 }
 
 pub(super) fn build_tool_context(
     state: &mut ControllerState,
     ctx: &ControllerCtx,
     params: ToolContextBuildParams<'_>,
-) -> ToolRuntimeContext {
+) -> (ToolRuntimeContext, Option<Arc<dyn HookExecutor>>) {
     let ToolContextBuildParams {
         req,
         scope,
@@ -90,6 +93,7 @@ pub(super) fn build_tool_context(
         current_turn_entry_id,
         goal_id,
         resource_scope,
+        hook_rules,
     } = params;
     let mut locked_session = None;
     let mut default_target =
@@ -286,10 +290,17 @@ pub(super) fn build_tool_context(
         }) as Arc<dyn transom_ai::SubagentRunner>
     });
     let target_resolver = Arc::new(ControllerTargetResolver::new(bridge_deps.clone()));
+    let hook_executor = (!hook_rules.is_empty()).then(|| {
+        Arc::new(ControllerHookExecutor::new(
+            hook_rules.to_vec(),
+            bridge_deps.clone(),
+            cancel.clone(),
+        )) as Arc<dyn HookExecutor>
+    });
     let app_bridge: Arc<dyn transom_ai::AppActionBridge> =
         Arc::new(app_bridge::ControllerAppActionBridge::new(bridge_deps));
 
-    ToolRuntimeContext {
+    let tool_ctx = ToolRuntimeContext {
         scope: scope.clone(),
         locked_session,
         default_target,
@@ -329,7 +340,8 @@ pub(super) fn build_tool_context(
         target_resolver: Some(target_resolver),
         allowed_tools: resource_scope.allowed_tools.clone(),
         allowed_capabilities: resource_scope.allowed_capabilities.clone(),
-    }
+    };
+    (tool_ctx, hook_executor)
 }
 
 pub(super) async fn emit_run_error(

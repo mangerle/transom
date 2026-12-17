@@ -401,7 +401,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         )),
     };
     ai_ops::recover_interrupted_runs(ctx.ai_store.clone()).await;
-    let mut state = ControllerState::new(ctx.event_tx.clone());
+    let mut state = ControllerState::new(ctx.event_tx.clone(), ctx.ai_store.clone());
     ai_ops::spawn_mcp_server(&ctx, &mut state);
     ai_ops::spawn_goal_watchdog(&ctx, &mut state);
 

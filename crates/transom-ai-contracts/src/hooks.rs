@@ -105,6 +105,8 @@ pub struct HookContext {
     /// 本次工具调用实际执行的 Shell 命令（若适用）。
     pub command: Option<String>,
     pub target_label: String,
+    /// 解析后的目标标识："local" 或远端 session_id；None 表示沿用当前默认目标。
+    pub target_id: Option<String>,
     pub tool_ok: Option<bool>,
     pub summary: String,
 }
@@ -215,6 +217,7 @@ mod tests {
             args_json: Some(r#"{"action":"write","path":"/etc/nginx/conf.d/app.conf"}"#.into()),
             command: None,
             target_label: "prod-01".into(),
+            target_id: Some("session-1".into()),
             tool_ok: Some(true),
             summary: "/etc/nginx/conf.d/app.conf".into(),
         };

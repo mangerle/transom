@@ -229,63 +229,143 @@ pub struct CommandPolicyContext<'a> {
     pub approval_grants: &'a ApprovalGrantStore,
 }
 
-/// 统一计算单次工具/命令调用的策略裁决结果。
+/// 统一效果策略请求：供内置 Gate、ACP 权限协商与反向 MCP 共用。
+pub struct EffectPolicyRequest<'a> {
+    pub protection: HostProtection,
+    pub mode: ExecutionMode,
+    pub plan_mode: bool,
+    pub base_risk: ToolRisk,
+    pub force_confirm: bool,
+    pub command: Option<&'a str>,
+    pub exec_policy_rules: &'a [crate::exec_policy::ExecPolicyRule],
+    pub approval_scope: &'a ApprovalScope,
+    pub approval_grants: &'a ApprovalGrantStore,
+    /// 多主机批量目标保护级别列表；单目标为 `None`。
+    pub bulk_protections: Option<&'a [HostProtection]>,
+    /// 是否在 AllowAll 模式下仍让显式 Ask 规则与不确定命令强制确认（外部 MCP 使用）。
+    pub ask_wins_over_allow_all: bool,
+}
+
+/// 统一效果策略裁决结果（含最终风险等级与是否每次重新确认）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectPolicyOutcome {
+    pub decision: PolicyDecision,
+    pub requires_fresh_approval: bool,
+    pub risk: ToolRisk,
+}
+
+/// 统一计算单工具与多主机批量调用的策略裁决。
 ///
-/// 依次执行：
-/// 1. `plan_mode` 只读硬拦截；
-/// 2. 命令链静态规则与会话前缀白名单评估（若提供 `command`）；
-/// 3. 基础 [`evaluate_policy`] 裁决与非破坏性白名单放行。
-pub fn evaluate_command_policy(ctx: &CommandPolicyContext<'_>) -> PolicyDecision {
-    if ctx.plan_mode && matches!(ctx.base_risk, ToolRisk::Write | ToolRisk::Destructive) {
-        return PolicyDecision::Deny {
-            reason: "当前处于只读规划（Plan）模式，已拦截变更操作。请仅执行只读探测，并通过 `update_plan` 输出完整方案等待用户确认后再执行。".to_owned(),
+/// 设计原理（Why）：内置 Agent、ACP 权限请求与外部 MCP 必须共享同一套命令链解析、
+/// Ask/Allow/Deny 规则、授权前缀与只读规划护栏，避免三套策略入口逐渐漂移。
+pub fn evaluate_effect_policy(req: EffectPolicyRequest<'_>) -> EffectPolicyOutcome {
+    if req.plan_mode && matches!(req.base_risk, ToolRisk::Write | ToolRisk::Destructive) {
+        return EffectPolicyOutcome {
+            decision: PolicyDecision::Deny {
+                reason: "当前处于只读规划（Plan）模式，已拦截变更操作。请仅执行只读探测，并通过 `update_plan` 输出完整方案等待用户确认后再执行。".to_owned(),
+            },
+            requires_fresh_approval: false,
+            risk: req.base_risk,
         };
     }
 
-    let mut effective_risk = ctx.base_risk;
+    let mut effective_risk = req.base_risk;
     let mut chain_allowlisted = false;
     let mut explicit_ask = false;
-    let mut default_confirm = ctx.force_confirm;
+    let mut chain_requires_confirmation = false;
+    let mut default_confirm = req.force_confirm;
 
-    if let Some(cmd) = ctx.command {
+    if let Some(cmd) = req.command {
         let chain = crate::exec_policy::evaluate_command_chain(
             cmd,
-            ctx.exec_policy_rules,
-            ctx.approval_grants,
-            ctx.approval_scope,
+            req.exec_policy_rules,
+            req.approval_grants,
+            req.approval_scope,
         );
         if let Some(denied) = chain.denied_reason {
-            return PolicyDecision::Deny { reason: denied };
+            return EffectPolicyOutcome {
+                decision: PolicyDecision::Deny { reason: denied },
+                requires_fresh_approval: false,
+                risk: effective_risk,
+            };
         }
         if chain.worst_risk > effective_risk {
             effective_risk = chain.worst_risk;
         }
         chain_allowlisted = chain.all_allowlisted;
         explicit_ask = chain.force_ask;
+        chain_requires_confirmation = chain.requires_confirmation;
         default_confirm = default_confirm || chain.requires_confirmation;
-        if ctx.plan_mode && matches!(effective_risk, ToolRisk::Write | ToolRisk::Destructive) {
-            return PolicyDecision::Deny {
-                reason: "当前处于只读规划（Plan）模式，已拦截变更命令。".to_owned(),
+        if req.plan_mode && matches!(effective_risk, ToolRisk::Write | ToolRisk::Destructive) {
+            return EffectPolicyOutcome {
+                decision: PolicyDecision::Deny {
+                    reason: "当前处于只读规划（Plan）模式，已拦截变更命令。".to_owned(),
+                },
+                requires_fresh_approval: false,
+                risk: effective_risk,
             };
         }
     }
 
-    // 用户显式配置的 Ask 规则在非 AllowAll 模式下优先级最高；
-    // 选择 AllowAll 时直接放行（仅保留 ReadOnly、plan_mode 与 Deny 硬拦截）。
-    if explicit_ask && ctx.mode != ExecutionMode::AllowAll {
-        return PolicyDecision::RequireApproval;
+    if explicit_ask && (req.mode != ExecutionMode::AllowAll || req.ask_wins_over_allow_all) {
+        return EffectPolicyOutcome {
+            decision: PolicyDecision::RequireApproval,
+            requires_fresh_approval: req.bulk_protections.is_some(),
+            risk: effective_risk,
+        };
     }
 
-    let base = evaluate_policy(ctx.protection, ctx.mode, effective_risk, default_confirm);
-    if base == PolicyDecision::RequireApproval
+    if let Some(protections) = req.bulk_protections {
+        let (mut decision, mut fresh) = evaluate_bulk_policy(protections, req.mode, effective_risk);
+        let confirmation_required =
+            req.force_confirm || chain_requires_confirmation || explicit_ask;
+        if decision == PolicyDecision::Allow
+            && confirmation_required
+            && (req.mode != ExecutionMode::AllowAll || req.ask_wins_over_allow_all)
+        {
+            decision = PolicyDecision::RequireApproval;
+            fresh = true;
+        }
+        return EffectPolicyOutcome {
+            decision,
+            requires_fresh_approval: fresh,
+            risk: effective_risk,
+        };
+    }
+
+    let base = evaluate_policy(req.protection, req.mode, effective_risk, default_confirm);
+    let decision = if base == PolicyDecision::RequireApproval
         && chain_allowlisted
-        && ctx.protection != HostProtection::ReadOnly
+        && req.protection != HostProtection::ReadOnly
         && effective_risk != ToolRisk::Destructive
     {
         PolicyDecision::Allow
     } else {
         base
+    };
+    EffectPolicyOutcome {
+        decision,
+        requires_fresh_approval: false,
+        risk: effective_risk,
     }
+}
+
+/// 统一计算单次工具/命令调用的策略裁决结果。
+pub fn evaluate_command_policy(ctx: &CommandPolicyContext<'_>) -> PolicyDecision {
+    evaluate_effect_policy(EffectPolicyRequest {
+        protection: ctx.protection,
+        mode: ctx.mode,
+        plan_mode: ctx.plan_mode,
+        base_risk: ctx.base_risk,
+        force_confirm: ctx.force_confirm,
+        command: ctx.command,
+        exec_policy_rules: ctx.exec_policy_rules,
+        approval_scope: ctx.approval_scope,
+        approval_grants: ctx.approval_grants,
+        bulk_protections: None,
+        ask_wins_over_allow_all: false,
+    })
+    .decision
 }
 
 #[cfg(test)]

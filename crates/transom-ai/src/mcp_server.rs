@@ -148,7 +148,13 @@ impl McpServer {
     }
 }
 
+/// 单条连接允许同时处理的 MCP 请求上限（避免异常客户端耗尽内存）。
+const MAX_IN_FLIGHT_MCP_REQUESTS: usize = 16;
+
 /// 在任意异步字节流（如 stdio 或 Unix Socket 连接）上运行 MCP 服务端循环。
+///
+/// 请求读取、工具执行与响应写回彼此解耦：最多并发处理 16 个请求，结果按完成顺序返回，
+/// 避免长耗时工具或审批阻塞同一连接上的其它只读查询。
 ///
 /// # Errors
 /// 底层流读取或写入失败时返回 [`AiError::McpFailed`]。
@@ -159,38 +165,106 @@ pub async fn serve_stream<R, W>(
     cancel: CancellationToken,
 ) -> Result<(), AiError>
 where
-    R: AsyncBufRead + Unpin,
+    R: AsyncBufRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin,
 {
+    let (line_tx, mut line_rx) = tokio::sync::mpsc::channel::<Result<Option<String>, String>>(4);
+    let read_cancel = cancel.child_token();
+    let reader_cancel = read_cancel.clone();
     let mut reader = reader;
-    loop {
-        tokio::select! {
-            _ = cancel.cancelled() => return Ok(()),
-            res = read_bounded_line(&mut reader, MAX_PROTOCOL_LINE_BYTES) => {
-                let line = res.map_err(|err| AiError::McpFailed {
-                    server: "transom-mcp".to_owned(),
-                    reason: err.to_string(),
-                })?;
-                let Some(line) = line else {
-                    return Ok(());
-                };
-                if let Some(reply) = server.handle_jsonrpc_line(&line).await {
-                    writer.write_all(reply.as_bytes()).await.map_err(|err| AiError::McpFailed {
-                        server: "transom-mcp".to_owned(),
-                        reason: err.to_string(),
-                    })?;
-                    writer.write_all(b"\n").await.map_err(|err| AiError::McpFailed {
-                        server: "transom-mcp".to_owned(),
-                        reason: err.to_string(),
-                    })?;
-                    writer.flush().await.map_err(|err| AiError::McpFailed {
-                        server: "transom-mcp".to_owned(),
-                        reason: err.to_string(),
-                    })?;
+    let reader_task = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = reader_cancel.cancelled() => break,
+                res = read_bounded_line(&mut reader, MAX_PROTOCOL_LINE_BYTES) => {
+                    let mapped = res.map_err(|err| err.to_string());
+                    let done = matches!(mapped, Ok(None));
+                    if line_tx.send(mapped).await.is_err() {
+                        break;
+                    }
+                    if done {
+                        break;
+                    }
                 }
             }
         }
+    });
+    let mut pending = tokio::task::JoinSet::new();
+    let mut read_closed = false;
+    let result = loop {
+        if read_closed && pending.is_empty() {
+            break Ok(());
+        }
+        tokio::select! {
+            _ = cancel.cancelled() => {
+                pending.abort_all();
+                while pending.join_next().await.is_some() {}
+                break Ok(());
+            }
+            maybe_line = line_rx.recv(), if !read_closed && pending.len() < MAX_IN_FLIGHT_MCP_REQUESTS => {
+                match maybe_line {
+                    Some(Ok(Some(line))) => {
+                        let server = server.clone();
+                        pending.spawn(async move { server.handle_jsonrpc_line(&line).await });
+                    }
+                    Some(Ok(None)) | None => read_closed = true,
+                    Some(Err(reason)) => {
+                        pending.abort_all();
+                        while pending.join_next().await.is_some() {}
+                        break Err(AiError::McpFailed { server: "transom-mcp".to_owned(), reason });
+                    }
+                }
+            }
+            joined = pending.join_next(), if !pending.is_empty() => {
+                match joined {
+                    Some(Ok(Some(reply))) => {
+                        if let Err(err) = write_jsonrpc_reply(&mut writer, &reply).await {
+                            pending.abort_all();
+                            while pending.join_next().await.is_some() {}
+                            break Err(err);
+                        }
+                    }
+                    Some(Err(err)) => {
+                        log::warn!("MCP 请求处理任务异常结束: {err}");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    };
+    read_cancel.cancel();
+    let abort = reader_task.abort_handle();
+    if tokio::time::timeout(std::time::Duration::from_secs(1), reader_task)
+        .await
+        .is_err()
+    {
+        abort.abort();
     }
+    result
+}
+
+async fn write_jsonrpc_reply<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    reply: &str,
+) -> Result<(), AiError> {
+    writer
+        .write_all(reply.as_bytes())
+        .await
+        .map_err(|err| AiError::McpFailed {
+            server: "transom-mcp".to_owned(),
+            reason: err.to_string(),
+        })?;
+    writer
+        .write_all(b"\n")
+        .await
+        .map_err(|err| AiError::McpFailed {
+            server: "transom-mcp".to_owned(),
+            reason: err.to_string(),
+        })?;
+    writer.flush().await.map_err(|err| AiError::McpFailed {
+        server: "transom-mcp".to_owned(),
+        reason: err.to_string(),
+    })
 }
 
 /// 在本地 Unix Domain Socket 上启动 MCP 服务端（仅限当前用户 `0o600` 访问）。
@@ -448,5 +522,84 @@ mod tests {
             .await
             .expect("remote_exec 必须返回");
         assert!(call_ok.contains("ran:uptime"));
+    }
+    struct ConcurrentBackend {
+        fast_done: Arc<tokio::sync::Notify>,
+    }
+
+    #[async_trait]
+    impl McpServerBackend for ConcurrentBackend {
+        async fn list_sessions(&self) -> Vec<McpSessionInfo> {
+            Vec::new()
+        }
+
+        async fn call_tool(&self, name: &str, _arguments: Value) -> Result<String, String> {
+            match name {
+                "slow" => {
+                    self.fast_done.notified().await;
+                    Ok("slow".to_owned())
+                }
+                "fast" => {
+                    self.fast_done.notify_one();
+                    Ok("fast".to_owned())
+                }
+                other => Err(format!("未知工具: {other}")),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn serve_stream_processes_requests_concurrently() {
+        use serde_json::json;
+        use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+        use tokio_util::sync::CancellationToken;
+
+        let (client, server) = tokio::io::duplex(4096);
+        let (server_read, server_write) = tokio::io::split(server);
+        let backend = Arc::new(ConcurrentBackend {
+            fast_done: Arc::new(tokio::sync::Notify::new()),
+        });
+        let mcp = Arc::new(McpServer::new(backend));
+        let cancel = CancellationToken::new();
+        let task_cancel = cancel.clone();
+        let handle = tokio::spawn(async move {
+            super::serve_stream(mcp, BufReader::new(server_read), server_write, task_cancel).await
+        });
+
+        let (client_read, mut client_write) = tokio::io::split(client);
+        let slow = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "slow", "arguments": {} }
+        });
+        let fast = json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": { "name": "fast", "arguments": {} }
+        });
+        let payload = format!("{slow}\n{fast}\n");
+        client_write
+            .write_all(payload.as_bytes())
+            .await
+            .expect("写入并发请求失败");
+        client_write.flush().await.expect("刷新请求失败");
+
+        let mut lines = BufReader::new(client_read).lines();
+        let first = tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line())
+            .await
+            .expect("并发请求不应互相阻塞")
+            .expect("读取响应失败")
+            .expect("响应流提前结束");
+        assert!(first.contains("fast"), "快速请求应先返回: {first}");
+        let second = tokio::time::timeout(std::time::Duration::from_secs(2), lines.next_line())
+            .await
+            .expect("慢请求应在快速请求完成后返回")
+            .expect("读取响应失败")
+            .expect("响应流提前结束");
+        assert!(second.contains("slow"));
+        cancel.cancel();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(1), handle).await;
     }
 }

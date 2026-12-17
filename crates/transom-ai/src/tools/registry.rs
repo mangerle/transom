@@ -353,17 +353,13 @@ fn tool_schema_estimate_uses_the_actual_registration_plan() {
 
 #[cfg(test)]
 #[test]
-fn host_scope_trims_unrelated_dev_app_tools_by_prompt() {
+fn tool_visibility_is_stable_across_prompts_and_scopes() {
     let host_scope = SessionScope::Host("s-1".to_owned());
     let plain = AppToolVisibility::for_prompt(&host_scope, "查看 nginx 错误日志", None);
-    assert_eq!(plain, AppToolVisibility::none());
+    assert_eq!(plain, AppToolVisibility::all());
 
-    let git_and_docker =
-        AppToolVisibility::for_prompt(&host_scope, "检查 docker 容器状态并看 git 分支", None);
-    assert!(git_and_docker.container);
-    assert!(git_and_docker.git);
-    assert!(!git_and_docker.api_client);
-    assert!(!git_and_docker.settings_ops);
+    let follow_up = AppToolVisibility::for_prompt(&host_scope, "继续", None);
+    assert_eq!(follow_up, AppToolVisibility::all());
 
     let global = AppToolVisibility::for_prompt(&SessionScope::Global, "随便问个问题", None);
     assert_eq!(global, AppToolVisibility::all());

@@ -283,7 +283,13 @@ impl McpServerBackend for ControllerMcpBackend {
             },
         )
         .await;
-        result.map(|out| snap.output_store.store_and_preview(name, &out, 8_000))
+        match result {
+            Ok(out) => Ok(snap
+                .output_store
+                .store_and_preview_async(name, &out, 8_000)
+                .await),
+            Err(error) => Err(error),
+        }
     }
 }
 

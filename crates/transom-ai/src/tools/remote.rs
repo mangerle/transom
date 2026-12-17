@@ -179,7 +179,7 @@ impl Tool for RemoteExecTool {
         let elapsed_ms = started.elapsed().as_millis() as u64;
         match outcome {
             Ok((raw, ok, exit_code)) => {
-                let clipped = self.ctx.format_tool_output(Self::NAME, &raw);
+                let clipped = self.ctx.format_tool_output(Self::NAME, &raw).await;
                 self.ctx
                     .record_outcome_card(
                         super::ToolCardMeta::new(Self::NAME, risk, &args.command, elapsed_ms)
@@ -281,7 +281,7 @@ impl Tool for GetRecentBlocksTool {
             .recent_blocks(args.limit.clamp(1, 20))
             .await
             .map_err(to_rig_err)?;
-        let clipped = self.ctx.format_tool_output(Self::NAME, &raw);
+        let clipped = self.ctx.format_tool_output(Self::NAME, &raw).await;
         self.ctx
             .record_card(crate::tools::ToolExecutionCard {
                 tool_name: Self::NAME.to_owned(),
@@ -371,7 +371,7 @@ impl Tool for ReadTerminalTool {
             .read_screen_tail(args.lines.clamp(10, 300))
             .await
             .map_err(to_rig_err)?;
-        let clipped = self.ctx.format_tool_output(Self::NAME, &raw);
+        let clipped = self.ctx.format_tool_output(Self::NAME, &raw).await;
         self.ctx
             .record_card(crate::tools::ToolExecutionCard {
                 tool_name: Self::NAME.to_owned(),

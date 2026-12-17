@@ -27,14 +27,13 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use transom_core::{AiApprovalDecision, AiRunStage};
 
-use crate::compaction::{compaction_settings_for_window, extract_turn_pairs};
+use crate::compaction::{compaction_settings_for_window, entries_since_last_compaction};
 use crate::hooks::{HookContext, HookEvent, HookExecutor};
-use crate::runner_context::{build_run_preamble, prepare_initial_history};
+use crate::runner_context::{build_run_preamble, prepare_run_context};
 use crate::runner_gate::Gate;
+use crate::runner_supervisor::{RunLimits, is_transient_model_error, transient_retry_delay};
 use crate::tools::plan::PlanSnapshot;
-use crate::tools::{
-    AppToolVisibility, ApprovalSummary, ToolExecutionCard, ToolRuntimeContext, attach_tools,
-};
+use crate::tools::{ApprovalSummary, ToolExecutionCard, ToolRuntimeContext, attach_tools};
 use crate::working_state::{
     CompactHistoryParams, SessionWorkingState, aggressive_compact_history,
     is_context_overflow_error,
@@ -45,7 +44,7 @@ use transom_ai_contracts::error::AiError;
 use transom_ai_contracts::exec_policy::ExecPolicyRule;
 use transom_ai_contracts::memory::MemorySnapshot;
 use transom_ai_contracts::policy::ExecutionMode;
-use transom_ai_contracts::session::{ChatRole, SessionEntry};
+use transom_ai_contracts::session::SessionEntry;
 use transom_ai_contracts::thinking::build_request_params;
 
 /// 运行时向外泵送的事件通道容量（有界）。
@@ -107,6 +106,10 @@ pub struct RunInput {
     pub prompt: String,
     pub images_base64: Vec<(String, String)>,
     pub history_branch: Vec<SessionEntry>,
+    /// 上下文压缩或工作状态准备后注入系统提示词的工作状态 Markdown。
+    pub working_state_md: Option<String>,
+    /// 运行级超时与瞬时错误重试上限。
+    pub limits: RunLimits,
     pub memory: MemorySnapshot,
     pub active_skill_prompt: Option<String>,
     /// 会话长期目标上下文（约束、验收标准与预算进度），由控制平面注入系统提示词。
@@ -200,29 +203,55 @@ pub fn build_dyn_model(target: &ModelTarget) -> DynModel<Completion> {
 }
 
 /// 启动一次多轮流式 Agent 运行（可注入自定义/Mock [`DynModel`] 供单测使用）。
-pub async fn run_with_model(model: DynModel<Completion>, input: RunInput) -> Result<(), AiError> {
-    let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
-    let (history, ws_markdown) = prepare_initial_history(&input, &working_state);
-    run_attempt(model, &input, history.as_ref(), ws_markdown.as_deref())
-        .await
-        .map_err(|(err, _)| err)
+///
+/// 自行完成上下文准备（含自动压缩）后执行；控制平面预持久化压缩检查点时使用
+/// [`run_prepared_with_model`] 避免重复准备。
+pub async fn run_with_model(
+    model: DynModel<Completion>,
+    mut input: RunInput,
+) -> Result<(), AiError> {
+    prepare_run_context(&mut input).await?;
+    run_prepared_with_model(model, input).await
+}
+
+/// 使用已经完成 [`prepare_run_context`] 的输入运行一次 Agent（不做额外压缩准备）。
+pub async fn run_prepared_with_model(
+    model: DynModel<Completion>,
+    input: RunInput,
+) -> Result<(), AiError> {
+    let initial_ws = input.working_state_md.clone();
+    run_attempt(
+        model,
+        &input,
+        input.history_branch.as_slice(),
+        initial_ws.as_deref(),
+    )
+    .await
+    .map_err(|(err, _)| err)
 }
 
 /// 支持 413 / 上下文超限自动激进压缩并重试 1 次的 Agent 运行入口。
+pub async fn run_with_model_factory(
+    factory: impl Fn() -> DynModel<Completion>,
+    mut input: RunInput,
+) -> Result<(), AiError> {
+    prepare_run_context(&mut input).await?;
+    run_prepared_with_model_factory(factory, input).await
+}
+
+/// 使用已经完成 [`prepare_run_context`] 的输入运行，并支持 413 激进压缩重试。
 ///
 /// 仅当首次尝试尚未向 UI 发出任何可见流式输出或工具卡片时才静默重试，
 /// 避免已产生半截输出时重跑导致界面内容撕裂。
-pub async fn run_with_model_factory(
+pub async fn run_prepared_with_model_factory(
     factory: impl Fn() -> DynModel<Completion>,
     input: RunInput,
 ) -> Result<(), AiError> {
-    let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
-    let (initial_history, initial_ws) = prepare_initial_history(&input, &working_state);
-
-    match run_attempt(
-        factory(),
+    let initial_ws = input.working_state_md.clone();
+    match run_initial_attempt_with_retry(
+        &factory,
         &input,
-        initial_history.as_ref(),
+        input.history_branch.as_slice(),
         initial_ws.as_deref(),
     )
     .await
@@ -235,7 +264,13 @@ pub async fn run_with_model_factory(
                 "检测到首轮模型请求上下文超限或 413 响应（尚未产出可见输出），正在执行激进压缩并重注入工作状态重试: {reason}"
             );
             let settings = compaction_settings_for_window(input.target.context_window);
-            let ws_md = working_state.render_markdown();
+            let working_state =
+                SessionWorkingState::from_history(&input.history_branch, &input.prompt);
+            let ws_md = input
+                .working_state_md
+                .clone()
+                .filter(|text| !text.trim().is_empty())
+                .unwrap_or_else(|| working_state.render_markdown());
             let compact_history = aggressive_compact_history(
                 &input.history_branch,
                 CompactHistoryParams {
@@ -268,6 +303,43 @@ pub async fn run_with_model_factory(
     }
 }
 
+/// 在尚未产生可见输出时对瞬时模型错误执行有界退避重试。
+async fn run_initial_attempt_with_retry<F>(
+    factory: &F,
+    input: &RunInput,
+    history_branch: &[SessionEntry],
+    working_state_md: Option<&str>,
+) -> Result<(), (AiError, bool)>
+where
+    F: Fn() -> DynModel<Completion>,
+{
+    let mut attempt = 0usize;
+    loop {
+        let result = run_attempt(factory(), input, history_branch, working_state_md).await;
+        let Err((error, emitted)) = result else {
+            return result;
+        };
+        if emitted
+            || attempt >= input.limits.max_transient_retries
+            || !is_transient_model_error(&error)
+            || input.cancel.is_cancelled()
+        {
+            return Err((error, emitted));
+        }
+        attempt = attempt.saturating_add(1);
+        let delay = transient_retry_delay(attempt);
+        log::warn!(
+            "模型调用遇到可重试瞬时错误，{} 秒后执行第 {} 次重试: {error}",
+            delay.as_secs(),
+            attempt
+        );
+        tokio::select! {
+            _ = input.cancel.cancelled() => return Err((AiError::Cancelled, emitted)),
+            _ = tokio::time::sleep(delay) => {}
+        }
+    }
+}
+
 async fn run_attempt(
     model: DynModel<Completion>,
     input: &RunInput,
@@ -277,12 +349,7 @@ async fn run_attempt(
     let preamble = build_run_preamble(input, working_state_md);
 
     let max_turns = input.max_turns.max(1);
-    let mut tool_ctx = input.tool_ctx.clone();
-    tool_ctx.caps.app_tool_visibility = AppToolVisibility::for_prompt(
-        &tool_ctx.scope,
-        &input.prompt,
-        input.active_skill_prompt.as_deref(),
-    );
+    let tool_ctx = input.tool_ctx.clone();
     let mut builder = AgentBuilder::new(model)
         .preamble(&preamble)
         .default_max_turns(max_turns)
@@ -325,6 +392,7 @@ async fn run_attempt(
         last_delta_stage: std::sync::atomic::AtomicU8::new(0),
         visible_output_emitted: visible_output_emitted.clone(),
         last_summary: last_summary.clone(),
+        pending_tool_hooks: Mutex::new(std::collections::HashMap::new()),
     };
 
     let agent = builder.add_hook(gate).build();
@@ -333,6 +401,7 @@ async fn run_attempt(
 
     let mut stream = agent.prompt(user_msg).history(history).stream();
     let mut run_result = Ok(());
+    let idle_timeout = input.limits.model_idle_timeout;
     loop {
         let next = tokio::select! {
             biased;
@@ -340,7 +409,16 @@ async fn run_attempt(
                 run_result = Err(AiError::Cancelled);
                 break;
             }
-            item = stream.next() => item,
+            item = tokio::time::timeout(idle_timeout, stream.next()) => match item {
+                Ok(item) => item,
+                Err(_) => {
+                    run_result = Err(AiError::Timeout {
+                        operation: format!("模型响应（{}）", input.target.model),
+                        timeout_secs: idle_timeout.as_secs(),
+                    });
+                    break;
+                }
+            },
         };
         let Some(item) = next else {
             break;
@@ -367,11 +445,19 @@ async fn run_attempt(
         && !input.cancel.is_cancelled()
     {
         let summary = last_summary.lock().clone();
+        let default_target = &input.tool_ctx.default_target;
+        let target_id = default_target.host_id.clone().or_else(|| {
+            default_target
+                .label
+                .eq_ignore_ascii_case("本机 (Local)")
+                .then(|| "local".to_owned())
+        });
         let hook_ctx = HookContext {
             tool_name: None,
             args_json: None,
             command: None,
             target_label: input.tool_ctx.host_label(),
+            target_id,
             tool_ok: Some(run_result.is_ok()),
             summary,
         };
@@ -403,27 +489,18 @@ pub async fn run(input: RunInput) -> Result<(), AiError> {
     run_with_model_factory(move || build_dyn_model(&target), input).await
 }
 
+/// 控制平面预准备并持久化压缩检查点后的标准入口。
+pub async fn run_prepared(input: RunInput) -> Result<(), AiError> {
+    let target = input.target.clone();
+    run_prepared_with_model_factory(move || build_dyn_model(&target), input).await
+}
+
 fn to_rig_history(entries: &[SessionEntry]) -> Vec<Message> {
     let refs: Vec<&SessionEntry> = entries.iter().collect();
-    let pairs = extract_turn_pairs(&refs);
-    let mut merged: Vec<(ChatRole, String)> = Vec::with_capacity(pairs.len());
-    for (role, text) in pairs {
-        if let Some((last_role, last_text)) = merged.last_mut()
-            && *last_role == role
-        {
-            last_text.push_str("\n\n");
-            last_text.push_str(&text);
-        } else {
-            merged.push((role, text));
-        }
-    }
-    merged
-        .into_iter()
-        .map(|(role, text)| match role {
-            ChatRole::User => Message::user(text),
-            ChatRole::Assistant => Message::assistant(text),
-        })
-        .collect()
+    let effective = entries_since_last_compaction(&refs);
+    let projected = crate::context_ledger::project_entries(effective);
+    let messages = crate::context_ledger::flatten_messages(&projected);
+    crate::context_ledger::merge_adjacent_messages(messages)
 }
 
 fn build_user_message(prompt: &str, images_base64: &[(String, String)], vision: bool) -> Message {

@@ -6,17 +6,15 @@
 //! - 会话过长时从最近的 [`SessionEntryKind::Compaction`] 节点之后组装历史，保持 Token 可控。
 
 use std::borrow::Cow;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use regex::Regex;
 
 use crate::redact::redact_secrets_for_model;
 use crate::working_state::SessionWorkingState;
-use rig_core::message::Message;
 use rig_memory::CompactionSettings;
-use transom_ai_contracts::COMPACTION_SUMMARY_PREFIX;
 use transom_ai_contracts::policy::HostProtection;
-use transom_ai_contracts::session::{ChatRole, SessionEntry, SessionEntryKind};
+use transom_ai_contracts::session::{SessionEntry, SessionEntryKind};
 
 mod preamble;
 pub use preamble::{PreambleExtra, build_system_preamble, build_system_preamble_with_extra};
@@ -108,149 +106,79 @@ pub fn should_compact_history(
         return false;
     }
     let effective = entries_since_last_compaction(entries);
-    let (_, _, message_tokens) = model_messages_with_entries(&effective);
-    let history_tokens = message_tokens
-        .iter()
-        .copied()
-        .fold(0u64, |sum, tokens| sum.saturating_add(u64::from(tokens)));
+    let projected = crate::context_ledger::project_entries(effective);
+    let history_tokens = u64::from(crate::context_ledger::total_tokens(&projected));
     let total = history_tokens.saturating_add(u64::from(extra_tokens));
     compaction_settings_for_window(context_window).should_compact(total, u64::from(context_window))
 }
 
-/// 截取自最近一次 Compaction 节点起的有效历史记录。
+/// 返回模型可见的有效上下文条目序列。
+///
+/// 遇到最近一次压缩检查点时，路由顺序为：压缩摘要 → 检查点之前保留的尾部条目
+/// （`first_kept_entry_id` 指向的首条未摘要记录）→ 检查点之后新增的记录。
+/// 这样压缩无需复制尾部消息或制造额外会话分支，完整历史仍保留在会话树中供界面查看。
 pub fn entries_since_last_compaction<'a>(entries: &[&'a SessionEntry]) -> Vec<&'a SessionEntry> {
-    if let Some(pos) = entries
+    let Some(pos) = entries
         .iter()
         .rposition(|entry| matches!(entry.kind, SessionEntryKind::Compaction { .. }))
+    else {
+        return entries.to_vec();
+    };
+    let mut out = Vec::with_capacity(entries.len().saturating_sub(pos));
+    out.push(entries[pos]);
+    if let Some(kept_id) = kept_entry_id(entries[pos])
+        && !kept_id.trim().is_empty()
+        && let Some(kept_pos) = entries[..pos].iter().position(|entry| entry.id == kept_id)
     {
-        entries[pos..].to_vec()
-    } else {
-        entries.to_vec()
+        out.extend(entries[kept_pos..pos].iter().copied());
     }
+    out.extend(entries[pos + 1..].iter().copied());
+    out
 }
 
-/// 将单条会话记录渲染为模型可见的历史消息摘要对（不回放思考/头部/审计）。
-pub(crate) fn render_history_entry(entry: &SessionEntry) -> Option<(ChatRole, String)> {
+fn kept_entry_id(entry: &SessionEntry) -> Option<&str> {
     match &entry.kind {
-        SessionEntryKind::Compaction { summary, .. } => Some((
-            ChatRole::Assistant,
-            format!("{COMPACTION_SUMMARY_PREFIX}{summary}"),
-        )),
-        SessionEntryKind::Message { role, text, .. } => {
-            if text.trim().is_empty() {
-                None
-            } else {
-                Some((*role, text.clone()))
-            }
-        }
-        SessionEntryKind::ToolRecord {
-            tool_name,
-            summary,
-            output,
-            ok,
+        SessionEntryKind::Compaction {
+            first_kept_entry_id,
             ..
-        } => {
-            let status = if *ok { "成功" } else { "失败" };
-            let clipped = truncate_tool_output(output, HISTORY_TOOL_OUTPUT_CHAR_LIMIT);
-            Some((
-                ChatRole::Assistant,
-                format!("[工具记录 {tool_name} ({status})]\n请求: {summary}\n输出:\n{clipped}"),
-            ))
-        }
-        SessionEntryKind::Attachment { label, content } => {
-            Some((ChatRole::User, format!("[附加上下文: {label}]\n{content}")))
-        }
-        SessionEntryKind::Reasoning { .. }
-        | SessionEntryKind::Header { .. }
-        | SessionEntryKind::AuditNotice { .. } => None,
+        } => Some(first_kept_entry_id.as_str()),
+        _ => None,
     }
 }
 
-/// 将裁剪后的树状分支转换为紧凑的对话文本摘要对（供 `rig` 历史消息转换使用）。
-pub fn extract_turn_pairs(entries: &[&SessionEntry]) -> Vec<(ChatRole, String)> {
-    let effective = entries_since_last_compaction(entries);
-    effective
-        .into_iter()
-        .filter_map(render_history_entry)
-        .collect()
-}
-
-/// 将一组已过滤的历史记录转换为 rig `Message`，并返回消息索引到输入记录索引的映射
-/// 以及每条消息按共享 CJK 感知估算器计算的 Token 数。
-pub(crate) fn model_messages_with_entries(
-    entries: &[&SessionEntry],
-) -> (Vec<Arc<Message>>, Vec<usize>, Vec<u32>) {
-    let mut messages = Vec::with_capacity(entries.len());
-    let mut entry_indices = Vec::with_capacity(entries.len());
-    let mut message_tokens = Vec::with_capacity(entries.len());
-    for (index, entry) in entries.iter().enumerate() {
-        let Some((role, text)) = render_history_entry(entry) else {
-            continue;
-        };
-        message_tokens.push(estimate_tokens(&text));
-        let message = match role {
-            ChatRole::User => Message::user(text),
-            ChatRole::Assistant => Message::assistant(text),
-        };
-        messages.push(Arc::new(message));
-        entry_indices.push(index);
-    }
-    (messages, entry_indices, message_tokens)
-}
-
-/// 按共享 Token 估算器复刻 rig-memory `find_cut_point` 的切点语义。
-///
-/// 设计原理（Why）：rig-memory 默认按约 3.5 字符/Token 估算，会低估中文上下文并
-/// 导致切点过多保留尾部历史；这里沿用其“从最新消息向旧累积、达到预算后切分、
-/// overflowed 时允许把超预算的最后一条也摘要”的规则，但使用与上下文统计一致的
-/// CJK 感知估算器，避免中文会话触发阈值与切点预算失真。
-pub(crate) fn find_cut_point_by_estimated_tokens(
-    message_tokens: &[u32],
-    keep_recent_tokens: u64,
-    overflowed: bool,
-) -> usize {
-    let end = message_tokens.len();
-    let mut accumulated = 0u64;
-    for at in (0..end).rev() {
-        let tokens = u64::from(message_tokens.get(at).copied().unwrap_or(0));
-        if tokens == 0 {
-            continue;
-        }
-        accumulated = accumulated.saturating_add(tokens);
-        if accumulated >= keep_recent_tokens {
-            let mut cut = at;
-            if overflowed && cut.saturating_add(1) == end {
-                cut = end;
-            }
-            return cut;
-        }
-    }
-    0
-}
-
-/// 拆分最近一次压缩摘要与之后的新记录。
+/// 拆分最近一次压缩摘要与摘要之后尚未被压缩的安全边界记录。
 pub fn split_previous_compaction<'a>(
     entries: &[&'a SessionEntry],
 ) -> (Option<&'a str>, Vec<&'a SessionEntry>) {
-    if let Some(position) = entries
+    let Some(position) = entries
         .iter()
         .rposition(|entry| matches!(entry.kind, SessionEntryKind::Compaction { .. }))
+    else {
+        return (None, entries.to_vec());
+    };
+    let summary = kept_entry_id(entries[position]).and_then(|_| match &entries[position].kind {
+        SessionEntryKind::Compaction { summary, .. } => Some(summary.as_str()),
+        _ => None,
+    });
+    let mut after = Vec::with_capacity(entries.len().saturating_sub(position));
+    if let Some(kept_id) = kept_entry_id(entries[position])
+        && !kept_id.trim().is_empty()
+        && let Some(kept_pos) = entries[..position]
+            .iter()
+            .position(|entry| entry.id == kept_id)
     {
-        let summary = match &entries[position].kind {
-            SessionEntryKind::Compaction { summary, .. } => Some(summary.as_str()),
-            _ => None,
-        };
-        (summary, entries[position + 1..].to_vec())
-    } else {
-        (None, entries.to_vec())
+        after.extend(entries[kept_pos..position].iter().copied());
     }
+    after.extend(entries[position + 1..].iter().copied());
+    (summary, after)
 }
 
 /// 将待压缩记录序列化为摘要模型输入；复用 rig-memory 的规范化会话序列化能力
 /// （省略思考内容、工具结果按 2000 字符截断、标注说话方）。
 pub fn build_compaction_transcript(entries: &[&SessionEntry]) -> String {
     let (_, after_previous) = split_previous_compaction(entries);
-    let (messages, _, _) = model_messages_with_entries(&after_previous);
+    let projected = crate::context_ledger::project_entries(after_previous);
+    let messages = crate::context_ledger::flatten_messages(&projected);
     if messages.is_empty() {
         return String::new();
     }
@@ -266,9 +194,8 @@ pub fn build_compaction_working_state_hint(entries: &[&SessionEntry]) -> String 
 #[cfg(test)]
 mod tests {
     use super::{
-        build_compaction_transcript, entries_since_last_compaction,
-        find_cut_point_by_estimated_tokens, should_compact_history, split_previous_compaction,
-        truncate_tool_output,
+        build_compaction_transcript, entries_since_last_compaction, should_compact_history,
+        split_previous_compaction, truncate_tool_output,
     };
     use transom_ai_contracts::session::{ChatRole, SessionEntry, SessionEntryKind};
 
@@ -313,7 +240,7 @@ mod tests {
             None,
             SessionEntryKind::Compaction {
                 summary: "摘要".to_owned(),
-                first_kept_entry_id: e1.id.clone(),
+                first_kept_entry_id: String::new(),
                 context_breakdown: None,
             },
         );
@@ -351,16 +278,23 @@ mod tests {
 
     #[test]
     fn cut_point_keeps_budget_and_handles_overflowed_tail() {
-        assert_eq!(
-            find_cut_point_by_estimated_tokens(&[100, 100, 100], 150, false),
-            1
-        );
-        assert_eq!(
-            find_cut_point_by_estimated_tokens(&[100, 100, 100], 150, true),
-            1
-        );
-        assert_eq!(find_cut_point_by_estimated_tokens(&[1000], 200, false), 0);
-        assert_eq!(find_cut_point_by_estimated_tokens(&[1000], 200, true), 1);
+        use crate::context_ledger::{find_cut_point, project_entries};
+        let entries: Vec<SessionEntry> = (0..3)
+            .map(|idx| user_entry(&format!("消息 {idx} {}", "中".repeat(99))))
+            .collect();
+        let projected = project_entries(entries.iter());
+        assert!(projected.iter().all(|entry| entry.total_tokens > 90));
+        let total: u32 = projected.iter().map(|entry| entry.total_tokens).sum();
+        assert!(total > 250);
+        let cut = find_cut_point(&projected, 150, false);
+        assert_eq!(cut, 1);
+        assert_eq!(find_cut_point(&projected, 150, true), 1);
+        let single = project_entries(std::iter::once(&entries[0]));
+        assert_eq!(find_cut_point(&single, 200, false), 0);
+        let oversized = user_entry(&"中".repeat(400));
+        let projected_oversized = project_entries(std::iter::once(&oversized));
+        assert_eq!(find_cut_point(&projected_oversized, 200, false), 0);
+        assert_eq!(find_cut_point(&projected_oversized, 200, true), 1);
     }
 
     #[test]
@@ -370,7 +304,7 @@ mod tests {
             None,
             SessionEntryKind::Compaction {
                 summary: "旧摘要".to_owned(),
-                first_kept_entry_id: old.id.clone(),
+                first_kept_entry_id: String::new(),
                 context_breakdown: None,
             },
         );
@@ -381,5 +315,29 @@ mod tests {
         let transcript = build_compaction_transcript(&entries);
         assert!(transcript.contains("[User]: 新问题"));
         assert!(!transcript.contains("旧问题"));
+    }
+    #[test]
+    fn compaction_boundary_replays_kept_tail_after_summary_without_copying_entries() {
+        let e1 = user_entry("旧问题一");
+        let e2 = user_entry("旧问题二");
+        let e3 = user_entry("最近问题");
+        let compaction = SessionEntry::new(
+            Some(e3.id.clone()),
+            SessionEntryKind::Compaction {
+                summary: "早期摘要".to_owned(),
+                first_kept_entry_id: e2.id.clone(),
+                context_breakdown: None,
+            },
+        );
+        let entries = vec![&e1, &e2, &e3, &compaction];
+        let effective = entries_since_last_compaction(&entries);
+        assert_eq!(effective.len(), 3);
+        assert_eq!(effective[0].id, compaction.id);
+        assert_eq!(effective[1].id, e2.id);
+        assert_eq!(effective[2].id, e3.id);
+        let (previous, remaining) = split_previous_compaction(&entries);
+        assert_eq!(previous, Some("早期摘要"));
+        assert_eq!(remaining.len(), 2);
+        assert_eq!(remaining[0].id, e2.id);
     }
 }

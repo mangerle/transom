@@ -17,34 +17,26 @@ use crate::acp_parse::{
     format_acp_rpc_error, is_retryable_acp_error, parse_acp_update, write_json_line,
 };
 use crate::protocol_lines::{MAX_PROTOCOL_LINE_BYTES, read_bounded_line};
-use crate::runner::AgentEvent;
 use crate::stage::try_emit_stage;
 use transom_ai_contracts::error::AiError;
 use transom_core::AiRunStage;
 
-use super::AcpRunInput;
 use super::capabilities::build_prompt_blocks;
-use super::session::{RpcIdSeq, initialize_acp_session};
+use super::session::RpcIdSeq;
+use super::{AcpRunInput, AcpSessionInfo};
 
 const ACP_TURN_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_RETRIES: usize = 2;
 
-/// 驱动一次完整 ACP 对话：初始化会话、发送 prompt、消费更新并完成轮次。
-pub(super) async fn drive_acp_protocol(
+/// 在已初始化的 ACP 会话上执行一轮 prompt：发送请求、消费更新并完成轮次。
+pub(super) async fn drive_prompt_turn(
     input: &AcpRunInput,
     stdin: &mut ChildStdin,
     reader: &mut BufReader<ChildStdout>,
+    id_seq: &mut RpcIdSeq,
+    session: &AcpSessionInfo,
 ) -> Result<(), AiError> {
     let server_name = &input.agent.name;
-    let mut id_seq = RpcIdSeq::new();
-    if input
-        .resume
-        .as_ref()
-        .is_some_and(|resume| !resume.external_session_id.trim().is_empty())
-    {
-        try_emit_stage(&input.events, AiRunStage::RestoringAcpSession);
-    }
-    let session = initialize_acp_session(input, stdin, reader, &mut id_seq).await?;
     let session_id = session.external_session_id.clone();
     let prompt_blocks = build_prompt_blocks(
         &input.prompt,
@@ -52,17 +44,6 @@ pub(super) async fn drive_acp_protocol(
         session.capabilities.image_input,
         &input.agent.name,
     )?;
-    if let Some(capture) = &input.session_capture {
-        *capture.lock() = Some(session.clone());
-    }
-    input
-        .events
-        .send(AgentEvent::AcpSessionEstablished(session))
-        .await
-        .map_err(|_| AiError::AcpFailed {
-            agent: input.agent.name.clone(),
-            reason: "ACP 事件接收端已关闭，运行已终止".to_owned(),
-        })?;
     try_emit_stage(&input.events, AiRunStage::WaitingModel);
 
     let mut prompt_req_id = id_seq.next();
@@ -214,8 +195,28 @@ async fn dispatch_notification(
             return Ok(());
         }
         handle_acp_permission(input, stdin, message, request_id).await?;
+    } else if let Some(request_id) = message.get("id").cloned() {
+        reply_unsupported_request(stdin, &input.agent.name, request_id, method).await?;
     }
     Ok(())
+}
+
+/// 对未知的服务端请求回复 JSON-RPC 方法未实现错误，避免外部 Agent 永久等待。
+pub(crate) async fn reply_unsupported_request(
+    stdin: &mut ChildStdin,
+    server_name: &str,
+    request_id: Value,
+    method: &str,
+) -> Result<(), AiError> {
+    let reply = json!({
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "error": {
+            "code": -32601,
+            "message": format!("Transom ACP 客户端不支持方法: {method}")
+        }
+    });
+    write_json_line(stdin, &reply, server_name).await
 }
 
 /// 判断通知是否属于当前外部会话；未携带 sessionId 的旧式通知默认属于当前会话。

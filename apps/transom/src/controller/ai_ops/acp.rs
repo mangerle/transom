@@ -186,7 +186,7 @@ pub(super) async fn start_acp_only_run(
         ..
     } = base;
 
-    let tool_ctx = build_tool_context(
+    let (tool_ctx, _hook_executor) = build_tool_context(
         state,
         ctx,
         ToolContextBuildParams {
@@ -200,6 +200,7 @@ pub(super) async fn start_acp_only_run(
             current_turn_entry_id: current_turn_entry_id.clone(),
             goal_id: goal_id.clone(),
             resource_scope: &resource_scope,
+            hook_rules: &[],
         },
     );
     let host_label = tool_ctx.host_label();
@@ -287,6 +288,7 @@ pub(super) async fn start_acp_only_run(
         approval_grants: state.ai.approval_grants.clone(),
         cancel: cancel.clone(),
     };
+    let acp_connection = state.ai.acp_connection(&conversation_id).await;
     let pump_ctx = PumpContext {
         run_id: req.run_id,
         conversation_id,
@@ -299,7 +301,6 @@ pub(super) async fn start_acp_only_run(
         goal_id,
         resource_guard,
         title,
-        hook_executor: None,
         budget_tracker,
         current_turn_entry_id,
         acp_binding: Some(AcpBindingUpdate {
@@ -311,6 +312,7 @@ pub(super) async fn start_acp_only_run(
     };
     let plan = RunPlan::acp(
         input,
+        acp_connection,
         prompt_for_record,
         initial_leaf_id,
         event_rx,

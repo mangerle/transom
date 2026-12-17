@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use transom_ai::{AiError, ChatRole, RunJournalCheckpoint, SessionEntry, SessionEntryKind};
+use transom_ai::{
+    AiError, ChatRole, RunJournalCheckpoint, RunJournalEventKind, SessionEntry, SessionEntryKind,
+};
 use transom_store::AiStore;
 
 /// 扫描并恢复所有遗留运行检查点；失败只记录告警，不阻断控制平面启动。
@@ -101,6 +103,43 @@ pub(in crate::controller) fn plan_recovery_entries(
         });
         parent = Some(id);
     }
+    let (open_tools, pending_permission) = interrupted_tool_state(checkpoint);
+    for (index, (call_id, tool_name, summary)) in open_tools.into_iter().enumerate() {
+        let id = format!("recovered-{}-tool-{index}", checkpoint.run_id);
+        entries.push(SessionEntry {
+            id: id.clone(),
+            parent_id: parent.clone(),
+            timestamp: timestamp.to_owned(),
+            kind: SessionEntryKind::ToolRecord {
+                tool_name,
+                summary,
+                output: format!(
+                    "[运行异常中断] 工具调用已开始但未收到完成结果（call_id={call_id}），                     实际副作用未知，请先确认目标主机状态后再决定是否重试。"
+                ),
+                ok: false,
+                duration_ms: 0,
+                approved: None,
+                diff_preview: None,
+                revert_target_path: None,
+                revert_backup_path: None,
+            },
+        });
+        parent = Some(id);
+    }
+    if let Some(summary) = pending_permission {
+        let id = format!("recovered-{}-approval", checkpoint.run_id);
+        entries.push(SessionEntry {
+            id: id.clone(),
+            parent_id: parent.clone(),
+            timestamp: timestamp.to_owned(),
+            kind: SessionEntryKind::AuditNotice {
+                approved: false,
+                label: format!("上次运行在等待审批时中断，未完成的审批请求已取消: {summary}"),
+                host_label: String::new(),
+            },
+        });
+        parent = Some(id);
+    }
     let notice_id = format!("recovered-{}-notice", checkpoint.run_id);
     entries.push(SessionEntry {
         id: notice_id.clone(),
@@ -113,6 +152,46 @@ pub(in crate::controller) fn plan_recovery_entries(
         },
     });
     entries
+}
+
+/// 从最近轮次边界之后的事件推断未完成的工具调用与待审批请求。
+fn interrupted_tool_state(
+    checkpoint: &RunJournalCheckpoint,
+) -> (Vec<(String, String, String)>, Option<String>) {
+    let boundary = checkpoint
+        .events
+        .iter()
+        .rposition(|event| matches!(event.kind, RunJournalEventKind::TurnBoundary));
+    let tail = checkpoint
+        .events
+        .get(boundary.map_or(0, |index| index + 1)..)
+        .unwrap_or_default();
+    let mut open_tools: Vec<(String, String, String)> = Vec::new();
+    let mut pending_permission = None;
+    for event in tail {
+        match &event.kind {
+            RunJournalEventKind::ToolStarted {
+                call_id,
+                tool_name,
+                summary,
+            } => {
+                open_tools.retain(|(existing, _, _)| existing != call_id);
+                open_tools.push((call_id.clone(), tool_name.clone(), summary.clone()));
+                pending_permission = None;
+            }
+            RunJournalEventKind::ToolFinished { call_id, .. } => {
+                open_tools.retain(|(existing, _, _)| existing != call_id);
+                pending_permission = None;
+            }
+            RunJournalEventKind::PermissionRequested { summary } => {
+                pending_permission = Some(summary.clone());
+            }
+            RunJournalEventKind::TurnBoundary
+            | RunJournalEventKind::Started
+            | RunJournalEventKind::SettlementStarted => {}
+        }
+    }
+    (open_tools, pending_permission)
 }
 
 #[cfg(test)]
@@ -167,6 +246,29 @@ mod tests {
                 ..
             }
         ));
+    }
+    #[test]
+    fn recovery_plan_records_interrupted_tool_and_pending_approval() {
+        use transom_ai::{RunJournalCheckpoint, RunJournalEventKind};
+        let mut checkpoint =
+            RunJournalCheckpoint::new("run-tool", "conv-1", "model-a", Some("u-1".to_owned()));
+        checkpoint.push_event(RunJournalEventKind::ToolStarted {
+            call_id: "call-1".to_owned(),
+            tool_name: "remote_exec".to_owned(),
+            summary: "systemctl restart nginx".to_owned(),
+        });
+        checkpoint.push_event(RunJournalEventKind::PermissionRequested {
+            summary: "执行高危命令".to_owned(),
+        });
+        let entries = plan_recovery_entries(&checkpoint, "2026-12-18T00:00:00Z");
+        assert!(entries.iter().any(|entry| matches!(
+            &entry.kind,
+            SessionEntryKind::ToolRecord { tool_name, ok: false, .. } if tool_name == "remote_exec"
+        )));
+        assert!(entries.iter().any(|entry| matches!(
+            &entry.kind,
+            SessionEntryKind::AuditNotice { label, .. } if label.contains("等待审批")
+        )));
     }
 }
 

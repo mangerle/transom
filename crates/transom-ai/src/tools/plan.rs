@@ -315,7 +315,7 @@ impl Tool for SearchKnowledgeTool {
             .search(&args.query, args.top_k.clamp(1, 10))
             .await
             .map_err(to_rig_err)?;
-        let clipped = self.ctx.format_tool_output(Self::NAME, &out);
+        let clipped = self.ctx.format_tool_output(Self::NAME, &out).await;
         self.ctx
             .record_card(ToolExecutionCard {
                 tool_name: Self::NAME.to_owned(),

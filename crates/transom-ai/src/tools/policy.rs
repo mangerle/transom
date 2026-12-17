@@ -180,7 +180,13 @@ pub(crate) fn app_action_assessment(
     } else {
         args_json.to_owned()
     };
+    let persistent_memory_mutation = tool_name == "ai_memory_skills"
+        && matches!(
+            action,
+            "append_memory" | "replace_memory" | "save_skill" | "delete_skill"
+        );
     let force_confirm = risk == ToolRisk::Destructive
+        || persistent_memory_mutation
         || (tool_name == "container_workspace"
             && matches!(action, "create_and_start_container" | "deploy_compose_yaml"));
     ToolRiskAssessment {

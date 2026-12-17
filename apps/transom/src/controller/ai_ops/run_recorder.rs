@@ -67,6 +67,25 @@ impl RunRecorder {
         .map_err(|err| join_error(operation, err))?
     }
 
+    /// 批量追加多条会话记录（例如自动压缩检查点与保留尾部副本）。
+    pub(super) async fn append_entries(
+        &self,
+        operation: &'static str,
+        entries: Vec<SessionEntry>,
+    ) -> Result<(), AiError> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let store = self.store.clone();
+        let conversation_id = self.conversation_id.clone();
+        let path = self.ensure_path(operation).await?;
+        tokio::task::spawn_blocking(move || {
+            store.append_session_entries_prepared(&conversation_id, &path, &entries)
+        })
+        .await
+        .map_err(|err| join_error(operation, err))?
+    }
+
     /// 追加一轮推理产生的全部记录，并在内存累计 Token 用量（`finalize` 时统一写盘）。
     pub(super) async fn append_turn(
         &self,

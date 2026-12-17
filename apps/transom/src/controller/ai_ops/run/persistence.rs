@@ -1,8 +1,7 @@
 //! AI 轮次与工具记录的有序持久化转换。
 
 use transom_ai::{
-    AiAuditEntry, ChatRole, HookContext, HookEvent, SessionEntry, SessionEntryKind,
-    ToolExecutionCard, TurnUsageRecord,
+    AiAuditEntry, ChatRole, SessionEntry, SessionEntryKind, ToolExecutionCard, TurnUsageRecord,
 };
 use transom_core::{AiAppEvent, AiToolCardDto, AiTurnMetricsDto, AppEvent};
 
@@ -177,15 +176,6 @@ pub(super) async fn handle_tool_card(
     ctx.budget_tracker.record_entry(&entry);
     ctx.recorder.append_tool(entry, audit).await?;
 
-    let card_tool_name = card.tool_name.clone();
-    let card_summary_for_hook = card.summary.clone();
-    let card_command_for_hook =
-        matches!(card.tool_name.as_str(), "remote_exec" | "remote_exec_bulk")
-            .then(|| card.summary.clone());
-    let card_host_for_hook = card.host_label.clone();
-    let card_ok = card.ok;
-    let card_summary_text = format!("{} ({})", card.tool_name, card.summary);
-
     let dto = to_tool_card_dto(ctx, card, false, Some(entry_id));
     if let Err(err) = ctx
         .event_tx
@@ -195,37 +185,5 @@ pub(super) async fn handle_tool_card(
         log::warn!("发送 AI 工具完成态卡片失败: {err}");
     }
 
-    if let Some(exec) = &ctx.hook_executor {
-        let hook_ctx = HookContext {
-            tool_name: Some(card_tool_name),
-            args_json: Some(card_summary_for_hook),
-            command: card_command_for_hook,
-            target_label: card_host_for_hook,
-            tool_ok: Some(card_ok),
-            summary: card_summary_text,
-        };
-        let outcome = exec.execute(HookEvent::PostToolUse, &hook_ctx).await;
-        if let Some(reason) = outcome.blocked_reason {
-            log::warn!(
-                "AI 工具完成 Hook 返回失败信息（工具: {}）: {reason}",
-                hook_ctx.tool_name.as_deref().unwrap_or("unknown")
-            );
-        }
-        for note in outcome.notes {
-            if let Err(err) = ctx
-                .event_tx
-                .send_async(AppEvent::Ai(Box::new(AiAppEvent::StageChanged {
-                    run_id: ctx.run_id.clone(),
-                    conversation_id: ctx.conversation_id.clone(),
-                    stage: transom_core::AiRunStage::Notice {
-                        text: format!("Hook: {note}"),
-                    },
-                })))
-                .await
-            {
-                log::warn!("发送 AI Hook 阶段事件失败: {err}");
-            }
-        }
-    }
     Ok(())
 }

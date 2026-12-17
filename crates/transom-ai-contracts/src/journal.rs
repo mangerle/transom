@@ -22,7 +22,11 @@ pub enum RunJournalEventKind {
     /// 运行已创建检查点。
     Started,
     /// 工具开始执行（立即落盘）。
-    ToolStarted { call_id: String, summary: String },
+    ToolStarted {
+        call_id: String,
+        tool_name: String,
+        summary: String,
+    },
     /// 工具执行完成（立即落盘）。
     ToolFinished { call_id: String, ok: bool },
     /// 权限或审批请求已发出（立即落盘）。
@@ -147,6 +151,7 @@ mod tests {
         for idx in 0..(MAX_JOURNAL_EVENTS + 5) {
             checkpoint.push_event(RunJournalEventKind::ToolStarted {
                 call_id: format!("c{idx}"),
+                tool_name: "remote_exec".to_owned(),
                 summary: "id".to_owned(),
             });
         }

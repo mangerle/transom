@@ -5,10 +5,8 @@
 //! - 长会话裁剪旧消息后，模型容易遗忘初始目标与已排查结论；
 //! - 本模块从现有分支提取轻量的 [`SessionWorkingState`]，在激进压缩后将其重注入系统提示词，确保降级重试不失忆。
 
-use crate::compaction::{
-    find_cut_point_by_estimated_tokens, model_messages_with_entries, split_previous_compaction,
-    truncate_tool_output,
-};
+use crate::compaction::{split_previous_compaction, truncate_tool_output};
+use crate::context_ledger::{find_cut_point, project_entries};
 use transom_ai_contracts::session::{ChatRole, SessionEntry, SessionEntryKind};
 
 /// 供压缩重注入的轻量会话工作状态。
@@ -138,21 +136,17 @@ pub fn aggressive_compact_history(
 ) -> Option<Vec<SessionEntry>> {
     let refs: Vec<&SessionEntry> = entries.iter().collect();
     let (previous_summary, after_previous) = split_previous_compaction(&refs);
-    let (messages, entry_indices, message_tokens) = model_messages_with_entries(&after_previous);
-    if messages.is_empty() {
+    let projected = project_entries(after_previous.iter().copied());
+    if projected.is_empty() {
         return None;
     }
-    let first_kept_message = find_cut_point_by_estimated_tokens(
-        &message_tokens,
-        params.keep_recent_tokens,
-        params.overflowed,
-    );
-    if first_kept_message == 0 {
+    let first_kept = find_cut_point(&projected, params.keep_recent_tokens, params.overflowed);
+    if first_kept == 0 {
         return None;
     }
-    let tail_start = entry_indices
-        .get(first_kept_message)
-        .copied()
+    let tail_start = projected
+        .get(first_kept)
+        .map(|entry| entry.entry_index)
         .unwrap_or(after_previous.len());
     let rendered_state = params.state.render_markdown();
     let state_text = if rendered_state.trim().is_empty() {
@@ -323,22 +317,11 @@ mod tests {
 
     #[test]
     fn compaction_merges_previous_summary_and_truncates_kept_tool_output() {
-        let old = SessionEntry::new(
-            None,
-            SessionEntryKind::Message {
-                role: ChatRole::User,
-                text: "旧问题".to_owned(),
-                images: vec![],
-                model: None,
-                tokens_per_sec: None,
-                usage: None,
-            },
-        );
         let summary = SessionEntry::new(
             None,
             SessionEntryKind::Compaction {
                 summary: "旧摘要".to_owned(),
-                first_kept_entry_id: old.id.clone(),
+                first_kept_entry_id: String::new(),
                 context_breakdown: None,
             },
         );

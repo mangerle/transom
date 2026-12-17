@@ -11,11 +11,15 @@ use std::time::{Duration, Instant};
 use parking_lot::{Mutex, RwLock};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use transom_ai::{ApprovalGrantStore, ExecutionMode, SessionEntry, ToolOutputStorePool};
+use transom_ai::{
+    AcpConnection, ApprovalGrantStore, ExecutionMode, SessionEntry, ToolOutputStorePool,
+};
 use transom_core::{AiHostTargetDto, AppEvent, SessionId, TabId};
 use transom_net::SshRemote;
+use transom_store::AiStore;
 
 use super::AiRunResources;
+use super::output_artifacts::StoreOutputArtifactBackend;
 use super::task_runner::ManagedTaskRegistry;
 
 /// AI 后台静默 SSH 连接的默认空闲 TTL。
@@ -115,6 +119,9 @@ pub(in crate::controller) struct AiControlState {
     pub(in crate::controller) subagent_histories: Arc<Mutex<HashMap<String, Vec<SessionEntry>>>>,
     /// 按对话 ID 复用的全局有界超大工具输出句柄池。
     pub(in crate::controller) output_stores: ToolOutputStorePool,
+    /// 按对话 ID 复用的 ACP 外部 Agent 长连接池（每个连接内部串行）。
+    pub(in crate::controller) acp_connections:
+        Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<AcpConnection>>>>>,
     /// AI 工具后台静默直连的远端 SSH 句柄缓存。
     pub(in crate::controller) headless_remotes: AiHeadlessRemoteMap,
     /// 已发起 SSH 连接的标签元数据（供反向 MCP Server 列表展示）。
@@ -128,8 +135,11 @@ pub(in crate::controller) struct AiControlState {
 }
 
 impl AiControlState {
-    /// 创建空 AI 控制态。
-    pub(in crate::controller) fn new(event_tx: flume::Sender<AppEvent>) -> Self {
+    /// 创建空 AI 控制态并绑定持久化工具输出后端。
+    pub(in crate::controller) fn new(
+        event_tx: flume::Sender<AppEvent>,
+        ai_store: Arc<AiStore>,
+    ) -> Self {
         Self {
             run_resources: AiRunResources::default(),
             approval_grants: Arc::new(RwLock::new(ApprovalGrantStore::new())),
@@ -137,7 +147,10 @@ impl AiControlState {
             run_set: JoinSet::new(),
             managed_tasks: Arc::new(ManagedTaskRegistry::new(event_tx)),
             subagent_histories: Arc::new(Mutex::new(HashMap::new())),
-            output_stores: ToolOutputStorePool::default(),
+            output_stores: ToolOutputStorePool::with_backend(Arc::new(
+                StoreOutputArtifactBackend { store: ai_store },
+            )),
+            acp_connections: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             headless_remotes: Arc::new(AiHeadlessRemoteCache::default()),
             mcp_session_meta: HashMap::new(),
             mcp_cancel: CancellationToken::new(),
@@ -145,6 +158,27 @@ impl AiControlState {
             goal_watchdog_cancel: CancellationToken::new(),
             goal_watchdog: None,
         }
+    }
+
+    /// 获取指定对话的 ACP 连接句柄；无则创建。仅临时持有外层表锁，不跨轮次持有。
+    pub(in crate::controller) async fn acp_connection(
+        &self,
+        conversation_id: &str,
+    ) -> Arc<tokio::sync::Mutex<AcpConnection>> {
+        let mut guard = self.acp_connections.lock().await;
+        if guard.len() >= 32
+            && !guard.contains_key(conversation_id)
+            && let Some(evict) = guard
+                .iter()
+                .find(|(_, connection)| Arc::strong_count(connection) == 1)
+                .map(|(key, _)| key.clone())
+        {
+            guard.remove(&evict);
+        }
+        guard
+            .entry(conversation_id.to_owned())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(AcpConnection::new())))
+            .clone()
     }
 
     /// 取消所有 AI 与反向 MCP 工作，并限时等待后台任务回收。
@@ -170,6 +204,21 @@ impl AiControlState {
         .is_err()
         {
             log::warn!("等待 AI 运行任务退出超过 2 秒");
+        }
+        let connections = {
+            let mut guard = self.acp_connections.lock().await;
+            std::mem::take(&mut *guard)
+        };
+        if tokio::time::timeout(Duration::from_secs(2), async {
+            for (_, connection) in connections {
+                let mut connection = connection.lock().await;
+                connection.shutdown("ACP 外部 Agent").await;
+            }
+        })
+        .await
+        .is_err()
+        {
+            log::warn!("等待 ACP 外部 Agent 连接退出超过 2 秒");
         }
         self.run_resources.clear();
         self.managed_tasks.close_background();

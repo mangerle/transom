@@ -202,7 +202,7 @@ impl Tool for DelegateTaskTool {
         let elapsed = started.elapsed().as_millis() as u64;
         match res {
             Ok(out) => {
-                let clipped = self.ctx.format_tool_output(Self::NAME, &out);
+                let clipped = self.ctx.format_tool_output(Self::NAME, &out).await;
                 self.ctx
                     .record_card(ToolExecutionCard {
                         call_id: call_id.into(),

@@ -15,6 +15,14 @@ use super::persistence::{handle_tool_card, handle_turn_end};
 use crate::controller::ai_ops::event_pump::AgentPumpSink;
 use crate::controller::ai_ops::goals::now_epoch_ms;
 
+pub(super) struct SinkParts {
+    pub(super) ctx: PumpContext,
+    pub(super) last_leaf_id: Option<String>,
+    pub(super) persistence_error: Option<String>,
+    pub(super) journal: RunJournalTracker,
+    pub(super) last_output: Option<(String, Option<String>)>,
+}
+
 pub(super) struct MainAgentPumpSink {
     ctx: PumpContext,
     last_leaf_id: Option<String>,
@@ -22,6 +30,7 @@ pub(super) struct MainAgentPumpSink {
     reasoning_buf: String,
     persistence_error: Option<String>,
     journal: RunJournalTracker,
+    last_output: Option<(String, Option<String>)>,
 }
 
 impl MainAgentPumpSink {
@@ -40,23 +49,18 @@ impl MainAgentPumpSink {
             reasoning_buf: String::new(),
             persistence_error: None,
             journal,
+            last_output: None,
         }
     }
 
-    pub(super) fn into_parts(
-        self,
-    ) -> (
-        PumpContext,
-        Option<String>,
-        Option<String>,
-        RunJournalTracker,
-    ) {
-        (
-            self.ctx,
-            self.last_leaf_id,
-            self.persistence_error,
-            self.journal,
-        )
+    pub(super) fn into_parts(self) -> SinkParts {
+        SinkParts {
+            ctx: self.ctx,
+            last_leaf_id: self.last_leaf_id,
+            persistence_error: self.persistence_error,
+            journal: self.journal,
+            last_output: self.last_output,
+        }
     }
 
     pub(super) async fn start_journal(&mut self) {
@@ -117,6 +121,7 @@ impl AgentPumpSink for MainAgentPumpSink {
                         .await;
                 }
                 let call_id = card.call_id.to_string();
+                let tool_name = card.tool_name.clone();
                 let summary = card.summary.clone();
                 let ok = card.ok;
                 if let Err(err) =
@@ -125,7 +130,11 @@ impl AgentPumpSink for MainAgentPumpSink {
                     self.fail_persistence(format!("写入 AI 工具会话记录失败: {err}"));
                 } else {
                     self.journal.record_event(if running {
-                        RunJournalEventKind::ToolStarted { call_id, summary }
+                        RunJournalEventKind::ToolStarted {
+                            call_id,
+                            tool_name,
+                            summary,
+                        }
                     } else {
                         RunJournalEventKind::ToolFinished { call_id, ok }
                     });
@@ -162,10 +171,14 @@ impl AgentPumpSink for MainAgentPumpSink {
             }
             AgentEvent::TurnEnd(turn) => {
                 flush_deltas(&self.ctx, &mut self.text_buf, &mut self.reasoning_buf).await;
+                let output_text = turn.text.clone();
                 if let Err(err) = handle_turn_end(&mut self.ctx, &mut self.last_leaf_id, turn).await
                 {
                     self.fail_persistence(format!("写入 AI 轮次会话记录失败: {err}"));
                 } else {
+                    if !output_text.trim().is_empty() {
+                        self.last_output = Some((output_text, self.last_leaf_id.clone()));
+                    }
                     self.journal.reset_after_turn(self.last_leaf_id.clone());
                     self.flush_journal().await;
                 }

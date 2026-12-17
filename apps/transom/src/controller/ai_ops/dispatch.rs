@@ -20,51 +20,10 @@ use super::goals::{BeginRunOutcome, now_epoch_ms};
 use super::run::{PumpContext, RunPlan, execute_and_pump};
 use super::run_recorder::RunRecorder;
 use super::{
-    RunResourceGuard, acp, context_builder, credentials::load_provider_api_key, hooks_exec,
+    RunResourceGuard, acp, context_builder, credentials::load_provider_api_key,
     load_and_expand_skills,
 };
 use crate::controller::state::{ControllerCtx, ControllerState};
-
-/// 从已配置模型中挑选可用的轻量快速模型供 `model_tier = "fast"` 子 Agent 使用。
-async fn resolve_fast_subagent_target(
-    settings: &transom_ai::AiSettings,
-    primary: &transom_ai::ModelTarget,
-    ctx: &ControllerCtx,
-) -> Option<transom_ai::ModelTarget> {
-    let settings = settings.clone();
-    let primary = primary.clone();
-    let store = ctx.ai_store.clone();
-    let secrets = ctx.secret_store.clone();
-    tokio::task::spawn_blocking(move || {
-        let fast_keywords = ["mini", "flash", "haiku", "lite", "nano", "small"];
-        for (prov, model) in settings.models() {
-            if model.name == primary.model && prov.base_url == primary.base_url {
-                continue;
-            }
-            let low_id = model.id.to_ascii_lowercase();
-            let low_name = model.name.to_ascii_lowercase();
-            if fast_keywords
-                .iter()
-                .any(|keyword| low_id.contains(keyword) || low_name.contains(keyword))
-            {
-                let key = store
-                    .load_provider_api_key(secrets.as_ref(), &prov.id)
-                    .ok()
-                    .flatten()
-                    .map(|secret| secret.to_string())
-                    .unwrap_or_default();
-                if let Ok(target) = settings.build_target(&model.id, Some(ThinkingEffort::Low), key)
-                {
-                    return Some(target);
-                }
-            }
-        }
-        None
-    })
-    .await
-    .ok()
-    .flatten()
-}
 
 /// 主 Agent 与 ACP 独立运行共用的基础运行环境准备结果。
 pub(super) struct PreparedRunBase {
@@ -204,6 +163,26 @@ pub(super) async fn prepare_run_base(
             }
         };
 
+    let cancel = CancellationToken::new();
+    let steer_queue = Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::new()));
+    let resource_guard = state.ai.run_resources.guard(req.run_id.clone());
+    if let Err(error) = state.ai.run_resources.register_conversation_run(
+        &req.run_id,
+        &conversation_id,
+        cancel.clone(),
+        steer_queue.clone(),
+    ) {
+        let message = match error {
+            super::run_resources::RunRegistrationError::DuplicateRunId => {
+                "运行 ID 已存在，拒绝重复启动".to_owned()
+            }
+            super::run_resources::RunRegistrationError::ConversationBusy => {
+                "当前会话已有运行中的任务，请等待完成或先停止后再发送".to_owned()
+            }
+        };
+        emit_run_error(ctx, req.run_id.clone(), conversation_id, message).await;
+        return None;
+    }
     let (goal_id, goal_prompt) = match ctx
         .goals
         .begin_run(&conversation_id, &req.run_id, now_epoch_ms())
@@ -230,26 +209,6 @@ pub(super) async fn prepare_run_base(
             return None;
         }
     };
-    let cancel = CancellationToken::new();
-    let steer_queue = Arc::new(parking_lot::Mutex::new(std::collections::VecDeque::new()));
-    if !state
-        .ai
-        .run_resources
-        .register_run(&req.run_id, cancel.clone(), steer_queue.clone())
-    {
-        if let Err(err) = ctx.goals.abort_run_start(&req.run_id, now_epoch_ms()).await {
-            log::warn!("回滚会话目标预占轮次失败: {err}");
-        }
-        emit_run_error(
-            ctx,
-            req.run_id.clone(),
-            conversation_id,
-            "运行 ID 已存在，拒绝重复启动".to_owned(),
-        )
-        .await;
-        return None;
-    }
-    let resource_guard = state.ai.run_resources.guard(req.run_id.clone());
 
     let (event_tx, event_rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
     let current_turn_entry_id = Arc::new(parking_lot::RwLock::new(None));
@@ -276,6 +235,19 @@ pub(super) async fn prepare_run_base(
         event_rx,
         current_turn_entry_id,
     })
+}
+
+/// 运行准备阶段失败时回滚目标轮次预占并通知界面。
+async fn abort_run_preparation(
+    ctx: &ControllerCtx,
+    run_id: &str,
+    conversation_id: String,
+    error: String,
+) {
+    if let Err(err) = ctx.goals.abort_run_start(run_id, now_epoch_ms()).await {
+        log::warn!("回滚会话目标预占轮次失败（run_id: {run_id}）: {err}");
+    }
+    emit_run_error(ctx, run_id.to_owned(), conversation_id, error).await;
 }
 
 pub(super) async fn start_ai_run(
@@ -389,9 +361,9 @@ pub(super) async fn start_ai_run(
             .append_entry("追加 AI 附件上下文", attachment.clone())
             .await
         {
-            emit_run_error(
+            abort_run_preparation(
                 ctx,
-                req.run_id,
+                &req.run_id,
                 conversation_id,
                 format!("保存 AI 附件上下文失败: {err}"),
             )
@@ -401,8 +373,8 @@ pub(super) async fn start_ai_run(
         history_branch.push(attachment);
     }
 
-    let fast_target = resolve_fast_subagent_target(&settings, &target, ctx).await;
-    let tool_ctx = build_tool_context(
+    let fast_target = super::subagent::resolve_fast_subagent_target(&settings, &target, ctx).await;
+    let (tool_ctx, hook_executor) = build_tool_context(
         state,
         ctx,
         ToolContextBuildParams {
@@ -430,6 +402,7 @@ pub(super) async fn start_ai_run(
             current_turn_entry_id: current_turn_entry_id.clone(),
             goal_id: goal_id.clone(),
             resource_scope: &resource_scope,
+            hook_rules: &settings.hooks,
         },
     );
     let host_label = tool_ctx.host_label();
@@ -439,20 +412,14 @@ pub(super) async fn start_ai_run(
         std::mem::take(&mut req.images_base64)
     };
     let user_images = image_data_urls(&images_base64);
-    let hook_executor: Option<Arc<dyn transom_ai::HookExecutor>> = (!settings.hooks.is_empty())
-        .then(|| {
-            Arc::new(hooks_exec::ControllerHookExecutor {
-                rules: settings.hooks.clone(),
-                remote_exec: tool_ctx.caps.remote_exec.clone(),
-                cancel: cancel.clone(),
-            }) as Arc<dyn transom_ai::HookExecutor>
-        });
-    let input = RunInput {
+    let mut input = RunInput {
         target: target.clone(),
         session_cache_key: conversation_id.clone(),
         prompt: effective_prompt,
         images_base64,
         history_branch,
+        working_state_md: None,
+        limits: transom_ai::RunLimits::default(),
         memory: memory.clone(),
         active_skill_prompt,
         goal_context: goal_prompt,
@@ -470,6 +437,47 @@ pub(super) async fn start_ai_run(
         cancel: cancel.clone(),
         steer_queue,
     };
+    let prepared = match transom_ai::prepare_run_context(&mut input).await {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            abort_run_preparation(
+                ctx,
+                &req.run_id,
+                conversation_id,
+                format!("准备 AI 上下文失败: {err}"),
+            )
+            .await;
+            return;
+        }
+    };
+    if !prepared.new_entries.is_empty() {
+        if let Err(err) = recorder
+            .append_entries("追加 AI 自动上下文压缩检查点", prepared.new_entries)
+            .await
+        {
+            abort_run_preparation(
+                ctx,
+                &req.run_id,
+                conversation_id,
+                format!("保存 AI 上下文压缩检查点失败: {err}"),
+            )
+            .await;
+            return;
+        }
+        if let (Some(summary), Some(breakdown)) =
+            (prepared.compaction_summary, prepared.context_breakdown)
+            && let Err(err) = ctx
+                .event_tx
+                .send_async(AppEvent::Ai(Box::new(AiAppEvent::ContextCompacted {
+                    conversation_id: conversation_id.clone(),
+                    summary,
+                    context_breakdown: Some(breakdown),
+                })))
+                .await
+        {
+            log::warn!("发送自动上下文压缩事件失败: {err}");
+        }
+    }
     let tools_tokens = transom_ai::estimate_tool_schema_tokens(&input.tool_ctx);
     let budget_tracker = transom_ai::context_budget_for_run(&input, tools_tokens);
 
@@ -485,7 +493,6 @@ pub(super) async fn start_ai_run(
         goal_id,
         resource_guard,
         title,
-        hook_executor,
         budget_tracker,
         current_turn_entry_id,
         acp_binding: None,

@@ -54,30 +54,17 @@ impl AppToolVisibility {
         }
     }
 
-    /// 根据当前会话作用域与用户意图动态推导需要装配的低频软件工具。
+    /// 推导本次运行的工具可见性集合。
     ///
-    /// 全局会话保持全部可用；绑定主机的运维会话默认只挂载核心远端与工作区工具，
-    /// 仅当提示词或激活技能提及对应领域关键词时按需激活，避免无关 Schema 挤占上下文。
+    /// 设计原理（Why）：工具可见性必须稳定且可解释，不能根据单轮提示词关键词猜测，
+    /// 否则追问（如“继续”）会突然丢失工具，且每轮 Schema 变化会破坏提示缓存。
+    /// 当前统一装配全部低频软件工具，实际权限由会话资源范围与策略审批约束。
     pub fn for_prompt(
-        scope: &SessionScope,
-        prompt: &str,
-        active_skill_prompt: Option<&str>,
+        _scope: &SessionScope,
+        _prompt: &str,
+        _active_skill_prompt: Option<&str>,
     ) -> Self {
-        if matches!(scope, SessionScope::Global) {
-            return Self::all();
-        }
-        let combined = match active_skill_prompt {
-            Some(skill) if !skill.trim().is_empty() => format!("{prompt}\n{skill}").to_lowercase(),
-            _ => prompt.to_lowercase(),
-        };
-        let has_any = |keywords: &[&str]| keywords.iter().any(|kw| combined.contains(kw));
-        Self {
-            container: has_any(&["container", "docker", "podman", "compose", "容器", "镜像"]),
-            git: has_any(&["git", "commit", "branch", "merge", "rebase", "仓库", "分支"]),
-            api_client: has_any(&["api", "http", "endpoint", "curl", "接口", "请求"]),
-            settings_ops: has_any(&["setting", "config", "sync", "cloud", "设置", "配置", "同步"]),
-            memory_skills: has_any(&["memory", "skill", "runbook", "记忆", "技能", "知识库"]),
-        }
+        Self::all()
     }
 }
 
@@ -311,10 +298,11 @@ impl ToolRuntimeContext {
         }
     }
 
-    /// 清洗 ANSI 并通过会话级输出句柄池生成预览（超限则保留 `output_id`）。
-    pub fn format_tool_output(&self, tool_name: &str, raw: &str) -> String {
+    /// 清洗 ANSI 并通过会话级输出句柄池生成预览（超限则持久化并返回 `output_id`）。
+    pub async fn format_tool_output(&self, tool_name: &str, raw: &str) -> String {
         self.output_store
-            .store_and_preview(tool_name, raw, DEFAULT_TOOL_OUTPUT_LIMIT)
+            .store_and_preview_async(tool_name, raw, DEFAULT_TOOL_OUTPUT_LIMIT)
+            .await
     }
 
     /// 统一记录工具执行结果卡片并返回格式化的模型输出（或转换后的 Rig 错误）。
@@ -328,7 +316,7 @@ impl ToolRuntimeContext {
     ) -> Result<String, rig_agent::tool::ToolExecutionError> {
         match result {
             Ok(raw) => {
-                let clipped = self.format_tool_output(meta.tool_name, &raw);
+                let clipped = self.format_tool_output(meta.tool_name, &raw).await;
                 self.record_outcome_card(meta, clipped.clone(), true).await;
                 Ok(clipped)
             }

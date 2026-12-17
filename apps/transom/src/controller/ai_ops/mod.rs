@@ -21,6 +21,7 @@ mod mcp_audit;
 mod mcp_bridge;
 mod mcp_bridge_exec;
 mod mcp_dispatch;
+mod output_artifacts;
 pub(in crate::controller) mod process;
 mod recovery;
 mod remote_fs_probe;

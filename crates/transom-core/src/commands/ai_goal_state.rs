@@ -3,8 +3,9 @@
 use uuid::Uuid;
 
 use super::ai_goal::{
-    AiGoal, AiGoalDraft, AiGoalLink, AiGoalLinkKind, AiGoalStatus, AiGoalStopReason, AiGoalSummary,
-    AiGoalTimelineEvent, AiGoalTimelineKind, MAX_GOAL_LINKS, MAX_GOAL_TIMELINE_EVENTS,
+    AiGoal, AiGoalDraft, AiGoalLink, AiGoalLinkKind, AiGoalProgress, AiGoalStatus,
+    AiGoalStopReason, AiGoalSummary, AiGoalTimelineEvent, AiGoalTimelineKind, MAX_GOAL_LINKS,
+    MAX_GOAL_TIMELINE_EVENTS,
 };
 
 impl AiGoal {
@@ -37,6 +38,7 @@ impl AiGoal {
             revision: 1,
             timeline: Vec::with_capacity(8),
             links: Vec::new(),
+            progress: None,
             summary: None,
         };
         goal.push_timeline(AiGoalTimelineKind::Started, now_ms, None);
@@ -267,6 +269,22 @@ impl AiGoal {
         removed
     }
 
+    /// 记录最近一轮的进度检查点，供后续轮次与重启后恢复任务上下文。
+    pub fn update_progress(&mut self, summary: &str, last_entry_id: Option<String>, now_ms: u64) {
+        let trimmed = summary.trim();
+        if trimmed.is_empty() || self.status.is_terminal() {
+            return;
+        }
+        let clipped: String = trimmed.chars().take(2000).collect();
+        self.progress = Some(AiGoalProgress {
+            summary: clipped,
+            last_entry_id,
+            updated_at_ms: now_ms,
+        });
+        self.revision = self.revision.saturating_add(1);
+        self.updated_at_ms = now_ms;
+    }
+
     /// 构造注入模型系统提示词的目标上下文段落；终态目标不再注入。
     pub fn model_context(&self, now_ms: u64) -> Option<String> {
         if self.status.is_terminal() {
@@ -294,6 +312,11 @@ impl AiGoal {
         lines.push(format!(
             "- 当前进度：轮次 {turn_limit}，活跃时长 {duration_limit}"
         ));
+        if let Some(progress) = &self.progress
+            && !progress.summary.trim().is_empty()
+        {
+            lines.push(format!("- 上一轮进度检查点：{}", progress.summary));
+        }
         if !self.links.is_empty() {
             let links = self
                 .links

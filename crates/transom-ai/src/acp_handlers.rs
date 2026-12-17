@@ -17,7 +17,7 @@ use crate::tools::{ApprovalSummary, ToolExecutionCard};
 use transom_ai_contracts::error::AiError;
 use transom_ai_contracts::ids::ToolCallId;
 use transom_ai_contracts::policy::{
-    CommandPolicyContext, PolicyDecision, ToolRisk, assess_shell_command, evaluate_command_policy,
+    EffectPolicyRequest, PolicyDecision, ToolRisk, assess_shell_command, evaluate_effect_policy,
 };
 use transom_core::AiRunStage;
 
@@ -309,7 +309,7 @@ pub(crate) async fn handle_acp_permission(
     let mode = *input.execution_mode.read();
     let decision = {
         let grants = input.approval_grants.read();
-        evaluate_command_policy(&CommandPolicyContext {
+        evaluate_effect_policy(EffectPolicyRequest {
             protection: input.protection,
             mode,
             plan_mode: input.plan_mode,
@@ -319,7 +319,10 @@ pub(crate) async fn handle_acp_permission(
             exec_policy_rules: &input.exec_policy_rules,
             approval_scope: &input.approval_scope,
             approval_grants: &grants,
+            bulk_protections: None,
+            ask_wins_over_allow_all: false,
         })
+        .decision
     };
     let approved = match decision {
         PolicyDecision::Allow => true,

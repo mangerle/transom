@@ -6,8 +6,8 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use transom_ai::{
-    AcpRunInput, AgentEvent, AiError, ChatRole, ContextBudgetTracker, HookExecutor, RunInput,
-    SessionEntry, SessionEntryKind, run_acp_turn,
+    AcpConnection, AcpRunInput, AgentEvent, AiError, ChatRole, ContextBudgetTracker, RunInput,
+    SessionEntry, SessionEntryKind, run_acp_turn_on_connection,
 };
 use transom_core::{AiAppEvent, AiRunState, AiRunStateMachine, AppEvent};
 
@@ -21,7 +21,7 @@ use super::goals::{AiGoalService, now_epoch_ms};
 use super::run_recorder::RunRecorder;
 use crate::controller::ai_ops::{AiRunResources, RunResourceGuard};
 use events::{emit_run_state, emit_ui_event, transition_run_state};
-use sink::MainAgentPumpSink;
+use sink::{MainAgentPumpSink, SinkParts};
 
 /// ACP 会话建立后需要回写对话绑定的稳定元信息。
 pub(super) struct AcpBindingUpdate {
@@ -44,7 +44,6 @@ pub(super) struct PumpContext {
     pub(super) goal_id: Option<String>,
     pub(super) resource_guard: RunResourceGuard,
     pub(super) title: String,
-    pub(super) hook_executor: Option<Arc<dyn HookExecutor>>,
     pub(super) budget_tracker: ContextBudgetTracker,
     pub(super) current_turn_entry_id: Arc<parking_lot::RwLock<Option<String>>>,
     pub(super) acp_binding: Option<AcpBindingUpdate>,
@@ -55,14 +54,17 @@ pub(super) struct PumpContext {
 /// 单次运行的真实 Agent 驱动。
 enum AgentDriver {
     Rig(Box<RunInput>),
-    Acp(Box<AcpRunInput>),
+    Acp(Box<AcpRunInput>, Arc<tokio::sync::Mutex<AcpConnection>>),
 }
 
 impl AgentDriver {
     fn into_future(self) -> AgentFuture {
         match self {
-            Self::Rig(input) => Box::pin(async move { transom_ai::run(*input).await }),
-            Self::Acp(input) => Box::pin(async move { run_acp_turn(*input).await }),
+            Self::Rig(input) => Box::pin(async move { transom_ai::run_prepared(*input).await }),
+            Self::Acp(input, connection) => Box::pin(async move {
+                let mut connection = connection.lock().await;
+                run_acp_turn_on_connection(*input, &mut connection).await
+            }),
         }
     }
 }
@@ -101,6 +103,7 @@ impl RunPlan {
     /// 使用外部 ACP Agent 构造运行计划。
     pub(super) fn acp(
         driver: AcpRunInput,
+        connection: Arc<tokio::sync::Mutex<AcpConnection>>,
         user_prompt: String,
         initial_leaf_id: Option<String>,
         event_rx: mpsc::Receiver<AgentEvent>,
@@ -108,7 +111,7 @@ impl RunPlan {
     ) -> Self {
         Self {
             ctx,
-            driver: AgentDriver::Acp(Box::new(driver)),
+            driver: AgentDriver::Acp(Box::new(driver), connection),
             user_prompt,
             user_images: Vec::new(),
             reused_user_entry: None,
@@ -207,7 +210,13 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
     )
     .await;
 
-    let (mut ctx, last_leaf_id, mut persistence_error, mut journal) = sink.into_parts();
+    let SinkParts {
+        mut ctx,
+        last_leaf_id,
+        mut persistence_error,
+        mut journal,
+        last_output,
+    } = sink.into_parts();
     let cancel_requested = ctx.cancel.is_cancelled()
         || matches!(&runner_failure, Some(RunFailure::Agent(AiError::Cancelled)));
     if cancel_requested {
@@ -269,7 +278,7 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
             journal.run_id()
         );
     }
-    settle_goal_run(&ctx).await;
+    settle_goal_run(&ctx, last_output).await;
     ctx.resource_guard.finish();
     emit_ui_event(
         &ctx,
@@ -286,8 +295,12 @@ pub(super) async fn execute_and_pump(plan: RunPlan) {
 }
 
 /// 运行结束时结算会话目标轮次与预算，并同步最新目标快照给界面。
-async fn settle_goal_run(ctx: &PumpContext) {
-    match ctx.goals.finish_run(&ctx.run_id, now_epoch_ms()).await {
+async fn settle_goal_run(ctx: &PumpContext, last_output: Option<(String, Option<String>)>) {
+    match ctx
+        .goals
+        .finish_run_with_checkpoint(&ctx.run_id, now_epoch_ms(), last_output)
+        .await
+    {
         Ok(Some(goal)) => {
             emit_ui_event(
                 ctx,
@@ -319,7 +332,7 @@ async fn finish_with_storage_error(ctx: &mut PumpContext, error: String) {
     if let Err(err) = ctx.state_machine.transition(AiRunState::Failed) {
         log::warn!("记录 AI 运行初始化失败终态失败: {err}");
     }
-    settle_goal_run(ctx).await;
+    settle_goal_run(ctx, None).await;
     ctx.resource_guard.finish();
     events::emit_ui_event(
         ctx,

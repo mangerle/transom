@@ -11,6 +11,7 @@ pub(crate) mod approval_flow;
 pub mod bm25;
 pub mod compaction;
 pub mod context_budget;
+mod context_ledger;
 pub mod discovery;
 pub mod hooks;
 pub mod mcp_server;
@@ -22,19 +23,25 @@ pub mod redact;
 pub mod runner;
 pub(crate) mod runner_context;
 pub(crate) mod runner_gate;
+pub(crate) mod runner_gate_policy;
 pub mod runner_single;
+pub(crate) mod runner_supervisor;
 mod stage;
 pub mod tools;
 pub mod working_state;
 
 pub use transom_ai_contracts::AiMcpServerConfig;
+pub use transom_ai_contracts::policy::{
+    EffectPolicyOutcome, EffectPolicyRequest, evaluate_effect_policy,
+};
 pub use transom_ai_contracts::{
     approval, audit, checkpoint, choices, config, error, exec_policy, journal, memory, policy,
     session, skills, thinking,
 };
 
 pub use acp::{
-    AcpRunInput, AcpSessionInfo, AcpSessionResume, is_acp_command_available, run_acp_turn,
+    AcpConnection, AcpRunInput, AcpSessionInfo, AcpSessionResume, is_acp_command_available,
+    run_acp_turn, run_acp_turn_on_connection,
 };
 pub use acp_probe::{AcpModelProbeResult, AcpModelProbeSource, probe_acp_models};
 pub use approval::{ApprovalGrantStore, ApprovalScope};
@@ -56,6 +63,7 @@ pub use config::{
 pub use context_budget::{
     AcpContextSeed, ContextBudgetTracker, ContextTurnUsage, IMAGE_TOKEN_ESTIMATE, RigContextSeed,
     build_local_compaction_summary, context_breakdown_after_compaction,
+    context_breakdown_after_compaction_with_retained, latest_context_breakdown,
 };
 pub use discovery::{
     ConnectionTestResult, DiscoveredModel, discover_models, infer_context_window,
@@ -79,7 +87,9 @@ pub use memory::{
     MemoryProposal, MemorySnapshot, append_host_fact, read_memory_file_limited,
     resolve_sandbox_path,
 };
-pub use output_store::{ToolOutputStore, ToolOutputStorePool};
+pub use output_store::{
+    OutputArtifactBackend, StoredOutputArtifact, ToolOutputStore, ToolOutputStorePool,
+};
 pub use policy::{
     BlockingCommandHit, CommandPolicyContext, ExecutionMode, HostProtection, MAX_BULK_TARGETS,
     PolicyDecision, ShellCommandAssessment, ToolRisk, assess_shell_command, classify_shell_command,
@@ -89,13 +99,18 @@ pub use policy::{
 pub use redact::redact_secrets_for_model;
 pub use runner::{
     AgentEvent, ApprovalRequest, EVENT_CHANNEL_CAPACITY, HandoffRequest, RunInput, TurnOutput, run,
-    run_with_model, run_with_model_factory,
+    run_prepared, run_prepared_with_model, run_prepared_with_model_factory, run_with_model,
+    run_with_model_factory,
 };
-pub use runner_context::{build_run_preamble, context_budget_for_run, measure_preamble_breakdown};
+pub use runner_context::{
+    PreparedRunContext, build_run_preamble, context_budget_for_run, measure_preamble_breakdown,
+    prepare_run_context,
+};
 pub use runner_single::{
     generate_inline_command, generate_inline_command_with_cancel, summarize_for_compaction,
     summarize_for_compaction_with_cancel,
 };
+pub use runner_supervisor::RunLimits;
 pub use session::{
     ChatRole, ConversationSummary, SessionEntry, SessionEntryKind, SessionScope, SessionTree,
     TurnUsageRecord, extract_host_mentions,
