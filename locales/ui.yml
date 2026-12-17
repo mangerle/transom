@@ -10412,6 +10412,12 @@ ai:
   scroll_to_bottom:
     en: Scroll to bottom
     zh-CN: 滚动到最底部
+  new_progress:
+    en: New progress
+    zh-CN: 新进展
+  view_state_save_failed:
+    en: 'Failed to save reading state: %{error}'
+    zh-CN: '保存阅读状态失败：%{error}'
   load_earlier_messages:
     en: Load earlier messages
     zh-CN: 加载更早消息

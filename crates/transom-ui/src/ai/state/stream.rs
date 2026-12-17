@@ -2,8 +2,7 @@
 //!
 //! 设计原理（Why）：
 //! - 将消息条目列表（`items`）、工具调用索引（`tool_card_indices`）、卡片展开集合
-//!   （`expanded_cards`）、分组版本（`group_revision`）与渲染窗口大小
-//!   （`render_window_blocks`）集中收口在 [`MessageStreamModel`] 中，由
+//!   （`expanded_cards`）与分组版本（`group_revision`）集中收口在 [`MessageStreamModel`] 中，由
 //!   [`crate::app::ai::message_stream::MessageStreamView`] 唯一持有；
 //! - 工具卡片增量更新通过 `call_id -> item_index` 索引定位，避免每个流式进度事件
 //!   都倒序扫描整条消息流；索引只在结构性增删时重建，查询路径保持常数复杂度。
@@ -20,43 +19,15 @@ use super::super::state_types::UiChatItem;
 #[path = "stream_ops.rs"]
 mod stream_ops;
 
-/// 默认消息流末尾展示窗口块数。
-///
-/// 长会话的滚动容器会参与整个可见子树的布局与绘制，窗口过大会让每次状态变化
-/// 都重新遍历上百个历史块。48 个展示块通常覆盖十几到二十多轮交流，更早内容
-/// 通过“加载更早消息”显式展开，以换取稳定的交互帧率。
-pub(in crate::app::ai) const DEFAULT_RENDER_WINDOW_BLOCKS: usize = 32;
-
-/// 流式运行期间进一步缩短可见窗口。
-///
-/// 只要末尾 Spinner 或文本增量持续触发绘制，整个窗口每帧都会重新呈现；此时保留
-/// 16 个展示块通常足以覆盖当前任务与最近几轮上下文，可将单帧成本压到 60 FPS 预算内。
-pub(in crate::app::ai) const STREAMING_RENDER_WINDOW_BLOCKS: usize = 16;
-
 /// AI 消息流单一数据源模型。
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(in crate::app::ai) struct MessageStreamModel {
     items: Vec<UiChatItem>,
     tool_card_indices: HashMap<String, usize>,
     expanded_cards: HashSet<String>,
     group_revision: u64,
-    render_window_blocks: usize,
     active_run_id: Option<String>,
     segment_seq: u64,
-}
-
-impl Default for MessageStreamModel {
-    fn default() -> Self {
-        Self {
-            items: Vec::new(),
-            tool_card_indices: HashMap::new(),
-            expanded_cards: HashSet::new(),
-            group_revision: 0,
-            render_window_blocks: DEFAULT_RENDER_WINDOW_BLOCKS,
-            active_run_id: None,
-            segment_seq: 0,
-        }
-    }
 }
 
 impl MessageStreamModel {
@@ -83,11 +54,6 @@ impl MessageStreamModel {
     /// 返回当前分组结构版本号。
     pub(in crate::app::ai) fn group_revision(&self) -> u64 {
         self.group_revision
-    }
-
-    /// 返回当前末尾展示窗口块数上限。
-    pub(in crate::app::ai) fn render_window_blocks(&self) -> usize {
-        self.render_window_blocks
     }
 
     /// 返回最后一条已完成回复的 `(id, text)`（若存在且非流式）。
@@ -117,7 +83,6 @@ impl MessageStreamModel {
         self.tool_card_indices.clear();
         self.expanded_cards.clear();
         self.group_revision = self.group_revision.wrapping_add(1);
-        self.render_window_blocks = DEFAULT_RENDER_WINDOW_BLOCKS;
         self.active_run_id = None;
         self.segment_seq = 0;
     }
@@ -145,11 +110,6 @@ impl MessageStreamModel {
         if !self.expanded_cards.remove(&id) {
             self.expanded_cards.insert(id);
         }
-    }
-
-    /// 向上扩充历史消息可见块窗口。
-    pub(in crate::app::ai) fn expand_older_window(&mut self, step: usize) {
-        self.render_window_blocks = self.render_window_blocks.saturating_add(step);
     }
 
     /// 原地追加流式思考或正文增量。

@@ -27,10 +27,13 @@ impl MessageStreamView {
             self.auto_scroll_locked = false;
             self.active_nav_dot = None;
             self.last_follow_scroll = None;
+            self.pending_anchor = None;
+            self.has_new_progress = false;
         }
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
         if scroll_to_bottom && !self.auto_scroll_locked {
+            self.has_new_progress = false;
             self.scroll_handle.scroll_to_bottom();
         }
         cx.notify();

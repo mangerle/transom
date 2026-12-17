@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::{DEFAULT_RENDER_WINDOW_BLOCKS, MessageStreamModel};
+use super::MessageStreamModel;
 use crate::app::ai::cards::work_group_model::chat_item_id;
 use crate::app::ai::state_types::UiChatItem;
 
@@ -30,7 +30,6 @@ impl MessageStreamModel {
         self.items = items;
         self.rebuild_tool_card_indices();
         self.group_revision = self.group_revision.wrapping_add(1);
-        self.render_window_blocks = DEFAULT_RENDER_WINDOW_BLOCKS;
         self.active_run_id = None;
         self.segment_seq = 0;
     }

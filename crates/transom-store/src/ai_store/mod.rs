@@ -10,6 +10,7 @@ mod checkpoint;
 mod knowledge;
 mod memory_usage;
 mod session;
+mod view_state;
 
 pub use knowledge::{KnowledgeDoc, KnowledgeFingerprint};
 

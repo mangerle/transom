@@ -1,6 +1,5 @@
 //! AI 助手面板的基础状态枚举、会话摘要与聊天消息项类型定义。
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -50,14 +49,6 @@ impl ActiveAiSessionInfo {
             ActiveAiSessionKind::Local => "local".to_owned(),
         }
     }
-}
-
-/// 单个对话的阅读位置与卡片展开状态快照。
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct ConversationViewState {
-    pub(crate) expanded_cards: HashSet<String>,
-    pub(crate) scroll_offset_y: f32,
-    pub(crate) auto_scroll_locked: bool,
 }
 
 /// 当前 AI 运行的显式身份与生命周期状态。

@@ -24,6 +24,7 @@ pub mod policy_rules;
 pub mod session;
 pub mod skills;
 pub mod thinking;
+pub mod view_state;
 
 mod skills_builtin;
 mod skills_io;
@@ -76,3 +77,4 @@ pub use skills::{
 pub use thinking::{
     ThinkingEffort, ThinkingSwitch, build_request_params, fallback_effort, request_params,
 };
+pub use view_state::ConversationViewState;

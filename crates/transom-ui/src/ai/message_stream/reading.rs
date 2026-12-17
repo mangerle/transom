@@ -1,20 +1,28 @@
 //! 消息流阅读状态快照：滚动位置、自动跟随锁定与卡片展开集合。
 
-use std::collections::HashSet;
-
 use gpui_kit::*;
 
 use super::MessageStreamView;
-use crate::app::ai::state::ConversationViewState;
-use crate::app::ai::state::UiChatItem;
+use super::virtual_scroll::ScrollAnchor;
+use crate::app::ai::state::{ConversationViewState, UiChatItem};
 
 impl MessageStreamView {
-    /// 导出当前阅读状态，供会话切换时暂存。
+    /// 导出当前阅读状态，供会话切换暂存与 SQLite 防抖持久化。
     pub(in crate::app::ai) fn reading_state(&self) -> ConversationViewState {
+        let viewport_top = px((-f32::from(self.scroll_handle.offset().y)).max(0.0));
+        let anchor = self
+            .last_layout
+            .as_ref()
+            .and_then(|layout| layout.anchor_at(viewport_top));
         ConversationViewState {
             expanded_cards: self.model.expanded_cards().clone(),
-            scroll_offset_y: -f32::from(self.scroll_handle.offset().y),
+            scroll_offset_y: f32::from(viewport_top),
             auto_scroll_locked: self.auto_scroll_locked,
+            anchor_block_id: anchor.as_ref().map(|anchor| anchor.block_id.clone()),
+            anchor_offset_y: anchor
+                .as_ref()
+                .map(|anchor| f32::from(anchor.offset_y))
+                .unwrap_or(0.0),
         }
     }
 
@@ -25,21 +33,10 @@ impl MessageStreamView {
         state: ConversationViewState,
         cx: &mut Context<Self>,
     ) {
-        let ConversationViewState {
-            expanded_cards,
-            scroll_offset_y,
-            auto_scroll_locked,
-        } = state;
         self.model
-            .replace_items_with_expanded(items, expanded_cards);
-        self.restore_reading_state(
-            ConversationViewState {
-                expanded_cards: HashSet::new(),
-                scroll_offset_y,
-                auto_scroll_locked,
-            },
-            cx,
-        );
+            .replace_items_with_expanded(items, state.expanded_cards.clone());
+        self.reset_virtual_state();
+        self.apply_reading_state(state);
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
         cx.notify();
@@ -51,15 +48,27 @@ impl MessageStreamView {
         state: ConversationViewState,
         cx: &mut Context<Self>,
     ) {
+        self.apply_reading_state(state);
+        cx.notify();
+    }
+
+    /// 应用阅读状态：优先使用稳定块锚点，缺少锚点时回退到像素偏移。
+    fn apply_reading_state(&mut self, state: ConversationViewState) {
         self.auto_scroll_locked = state.auto_scroll_locked;
         self.active_nav_dot = None;
         self.last_follow_scroll = None;
-        let offset_y = if state.scroll_offset_y.is_finite() {
-            state.scroll_offset_y.max(0.0)
+        self.has_new_progress = false;
+        if let Some(anchor) = ScrollAnchor::from_state(state.anchor_block_id, state.anchor_offset_y)
+        {
+            self.pending_anchor = Some(anchor);
         } else {
-            0.0
-        };
-        self.scroll_handle.set_offset(point(px(0.0), px(-offset_y)));
-        cx.notify();
+            self.pending_anchor = None;
+            let offset_y = if state.scroll_offset_y.is_finite() {
+                state.scroll_offset_y.max(0.0)
+            } else {
+                0.0
+            };
+            self.scroll_handle.set_offset(point(px(0.0), px(-offset_y)));
+        }
     }
 }

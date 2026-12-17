@@ -18,7 +18,7 @@ use super::message_stream_types::MessageStreamEvent;
 use super::plan_card::{PlanCardParams, render_plan_card};
 use super::skills_drawer::{SkillsDrawerEvent, SkillsDrawerView};
 use super::slash_menu::register_slash_key_interceptor;
-use super::state::{AiActivePopup, AiDrawerTab, AiPanelState};
+use super::state::{AiActivePopup, AiDrawerTab, AiPanelState, ConversationViewState};
 use super::view_events::AiPanelTasks;
 use crate::app::spawn_blocking_local;
 use crate::palette::Palette;
@@ -49,6 +49,10 @@ pub(crate) struct AiAssistantView {
     pub(super) policy_hooks_form: super::policy_hooks_drawer::PolicyHooksFormState,
     pub(super) model_picker: super::model_picker::ModelPickerState,
     pub(super) editing_title: bool,
+    /// 待防抖落盘的对话阅读状态快照。
+    pub(super) pending_view_state: Option<(String, ConversationViewState)>,
+    /// 阅读状态持久化后台任务是否正在运行。
+    pub(super) view_state_save_running: bool,
     /// 外壳当前是否处于 AI 面板展开模式（由外壳同步注入，用于顶栏按钮显示）。
     pub(super) panel_expanded: bool,
     pub(super) title_input: Entity<InputState>,
@@ -281,6 +285,8 @@ impl AiAssistantView {
             policy_hooks_form,
             model_picker,
             editing_title: false,
+            pending_view_state: None,
+            view_state_save_running: false,
             panel_expanded: false,
             title_input,
             target_search_input,

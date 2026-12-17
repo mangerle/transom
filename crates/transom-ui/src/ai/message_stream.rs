@@ -7,36 +7,25 @@
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::base::v_flex;
-use gpui_kit::component::{
-    Sizable as _,
-    button::{Button, ButtonVariants as _},
-};
 use gpui_kit::*;
 use transom_core::{AiAppEvent, AiRunStage};
 
-use super::empty_state::render_empty_state;
 use super::markdown_blocks::CodeBlockCallbacks;
-use super::message_stream_render::{
-    SingleBlockRenderParams, StreamScrollParams, build_code_callbacks, render_single_stream_block,
-    render_status_error_banner, wrap_stream_with_nav_and_scroll,
-};
+use super::message_stream_render::build_code_callbacks;
 use super::message_stream_types::MessageStreamEvent;
 use super::pending_reply::PendingReplyView;
-use super::stage::stage_label;
-use super::state::{MessageStreamModel, STREAMING_RENDER_WINDOW_BLOCKS, UiChatItem};
+use super::state::{MessageStreamModel, UiChatItem};
 use super::streaming_tail::StreamingTailView;
 use super::task_bar::UiManagedTask;
-use super::turn_nav::collect_turn_nav_entries;
-use super::work_group::{
-    DisplayBlock, MessageBlockCache, WorkGroupParams, group_chat_items, render_work_group,
-};
-use crate::palette::Palette;
-use crate::theme::tokens::space;
+use super::work_group::{DisplayBlock, MessageBlockCache, group_chat_items};
 mod pending;
 mod reading;
+mod render;
+mod scrolling;
 mod snapshot;
 mod tail;
+mod virtual_scroll;
+use virtual_scroll::{HeightCache, LayoutSnapshot, ScrollAnchor, new_height_cache};
 
 /// 独立的 AI 消息流视图实体（消息流单一数据源的唯一持有者）。
 pub(in crate::app::ai) struct MessageStreamView {
@@ -55,6 +44,10 @@ pub(in crate::app::ai) struct MessageStreamView {
     streaming_tail: Entity<StreamingTailView>,
     pending_reply: Entity<PendingReplyView>,
     last_follow_scroll: Option<Instant>,
+    height_cache: HeightCache,
+    pending_anchor: Option<ScrollAnchor>,
+    last_layout: Option<LayoutSnapshot>,
+    has_new_progress: bool,
     pub(in crate::app::ai) scroll_handle: ScrollHandle,
     pub(in crate::app::ai) auto_scroll_locked: bool,
     pub(in crate::app::ai) active_nav_dot: Option<usize>,
@@ -82,6 +75,10 @@ impl MessageStreamView {
             streaming_tail,
             pending_reply,
             last_follow_scroll: None,
+            height_cache: new_height_cache(),
+            pending_anchor: None,
+            last_layout: None,
+            has_new_progress: false,
             scroll_handle: ScrollHandle::new(),
             auto_scroll_locked: false,
             active_nav_dot: None,
@@ -115,12 +112,14 @@ impl MessageStreamView {
             .apply_app_event(event, active_model_name, is_current_conversation);
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
+        self.note_new_progress();
         cx.notify();
     }
 
     /// 取出当前消息流数据模型并置为空（切换离开运行中对话时保存后台流状态）。
     pub(in crate::app::ai) fn take_model(&mut self, cx: &mut Context<Self>) -> MessageStreamModel {
         let model = std::mem::take(&mut self.model);
+        self.reset_virtual_state();
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
         cx.notify();
@@ -134,6 +133,7 @@ impl MessageStreamView {
         cx: &mut Context<Self>,
     ) {
         self.model = model;
+        self.reset_virtual_state();
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
         cx.notify();
@@ -142,6 +142,7 @@ impl MessageStreamView {
     /// 清空全部消息流。
     pub(in crate::app::ai) fn clear_items(&mut self, cx: &mut Context<Self>) {
         self.model.clear();
+        self.reset_virtual_state();
         self.refresh_block_cache();
         self.sync_streaming_tail(cx);
         cx.notify();
@@ -170,12 +171,7 @@ impl MessageStreamView {
     /// 切换指定卡片或输出块的展开/折叠状态。
     pub(in crate::app::ai) fn toggle_expanded(&mut self, id: String, cx: &mut Context<Self>) {
         self.model.toggle_expanded(id);
-        cx.notify();
-    }
-
-    /// 向上扩充历史消息可见块窗口。
-    pub(in crate::app::ai) fn expand_older_window(&mut self, step: usize, cx: &mut Context<Self>) {
-        self.model.expand_older_window(step);
+        cx.emit(MessageStreamEvent::ViewStateChanged);
         cx.notify();
     }
 
@@ -196,6 +192,9 @@ impl MessageStreamView {
                 .streaming_tail
                 .update(cx, |tail, cx| tail.append_delta(is_reasoning, delta, cx));
             if appended {
+                if self.note_new_progress() {
+                    cx.notify();
+                }
                 self.follow_stream_bottom();
                 return;
             }
@@ -273,186 +272,5 @@ impl MessageStreamView {
         let cb = build_code_callbacks(cx.entity());
         self.code_callbacks = Some(cb.clone());
         cb
-    }
-}
-
-impl Render for MessageStreamView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::from(cx);
-        let p = &p;
-        let mut msg_list = v_flex()
-            .id("ai-msg-stream")
-            .flex_1()
-            .w_full()
-            .min_w_0()
-            .min_h_0()
-            .h_full()
-            .px(rems(space::LG))
-            .pt(rems(space::MD))
-            .pb(rems(space::LG))
-            .gap(rems(0.75))
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll_handle)
-            .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                let dy = event.delta.pixel_delta(px(16.0)).y;
-                if dy > px(0.5) {
-                    this.auto_scroll_locked = true;
-                    this.active_nav_dot = None;
-                    cx.notify();
-                } else if dy < px(-0.5) {
-                    let max_y = this.scroll_handle.max_offset().y;
-                    let off_y = -this.scroll_handle.offset().y;
-                    if max_y - off_y <= px(24.0) {
-                        this.auto_scroll_locked = false;
-                    }
-                    this.active_nav_dot = None;
-                    cx.notify();
-                }
-            }));
-
-        let mut nav_entries = Vec::new();
-        let is_running = self.is_running;
-        let active_stage_label = self.active_stage.as_ref().map(stage_label);
-        let live_elapsed = self.run_started_at.map(|t| t.elapsed().as_secs());
-        if self.model.is_empty() {
-            let v_quick = cx.entity();
-            msg_list = msg_list.child(render_empty_state(
-                self.active_acp.as_ref().map(|(id, _)| id.as_str()),
-                self.active_acp.as_ref().map(|(_, name)| name.as_str()),
-                self.has_active_terminal,
-                p,
-                move |prompt, _, cx| {
-                    v_quick.update(cx, |_, cx| {
-                        cx.emit(MessageStreamEvent::SendQuickPrompt(prompt));
-                    });
-                },
-            ));
-        } else {
-            let code_callbacks = self.cached_code_callbacks(cx);
-            let items = self.model.items();
-            let expanded_cards = self.model.expanded_cards();
-            let group_revision = self.model.group_revision();
-            let render_window_blocks = if is_running {
-                self.model
-                    .render_window_blocks()
-                    .min(STREAMING_RENDER_WINDOW_BLOCKS)
-            } else {
-                self.model.render_window_blocks()
-            };
-            let fallback_blocks;
-            let blocks = if let Some(cache) = (self.block_cache.as_ref())
-                .filter(|cache| cache.is_fresh(items.len(), is_running, group_revision))
-            {
-                cache.blocks.as_slice()
-            } else {
-                fallback_blocks = group_chat_items(items, is_running);
-                fallback_blocks.as_slice()
-            };
-            let render_start = blocks.len().saturating_sub(render_window_blocks);
-            let visible_blocks = &blocks[render_start..];
-            nav_entries = collect_turn_nav_entries(items, visible_blocks);
-            if render_start > 0 {
-                for entry in &mut nav_entries {
-                    entry.block_idx = entry.block_idx.saturating_add(1);
-                }
-                let v_older = cx.entity();
-                msg_list = msg_list.child(
-                    Button::new("ai-load-older-messages")
-                        .ghost()
-                        .xsmall()
-                        .label(rust_i18n::t!("ai.load_earlier_messages").to_string())
-                        .on_click(move |_, _, cx| {
-                            v_older.update(cx, |_, cx| {
-                                cx.emit(MessageStreamEvent::LoadOlderMessages);
-                            });
-                        }),
-                );
-            }
-            let copied_key = self.copied_key.as_deref();
-            let has_active_terminal = self.has_active_terminal;
-            let frame_now = chrono::Utc::now();
-
-            let has_streaming_tail = self.streaming_tail_block_info().is_some();
-            let render_end = if has_streaming_tail {
-                blocks.len().saturating_sub(1)
-            } else {
-                blocks.len()
-            };
-
-            for (b_idx, block) in blocks[..render_end].iter().enumerate().skip(render_start) {
-                let v_exp = cx.entity();
-                match block {
-                    DisplayBlock::Single(item_index) => {
-                        msg_list =
-                            msg_list.child(render_single_stream_block(SingleBlockRenderParams {
-                                block_index: b_idx,
-                                item_index: *item_index,
-                                items,
-                                blocks,
-                                expanded_cards,
-                                copied_key,
-                                has_active_terminal,
-                                now: frame_now,
-                                managed_tasks: &self.managed_tasks,
-                                code_callbacks: code_callbacks.clone(),
-                                palette: p,
-                                view: v_exp,
-                            }));
-                    }
-                    DisplayBlock::WorkGroup {
-                        id,
-                        start,
-                        end,
-                        in_progress,
-                    } => {
-                        msg_list = msg_list.child(render_work_group(
-                            WorkGroupParams {
-                                id,
-                                items: &items[*start..*end],
-                                in_progress: *in_progress,
-                                expanded_cards,
-                                active_focus: active_stage_label.as_deref(),
-                                live_elapsed_secs: live_elapsed,
-                                copied_key,
-                                has_active_terminal,
-                                now: frame_now,
-                                managed_tasks: &self.managed_tasks,
-                                p,
-                            },
-                            move |tid, _, cx| {
-                                v_exp.update(cx, |_, cx| {
-                                    cx.emit(MessageStreamEvent::ToggleCard(tid));
-                                });
-                            },
-                            code_callbacks.clone(),
-                        ));
-                    }
-                }
-            }
-
-            if has_streaming_tail {
-                msg_list = msg_list.child(self.streaming_tail.clone());
-            }
-        }
-
-        msg_list = msg_list.child(self.pending_reply.clone());
-
-        if let Some(err) = &self.status_error {
-            let view = self.status_paused.then(|| cx.entity());
-            msg_list = msg_list.child(render_status_error_banner(err, self.status_paused, view, p));
-        }
-
-        wrap_stream_with_nav_and_scroll(
-            msg_list.into_any_element(),
-            StreamScrollParams {
-                nav_entries: &nav_entries,
-                scroll_handle: &self.scroll_handle,
-                is_running: self.is_running,
-                auto_scroll_locked: self.auto_scroll_locked,
-                active_nav_dot: self.active_nav_dot,
-                p,
-            },
-            cx.entity(),
-        )
     }
 }

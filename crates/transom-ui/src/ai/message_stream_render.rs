@@ -239,6 +239,8 @@ pub(in crate::app::ai) struct StreamScrollParams<'a> {
     pub(in crate::app::ai) is_running: bool,
     pub(in crate::app::ai) auto_scroll_locked: bool,
     pub(in crate::app::ai) active_nav_dot: Option<usize>,
+    pub(in crate::app::ai) has_new_progress: bool,
+    pub(in crate::app::ai) top_visible_block: usize,
     pub(in crate::app::ai) p: &'a Palette,
 }
 
@@ -254,6 +256,8 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
         is_running,
         auto_scroll_locked,
         active_nav_dot,
+        has_new_progress,
+        top_visible_block,
         p,
     } = params;
     let auto_following = is_running && !auto_scroll_locked;
@@ -272,8 +276,8 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
         .min_h_0()
         .overflow_hidden();
     if !nav_entries.is_empty() {
-        let top_item = scroll_handle.top_item();
-        let computed_dot = resolve_active_nav_dot(nav_entries, top_item, !show_scroll_bottom);
+        let computed_dot =
+            resolve_active_nav_dot(nav_entries, top_visible_block, !show_scroll_bottom);
         let active_dot = active_nav_dot.or(computed_dot);
         let v_nav = view.clone();
         let rail = render_turn_nav_rail(
@@ -299,34 +303,16 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
         .overflow_hidden()
         .child(body_row);
     if show_scroll_bottom {
-        wrapper = wrapper.child(render_scroll_bottom_button(p, move |_, cx| {
-            view.update(cx, |this, cx| {
-                this.reset_and_scroll_bottom(cx);
-            });
-        }));
+        let show_progress = is_running && auto_scroll_locked && has_new_progress;
+        wrapper = wrapper.child(render_scroll_bottom_button(
+            p,
+            show_progress,
+            move |_, cx| {
+                view.update(cx, |this, cx| {
+                    this.reset_and_scroll_bottom(cx);
+                });
+            },
+        ));
     }
     wrapper
-}
-
-impl MessageStreamView {
-    /// 显式解锁自动滚底并滚动到消息流底部（例如发送新提问时）。
-    pub(in crate::app::ai) fn reset_and_scroll_bottom(&mut self, cx: &mut Context<Self>) {
-        self.auto_scroll_locked = false;
-        self.active_nav_dot = None;
-        self.scroll_handle.scroll_to_bottom();
-        cx.notify();
-    }
-
-    /// 跳转到指定导航点对应的消息块并锁定自动滚底。
-    pub(in crate::app::ai) fn jump_to_nav_dot(
-        &mut self,
-        dot_idx: usize,
-        block_idx: usize,
-        cx: &mut Context<Self>,
-    ) {
-        self.auto_scroll_locked = true;
-        self.scroll_handle.scroll_to_item(block_idx);
-        self.active_nav_dot = Some(dot_idx);
-        cx.notify();
-    }
 }

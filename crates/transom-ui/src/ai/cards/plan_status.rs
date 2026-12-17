@@ -9,42 +9,68 @@ use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
-/// 渲染消息流底部居中的“滚动到最底部”悬浮圆形按钮。
+/// 渲染消息流底部居中的“滚动到最底部”悬浮按钮；运行中向上阅读且有新进展时显示明确提示。
 pub(in crate::app::ai) fn render_scroll_bottom_button(
     p: &Palette,
+    show_new_progress: bool,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let tip = rust_i18n::t!("ai.scroll_to_bottom").to_string();
+    let tip = if show_new_progress {
+        rust_i18n::t!("ai.new_progress").to_string()
+    } else {
+        rust_i18n::t!("ai.scroll_to_bottom").to_string()
+    };
+    let mut button = h_flex()
+        .id("ai-scroll-bottom-btn")
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(p.surface.floating)
+        .border_1()
+        .border_color(if show_new_progress {
+            p.primary
+        } else {
+            p.border
+        })
+        .shadow_md()
+        .cursor_pointer()
+        .hover(|s| s.bg(p.surface.hover))
+        .tooltip({
+            let tip = tip.clone();
+            move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+        })
+        .on_click(move |_, w, cx| on_click(w, cx));
+    if show_new_progress {
+        button = button
+            .gap(rems(space::XXS))
+            .px(rems(space::SM))
+            .py(rems(space::XS))
+            .child(
+                div()
+                    .text_size(rems(typography::CAPTION))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.primary)
+                    .child(rust_i18n::t!("ai.new_progress").to_string()),
+            )
+            .child(
+                div()
+                    .text_color(p.primary)
+                    .child(AppIconElement::new(AppIcon::Ui(UiIcon::DOWN)).small()),
+            );
+    } else {
+        button = button.w(px(30.0)).h(px(30.0)).child(
+            div()
+                .text_color(p.foreground)
+                .child(AppIconElement::new(AppIcon::Ui(UiIcon::DOWN)).small()),
+        );
+    }
     h_flex()
         .absolute()
         .bottom(rems(space::SM))
         .left_0()
         .right_0()
         .justify_center()
-        .child(
-            h_flex()
-                .id("ai-scroll-bottom-btn")
-                .w(px(30.0))
-                .h(px(30.0))
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(p.surface.floating)
-                .border_1()
-                .border_color(p.border)
-                .shadow_md()
-                .cursor_pointer()
-                .hover(|s| s.bg(p.surface.hover))
-                .tooltip(move |w, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
-                })
-                .on_click(move |_, w, cx| on_click(w, cx))
-                .child(
-                    div()
-                        .text_color(p.foreground)
-                        .child(AppIconElement::new(AppIcon::Ui(UiIcon::DOWN)).small()),
-                ),
-        )
+        .child(button)
         .into_any_element()
 }
 

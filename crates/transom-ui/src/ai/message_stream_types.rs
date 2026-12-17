@@ -30,7 +30,8 @@ pub(in crate::app::ai) enum MessageStreamEvent {
         action: String,
         task_id: String,
     },
-    LoadOlderMessages,
+    /// 阅读位置或卡片展开状态发生变化，需要防抖持久化。
+    ViewStateChanged,
     ContinueAfterPause,
     /// 请求停止当前可见运行（由等待占位行上的停止按钮触发）。
     StopCurrentRun,

@@ -6,6 +6,7 @@
 //! - 按 `state` / `cards` / `approval` / `composer` / `config_drawer` / `view` 拆分为小文件。
 
 mod actions;
+mod actions_conversation;
 mod actions_terminal;
 mod app_actions;
 mod cards;

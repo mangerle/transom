@@ -6,11 +6,10 @@ use super::attachments::ComposerAttachment;
 use super::metrics_model::AiSessionMetrics;
 pub(crate) use super::state_types::{
     ActiveAiRun, ActiveAiSessionInfo, ActiveAiSessionKind, AiActivePopup, AiConfigSection,
-    AiDrawerTab, AiTargetMode, AiViewUiState, ConversationViewState, UiChatImage, UiChatItem,
+    AiDrawerTab, AiTargetMode, AiViewUiState, UiChatImage, UiChatItem,
 };
-pub(in crate::app::ai) use stream::{
-    DEFAULT_RENDER_WINDOW_BLOCKS, MessageStreamModel, STREAMING_RENDER_WINDOW_BLOCKS,
-};
+pub(in crate::app::ai) use stream::MessageStreamModel;
+pub(crate) use transom_ai_contracts::ConversationViewState;
 use transom_ai_contracts::{
     AiSettings, ConversationSummary, ExecutionMode, MemorySnapshot, ProviderProtocol, SessionScope,
     ThinkingEffort,
@@ -76,7 +75,7 @@ pub(crate) struct AiConversationUiState {
     pub(crate) load_seq: u64,
     /// 记忆刷新序号，用于丢弃活动主机切换前发起的旧读取。
     pub(crate) memory_load_seq: u64,
-    /// 各对话的阅读位置与卡片展开状态缓存（仅内存，跨应用启动保留由后续持久化层承接）。
+    /// 各对话的阅读位置与卡片展开状态内存缓存（由 SQLite 持久化层跨启动恢复）。
     pub(crate) view_states: HashMap<String, ConversationViewState>,
 }
 
