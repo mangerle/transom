@@ -46,18 +46,8 @@ pub(in crate::app::ai) fn render_queued_messages_card(
     };
     let status_note = if view.state.run.queue_paused_by_cancel {
         rust_i18n::t!("ai.queue_paused_hint").to_string()
-    } else if let Some(focus) = view
-        .state
-        .run
-        .active_stage
-        .as_ref()
-        .map(crate::app::ai::stage::stage_label)
-        .map(|text| text.trim().to_owned())
-        .filter(|text| !text.is_empty())
-    {
-        rust_i18n::t!("ai.queue_waiting_on", focus = focus.as_str()).to_string()
     } else {
-        rust_i18n::t!("ai.queue_waiting_default").to_string()
+        rust_i18n::t!("ai.queue_status_queued").to_string()
     };
 
     let mut card = v_flex()

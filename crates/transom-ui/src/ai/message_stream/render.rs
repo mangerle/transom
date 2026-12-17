@@ -11,10 +11,10 @@ use super::virtual_scroll::{block_key, record_measured_height, snapshot_from_win
 use crate::app::ai::empty_state::render_empty_state;
 use crate::app::ai::markdown_blocks::CodeBlockCallbacks;
 use crate::app::ai::message_stream_render::{
-    SingleBlockRenderParams, StreamScrollParams, render_single_stream_block,
-    render_status_error_banner, wrap_stream_with_nav_and_scroll,
+    SingleBlockRenderParams, StreamScrollParams, render_single_stream_block, render_status_banner,
+    wrap_stream_with_nav_and_scroll,
 };
-use crate::app::ai::message_stream_types::MessageStreamEvent;
+use crate::app::ai::message_stream_types::{AiStatusBanner, MessageStreamEvent};
 use crate::app::ai::stage::stage_label;
 use crate::app::ai::state::UiChatItem;
 use crate::app::ai::task_bar::UiManagedTask;
@@ -213,13 +213,13 @@ impl Render for MessageStreamView {
         }
 
         msg_list = msg_list.child(self.pending_reply.clone());
-        if let Some(err) = &self.status_error {
-            let view = self.status_paused.then(|| cx.entity());
+        if let Some(banner) = &self.status_banner {
+            let view = matches!(banner, AiStatusBanner::Paused(_)).then(|| cx.entity());
             msg_list = msg_list.child(
                 div()
                     .w_full()
                     .pt(rems(space::MD))
-                    .child(render_status_error_banner(err, self.status_paused, view, p)),
+                    .child(render_status_banner(banner, view, p)),
             );
         }
 

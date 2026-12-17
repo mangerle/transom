@@ -16,12 +16,15 @@ impl AiPanelState {
     /// 切回后台对话时恢复其轮次上限暂停状态。
     pub(crate) fn restore_background_pause(&mut self, conversation_id: &str) {
         self.view.status_paused = self.run.background_run_paused.remove(conversation_id);
+        self.view.status_cancelled = self.run.background_run_cancelled.remove(conversation_id);
     }
 
     /// 丢弃后台对话的暂停状态，并确保当前视图不误显示可继续按钮。
     pub(crate) fn discard_background_pause(&mut self, conversation_id: &str) {
         self.run.background_run_paused.remove(conversation_id);
+        self.run.background_run_cancelled.remove(conversation_id);
         self.view.status_paused = false;
+        self.view.status_cancelled = false;
     }
 
     /// 当前是否存在任意活动运行（含后台运行）。

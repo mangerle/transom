@@ -2,7 +2,7 @@
 
 use transom_ai_contracts::{ChatRole, SessionEntry, SessionEntryKind};
 
-use super::{AiPanelState, UiChatItem};
+use super::{AiPanelState, UiChatItem, UserMessageDelivery};
 use crate::ai::markdown_blocks::StreamingMarkdownCache;
 
 impl AiPanelState {
@@ -45,6 +45,7 @@ impl AiPanelState {
                             text,
                             images: ui_images,
                             timestamp: parsed_ts,
+                            delivery: UserMessageDelivery::None,
                         });
                     }
                     ChatRole::Assistant => {

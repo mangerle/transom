@@ -144,7 +144,7 @@ pub(in crate::app::ai) fn group_chat_items(
 #[cfg(test)]
 mod tests {
     use super::{DisplayBlock, find_subagent_task, group_chat_items};
-    use crate::ai::state::UiChatItem;
+    use crate::ai::state::{UiChatItem, UserMessageDelivery};
 
     #[test]
     fn groups_reasoning_and_tools_before_final_answer() {
@@ -154,6 +154,7 @@ mod tests {
                 text: "检查负载".to_owned(),
                 images: Vec::new(),
                 timestamp: None,
+                delivery: UserMessageDelivery::None,
             },
             UiChatItem::Reasoning {
                 id: "r1".to_owned(),

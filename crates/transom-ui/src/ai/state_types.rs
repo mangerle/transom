@@ -126,6 +126,18 @@ pub(crate) struct UiChatImage {
     pub(crate) thumb: Option<Arc<RenderImage>>,
 }
 
+/// 用户消息投递与首字接收的短暂视觉状态。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum UserMessageDelivery {
+    /// 已确认或历史消息，不展示瞬态状态。
+    #[default]
+    None,
+    /// 本地已发送，等待控制平面确认运行启动。
+    Sent,
+    /// 运行已启动，等待模型首字或首个工具事件。
+    WaitingReceive,
+}
+
 /// 消息流中的单条展示项。
 #[derive(Clone, Debug)]
 pub(crate) enum UiChatItem {
@@ -134,6 +146,7 @@ pub(crate) enum UiChatItem {
         text: String,
         images: Vec<UiChatImage>,
         timestamp: Option<chrono::DateTime<chrono::Utc>>,
+        delivery: UserMessageDelivery,
     },
     Reasoning {
         id: String,
@@ -181,6 +194,8 @@ pub(crate) struct AiViewUiState {
     pub(crate) status_panel_expanded: bool,
     pub(crate) status_error: Option<String>,
     pub(crate) status_paused: bool,
+    /// 当前对话最近一次运行是否以用户取消结束，用于独立取消视觉状态。
+    pub(crate) status_cancelled: bool,
 }
 
 impl Default for AiViewUiState {
@@ -192,6 +207,7 @@ impl Default for AiViewUiState {
             status_panel_expanded: true,
             status_error: None,
             status_paused: false,
+            status_cancelled: false,
         }
     }
 }
@@ -201,5 +217,6 @@ impl AiViewUiState {
     pub(crate) fn clear_status(&mut self) {
         self.status_error = None;
         self.status_paused = false;
+        self.status_cancelled = false;
     }
 }

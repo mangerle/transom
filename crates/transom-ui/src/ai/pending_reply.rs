@@ -48,6 +48,43 @@ fn slow_wait_hint(stage: Option<&AiRunStage>, elapsed_secs: u64) -> SlowWaitHint
     }
 }
 
+/// 首字到达前展示思考骨架占位的阶段判定。
+fn stage_shows_skeleton(stage: Option<&AiRunStage>) -> bool {
+    matches!(
+        stage,
+        None | Some(
+            AiRunStage::PreparingContext
+                | AiRunStage::StartingAcpAgent
+                | AiRunStage::RestoringAcpSession
+                | AiRunStage::WaitingModel
+                | AiRunStage::Thinking
+        )
+    )
+}
+
+/// 渲染首字前的呼吸骨架行，减少等待空白感；减少动态效果时由动画引擎固定为静态帧。
+fn render_thinking_skeleton(p: &Palette) -> AnyElement {
+    let mut col = v_flex().w_full().pl(rems(space::SM)).gap(px(6.0));
+    for (idx, ratio) in [0.72f32, 0.9, 0.54].into_iter().enumerate() {
+        let id = SharedString::from(format!("ai-pending-skeleton-{idx}"));
+        let bar = div()
+            .w(relative(ratio))
+            .h(px(9.0))
+            .rounded(p.radius.sm)
+            .bg(p.tone.primary_subtle)
+            .with_animation(
+                id,
+                Animation::new(Duration::from_millis(1200)).repeat(),
+                move |el, delta| {
+                    let wave = (delta * std::f32::consts::PI).sin();
+                    el.opacity(0.45 + 0.35 * wave)
+                },
+            );
+        col = col.child(bar);
+    }
+    col.into_any_element()
+}
+
 /// 占位行停止按钮点击回调。
 pub(in crate::app::ai) type StopCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -215,6 +252,9 @@ impl Render for PendingReplyView {
             .py(rems(space::XS))
             .gap(px(4.0))
             .child(header);
+        if stage_shows_skeleton(self.stage.as_ref()) {
+            row = row.child(render_thinking_skeleton(&p));
+        }
         if let Some(hint) = self.render_hint(elapsed_secs, &p) {
             row = row.child(hint);
         }
@@ -224,7 +264,7 @@ impl Render for PendingReplyView {
 
 #[cfg(test)]
 mod tests {
-    use super::{SlowWaitHint, slow_wait_hint};
+    use super::{SlowWaitHint, slow_wait_hint, stage_shows_skeleton};
     use transom_core::AiRunStage;
 
     #[test]
@@ -242,5 +282,19 @@ mod tests {
             summary: "写入配置".to_owned(),
         };
         assert_eq!(slow_wait_hint(Some(&approval), 60), SlowWaitHint::None);
+    }
+
+    #[test]
+    fn skeleton_only_shows_before_first_token_or_tool() {
+        assert!(stage_shows_skeleton(None));
+        assert!(stage_shows_skeleton(Some(&AiRunStage::WaitingModel)));
+        assert!(stage_shows_skeleton(Some(&AiRunStage::PreparingContext)));
+        let generating = AiRunStage::GeneratingReply;
+        assert!(!stage_shows_skeleton(Some(&generating)));
+        let approval = AiRunStage::AwaitingApproval {
+            summary: "确认".to_owned(),
+        };
+        assert!(!stage_shows_skeleton(Some(&approval)));
+        assert!(!stage_shows_skeleton(Some(&AiRunStage::Stopping)));
     }
 }

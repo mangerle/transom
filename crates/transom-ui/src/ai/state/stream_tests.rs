@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use transom_core::{AiAppEvent, AiToolCardDto};
 
 use super::MessageStreamModel;
-use crate::ai::state_types::UiChatItem;
+use crate::ai::state_types::{UiChatItem, UserMessageDelivery};
 
 fn tool_card_dto(call_id: &str, output: &str) -> AiToolCardDto {
     AiToolCardDto {
@@ -35,6 +35,7 @@ fn tool_card_index_is_rebuilt_after_structural_removal() {
         text: "历史问题".to_owned(),
         images: Vec::new(),
         timestamp: None,
+        delivery: UserMessageDelivery::None,
     });
     let first = tool_card_dto("call-1", "旧输出");
     stream.push_tool_card(&first);
@@ -71,6 +72,7 @@ fn finalized_turn_uses_durable_entry_ids_for_live_projection() {
         text: "测试提问".to_owned(),
         images: Vec::new(),
         timestamp: None,
+        delivery: UserMessageDelivery::None,
     });
     stream.apply_app_event(
         &AiAppEvent::RunStarted {
@@ -167,6 +169,7 @@ fn replace_items_filters_stale_expanded_keys() {
         text: "历史问题".to_owned(),
         images: Vec::new(),
         timestamp: None,
+        delivery: UserMessageDelivery::None,
     }];
     let expanded = HashSet::from([
         "user-1".to_owned(),
@@ -197,4 +200,41 @@ fn streaming_assistant_text_does_not_duplicate_markdown_cache_work() {
         }
         _ => panic!("期望为流式 AssistantText"),
     }
+}
+
+#[test]
+fn user_message_delivery_lifecycle_clears_on_first_token() {
+    let mut stream = MessageStreamModel::default();
+    stream.push_item(UiChatItem::UserText {
+        id: "local-u-run-1".to_owned(),
+        text: "检查服务".to_owned(),
+        images: Vec::new(),
+        timestamp: None,
+        delivery: UserMessageDelivery::Sent,
+    });
+    stream.apply_app_event(
+        &AiAppEvent::RunStarted {
+            run_id: "run-1".to_owned(),
+            conversation_id: "c1".to_owned(),
+            title: "排查".to_owned(),
+            user_entry_id: "user-entry-1".to_owned(),
+        },
+        None,
+        true,
+    );
+    match &stream.items()[0] {
+        UiChatItem::UserText { id, delivery, .. } => {
+            assert_eq!(id, "user-entry-1");
+            assert_eq!(*delivery, UserMessageDelivery::WaitingReceive);
+        }
+        _ => panic!("期望为用户消息"),
+    }
+    assert!(stream.apply_streaming_delta(false, "首字"));
+    match &stream.items()[0] {
+        UiChatItem::UserText { delivery, .. } => {
+            assert_eq!(*delivery, UserMessageDelivery::None);
+        }
+        _ => panic!("期望为用户消息"),
+    }
+    assert!(!stream.apply_streaming_delta(false, "后续"));
 }

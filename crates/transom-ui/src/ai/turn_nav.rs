@@ -121,7 +121,7 @@ pub(super) fn render_turn_nav_rail(
 #[cfg(test)]
 mod tests {
     use super::{TurnNavEntry, collect_turn_nav_entries, resolve_active_nav_dot};
-    use crate::ai::state::UiChatItem;
+    use crate::ai::state::{UiChatItem, UserMessageDelivery};
     use crate::ai::work_group::DisplayBlock;
 
     #[test]
@@ -131,6 +131,7 @@ mod tests {
             text: "检查磁盘\n并分析大文件".to_owned(),
             images: Vec::new(),
             timestamp: None,
+            delivery: UserMessageDelivery::None,
         };
         let a1 = UiChatItem::AssistantText {
             id: "a1".to_owned(),
@@ -148,6 +149,7 @@ mod tests {
             text: long_text,
             images: Vec::new(),
             timestamp: None,
+            delivery: UserMessageDelivery::None,
         };
         let items = vec![u1, a1, u2];
         let blocks = vec![

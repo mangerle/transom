@@ -20,11 +20,12 @@ use std::rc::Rc;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use crate::app::ai::markdown_blocks::{CodeBlockCallbacks, StreamingMarkdownCache};
-use crate::app::ai::state::UiChatItem;
+use crate::app::ai::state::{UiChatItem, UserMessageDelivery};
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 pub(in crate::app::ai) use assistant_card::render_streaming_assistant_shell;
@@ -81,7 +82,8 @@ pub(in crate::app::ai) fn render_chat_item(
             text,
             images,
             timestamp,
-        } => render_user_bubble(id, text, images, *timestamp, &params, &callbacks),
+            delivery,
+        } => render_user_bubble(id, text, images, *timestamp, *delivery, &params, &callbacks),
         UiChatItem::Reasoning {
             id,
             text,
@@ -207,6 +209,7 @@ fn render_user_bubble(
     text: &str,
     images: &[crate::app::ai::state::UiChatImage],
     timestamp: Option<chrono::DateTime<chrono::Utc>>,
+    delivery: UserMessageDelivery,
     params: &ChatItemRenderParams<'_>,
     callbacks: &ChatItemCallbacks,
 ) -> AnyElement {
@@ -226,6 +229,41 @@ fn render_user_bubble(
         .justify_end()
         .items_center()
         .gap(px(4.0));
+    match delivery {
+        UserMessageDelivery::None => {}
+        UserMessageDelivery::Sent => {
+            action_row = action_row.child(
+                h_flex()
+                    .gap(px(3.0))
+                    .items_center()
+                    .child(
+                        div()
+                            .text_color(p.success)
+                            .child(AppIconElement::new(AppIcon::Ui(UiIcon::CHECK)).small()),
+                    )
+                    .child(
+                        div()
+                            .text_size(rems(typography::CAPTION))
+                            .text_color(p.text.muted)
+                            .child(rust_i18n::t!("ai.msg_status_sent").to_string()),
+                    ),
+            );
+        }
+        UserMessageDelivery::WaitingReceive => {
+            action_row = action_row.child(
+                h_flex()
+                    .gap(px(3.0))
+                    .items_center()
+                    .child(Spinner::new().xsmall().color(p.primary))
+                    .child(
+                        div()
+                            .text_size(rems(typography::CAPTION))
+                            .text_color(p.text.muted)
+                            .child(rust_i18n::t!("ai.msg_status_waiting").to_string()),
+                    ),
+            );
+        }
+    }
     if !time_label.is_empty() {
         action_row = action_row.child(
             div()

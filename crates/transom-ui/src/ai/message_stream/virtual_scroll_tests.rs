@@ -8,7 +8,7 @@ use super::{
     ScrollAnchor, VirtualLayoutParams, compute_virtual_window, estimate_block_height,
     viewport_top_for_anchor,
 };
-use crate::app::ai::state::UiChatItem;
+use crate::app::ai::state::{UiChatItem, UserMessageDelivery};
 use crate::app::ai::work_group::DisplayBlock;
 
 fn user(id: &str, text: &str) -> UiChatItem {
@@ -17,6 +17,7 @@ fn user(id: &str, text: &str) -> UiChatItem {
         text: text.to_owned(),
         images: Vec::new(),
         timestamp: None,
+        delivery: UserMessageDelivery::None,
     }
 }
 

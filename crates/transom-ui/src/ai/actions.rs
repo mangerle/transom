@@ -2,7 +2,7 @@
 
 use super::actions_terminal::collect_mentioned_scope_tabs;
 use super::attachments::{ComposerAttachment, pack_attachments_for_request};
-use super::state::{AiActivePopup, AiDrawerTab, UiChatImage, UiChatItem};
+use super::state::{AiActivePopup, AiDrawerTab, UiChatImage, UiChatItem, UserMessageDelivery};
 use super::view::AiAssistantView;
 use gpui_kit::*;
 use transom_core::{
@@ -197,6 +197,7 @@ impl AiAssistantView {
             text: prompt.clone(),
             images: ui_images,
             timestamp: Some(chrono::Utc::now()),
+            delivery: UserMessageDelivery::Sent,
         };
         self.message_stream.update(cx, |stream, cx| {
             stream.push_item(user_item, cx);

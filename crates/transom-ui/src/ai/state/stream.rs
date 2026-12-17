@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use transom_core::{AiAppEvent, AiToolCardDto};
 
 use super::super::markdown_blocks::StreamingMarkdownCache;
-use super::super::state_types::UiChatItem;
+use super::super::state_types::{UiChatItem, UserMessageDelivery};
 
 #[path = "stream_ops.rs"]
 mod stream_ops;
@@ -112,8 +112,27 @@ impl MessageStreamModel {
         }
     }
 
-    /// 原地追加流式思考或正文增量。
-    pub(in crate::app::ai) fn apply_streaming_delta(&mut self, is_reasoning: bool, delta: &str) {
+    /// 清除用户消息上的短暂投递/等待接收状态，返回是否发生变更。
+    pub(in crate::app::ai) fn clear_transient_user_delivery(&mut self) -> bool {
+        let mut changed = false;
+        for item in &mut self.items {
+            if let UiChatItem::UserText { delivery, .. } = item
+                && *delivery != UserMessageDelivery::None
+            {
+                *delivery = UserMessageDelivery::None;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// 原地追加流式思考或正文增量；返回本次是否清除了用户消息瞬态状态。
+    pub(in crate::app::ai) fn apply_streaming_delta(
+        &mut self,
+        is_reasoning: bool,
+        delta: &str,
+    ) -> bool {
+        let delivery_cleared = self.clear_transient_user_delivery();
         let run_key = self.active_run_id.as_deref().unwrap_or("live");
         let seq = self.segment_seq;
         if is_reasoning {
@@ -131,7 +150,7 @@ impl MessageStreamModel {
                     streaming: true,
                 });
             }
-            return;
+            return delivery_cleared;
         }
 
         if let Some(UiChatItem::Reasoning { streaming, .. }) = self.items.last_mut() {
@@ -155,6 +174,7 @@ impl MessageStreamModel {
                 cached_segments: None,
             });
         }
+        delivery_cleared
     }
 
     /// 将控制平面通知的事件路由到消息流模型原地更新。
@@ -164,6 +184,12 @@ impl MessageStreamModel {
         active_model_name: Option<String>,
         is_current_conversation: bool,
     ) {
+        if matches!(
+            event,
+            AiAppEvent::TurnEnd { .. } | AiAppEvent::ToolCard(_) | AiAppEvent::RunFinished { .. }
+        ) {
+            self.clear_transient_user_delivery();
+        }
         match event {
             AiAppEvent::RunStarted {
                 run_id,
@@ -172,14 +198,16 @@ impl MessageStreamModel {
             } => {
                 self.active_run_id = Some(run_id.clone());
                 self.segment_seq = 0;
-                if !user_entry_id.trim().is_empty() {
-                    let temp_id = format!("local-u-{run_id}");
-                    for item in &mut self.items {
-                        if let UiChatItem::UserText { id, .. } = item
-                            && *id == temp_id
-                        {
-                            *id = user_entry_id.clone();
+                let temp_id = format!("local-u-{run_id}");
+                let durable_id = (!user_entry_id.trim().is_empty()).then_some(user_entry_id);
+                for item in &mut self.items {
+                    if let UiChatItem::UserText { id, delivery, .. } = item
+                        && *id == temp_id
+                    {
+                        if let Some(new_id) = durable_id {
+                            *id = new_id.clone();
                         }
+                        *delivery = UserMessageDelivery::WaitingReceive;
                     }
                 }
             }

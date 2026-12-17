@@ -1,7 +1,7 @@
 //! AI 面板状态与运行事件路由单元测试。
 
 use super::{ActiveAiSessionKind, AiPanelState, MessageStreamModel};
-use crate::ai::state_types::UiChatItem;
+use crate::ai::state_types::{UiChatItem, UserMessageDelivery};
 use transom_core::{AiAppEvent, AiApprovalDto, AiRunStage, AiToolCardDto, HostProtection};
 
 fn apply_event(state: &mut AiPanelState, stream: &mut MessageStreamModel, event: AiAppEvent) {
@@ -108,6 +108,7 @@ fn run_started_resets_prior_view_state_with_real_user_entry() {
         text: "新问题".to_owned(),
         images: Vec::new(),
         timestamp: None,
+        delivery: UserMessageDelivery::None,
     });
     apply_event(
         &mut state,

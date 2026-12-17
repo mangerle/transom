@@ -21,7 +21,7 @@ use super::work_group::{DisplayBlock, chat_item_id, find_subagent_task};
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
-use super::message_stream_types::MessageStreamEvent;
+use super::message_stream_types::{AiStatusBanner, MessageStreamEvent};
 use crate::app::ai::tool_output_scroll::ToolOutputSessions;
 
 /// 单条消息块渲染所需的完整数据快照。
@@ -175,20 +175,57 @@ pub(in crate::app::ai) fn build_code_callbacks(
     }
 }
 
-/// 渲染消息流底部的错误或暂停提示横幅。
-pub(in crate::app::ai) fn render_status_error_banner(
-    err: &str,
-    paused: bool,
+/// 渲染消息流底部的终态提示横幅：错误、取消与暂停使用独立配色、图标与操作。
+pub(in crate::app::ai) fn render_status_banner(
+    banner: &AiStatusBanner,
     continue_view: Option<Entity<MessageStreamView>>,
     p: &Palette,
 ) -> AnyElement {
-    let color = if paused { p.warning } else { p.danger };
-    let icon = if paused {
-        UiIcon::WARNING
-    } else {
-        UiIcon::ERROR
+    let (color, detail_color, icon, title, detail) = match banner {
+        AiStatusBanner::Error(message) => (
+            p.danger,
+            p.danger,
+            UiIcon::ERROR,
+            rust_i18n::t!("ai.status_banner_error").to_string(),
+            message.as_str(),
+        ),
+        AiStatusBanner::Cancelled(message) => (
+            p.text.muted,
+            p.text.muted,
+            UiIcon::STOP,
+            rust_i18n::t!("ai.status_banner_cancelled").to_string(),
+            message.as_str(),
+        ),
+        AiStatusBanner::Paused(message) => (
+            p.warning,
+            p.text.muted,
+            UiIcon::WARNING,
+            rust_i18n::t!("ai.status_banner_paused").to_string(),
+            message.as_str(),
+        ),
     };
-    let mut banner = h_flex()
+    let detail = detail.trim();
+    let show_detail = !detail.is_empty() && detail != title;
+    let border_color = match banner {
+        AiStatusBanner::Cancelled(_) => p.stroke.subtle,
+        _ => color,
+    };
+    let mut text_col = v_flex().flex_1().min_w_0().gap(px(2.0)).child(
+        div()
+            .text_size(rems(typography::CAPTION))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(color)
+            .child(title),
+    );
+    if show_detail {
+        text_col = text_col.child(
+            div()
+                .text_size(rems(typography::CAPTION))
+                .text_color(detail_color)
+                .child(detail.to_owned()),
+        );
+    }
+    let mut content = h_flex()
         .w_full()
         .min_w_0()
         .px(rems(space::SM))
@@ -196,9 +233,13 @@ pub(in crate::app::ai) fn render_status_error_banner(
         .gap(px(6.0))
         .items_start()
         .rounded(p.radius.md)
-        .bg(p.secondary)
+        .bg(if matches!(banner, AiStatusBanner::Cancelled(_)) {
+            p.surface.ghost
+        } else {
+            p.secondary
+        })
         .border_1()
-        .border_color(color)
+        .border_color(border_color)
         .child(
             div()
                 .flex_shrink_0()
@@ -206,16 +247,11 @@ pub(in crate::app::ai) fn render_status_error_banner(
                 .text_color(color)
                 .child(AppIconElement::new(AppIcon::Ui(icon)).small()),
         )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(rems(typography::CAPTION))
-                .text_color(color)
-                .child(err.to_owned()),
-        );
-    if let Some(view) = continue_view {
-        banner = banner.child(
+        .child(text_col);
+    if matches!(banner, AiStatusBanner::Paused(_))
+        && let Some(view) = continue_view
+    {
+        content = content.child(
             Button::new("ai-continue-after-pause")
                 .outline()
                 .small()
@@ -233,7 +269,7 @@ pub(in crate::app::ai) fn render_status_error_banner(
                 }),
         );
     }
-    banner.into_any_element()
+    content.into_any_element()
 }
 
 /// 消息流滚动容器的装配参数。

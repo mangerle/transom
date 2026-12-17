@@ -10556,6 +10556,12 @@ ai:
   streaming_code:
     en: Streaming…
     zh-CN: 生成中…
+  msg_status_sent:
+    en: Sent
+    zh-CN: 已发送
+  msg_status_waiting:
+    en: Waiting to receive
+    zh-CN: 等待接收
   sent_to_terminal:
     en: Command inserted into terminal
     zh-CN: 已填入终端输入框
@@ -10802,6 +10808,9 @@ ai:
   queue_waiting_default:
     en: Waiting on active task…
     zh-CN: 等待当前任务完成…
+  queue_status_queued:
+    en: Queued · waiting for previous turn to finish
+    zh-CN: 已排队 · 等待上一轮结束
   queue_paused_hint:
     en: Paused after stop — click send or edit
     zh-CN: 已在停止后暂停自动发送，可手动发送或编辑
@@ -11222,6 +11231,21 @@ ai:
   stage_stopping:
     en: Stopping…
     zh-CN: 正在停止…
+  status_banner_error:
+    en: Run failed
+    zh-CN: 运行出错
+  status_banner_cancelled:
+    en: Run cancelled
+    zh-CN: 已取消本次运行
+  status_banner_paused:
+    en: Run paused
+    zh-CN: 运行已暂停
+  run_cancelled:
+    en: This run was cancelled.
+    zh-CN: 本次运行已取消。
+  run_paused_default:
+    en: Run paused, you can continue.
+    zh-CN: 本次运行已暂停，可继续执行。
   stage_wait_slow_10:
     en: Taking longer than usual, still waiting…
     zh-CN: 等待时间较长，仍在等待响应…

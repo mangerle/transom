@@ -16,7 +16,7 @@ use transom_core::{AiAppEvent, AiRunStage};
 
 use super::markdown_blocks::CodeBlockCallbacks;
 use super::message_stream_render::build_code_callbacks;
-use super::message_stream_types::MessageStreamEvent;
+use super::message_stream_types::{AiStatusBanner, MessageStreamEvent};
 use super::pending_reply::PendingReplyView;
 use super::state::{MessageStreamModel, UiChatItem};
 use super::streaming_tail::StreamingTailView;
@@ -38,8 +38,7 @@ pub(in crate::app::ai) struct MessageStreamView {
     is_running: bool,
     run_started_at: Option<Instant>,
     active_stage: Option<AiRunStage>,
-    status_error: Option<String>,
-    status_paused: bool,
+    status_banner: Option<AiStatusBanner>,
     copied_key: Option<String>,
     has_active_terminal: bool,
     active_acp: Option<(String, String)>,
@@ -71,8 +70,7 @@ impl MessageStreamView {
             is_running: false,
             run_started_at: None,
             active_stage: None,
-            status_error: None,
-            status_paused: false,
+            status_banner: None,
             copied_key: None,
             has_active_terminal: false,
             active_acp: None,
@@ -191,7 +189,7 @@ impl MessageStreamView {
         delta: &str,
         cx: &mut Context<Self>,
     ) {
-        self.model.apply_streaming_delta(is_reasoning, delta);
+        let delivery_cleared = self.model.apply_streaming_delta(is_reasoning, delta);
         if self
             .streaming_tail
             .read(cx)
@@ -201,7 +199,7 @@ impl MessageStreamView {
                 .streaming_tail
                 .update(cx, |tail, cx| tail.append_delta(is_reasoning, delta, cx));
             if appended {
-                if self.note_new_progress() {
+                if delivery_cleared || self.note_new_progress() {
                     cx.notify();
                 }
                 self.follow_stream_bottom();

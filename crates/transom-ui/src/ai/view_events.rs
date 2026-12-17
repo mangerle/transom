@@ -4,7 +4,7 @@ use gpui_kit::*;
 use transom_core::{AiAppEvent, AiCommand};
 
 use super::AiPanelEvent;
-use super::message_stream_types::{MessageStreamEvent, MessageStreamSnapshot};
+use super::message_stream_types::{AiStatusBanner, MessageStreamEvent, MessageStreamSnapshot};
 use super::view::AiAssistantView;
 use crate::app::spawn_blocking_local;
 
@@ -132,8 +132,11 @@ impl AiAssistantView {
             is_running: self.state.active_run_is_current(),
             run_started_at: self.state.current_run_started_at(),
             active_stage: self.state.run.active_stage.clone(),
-            status_error: self.state.view.status_error.clone(),
-            status_paused: self.state.view.status_paused,
+            status_banner: AiStatusBanner::resolve(
+                self.state.view.status_error.as_deref(),
+                self.state.view.status_paused,
+                self.state.view.status_cancelled,
+            ),
             copied_key: self.copied_key.clone(),
             has_active_terminal: self.state.conversation.active_session.is_some(),
             active_acp,
