@@ -29,6 +29,7 @@ mod running_tabs;
 mod stage;
 mod state;
 mod state_types;
+mod streaming_markdown;
 mod streaming_tail;
 mod task_bar;
 mod turn_nav;

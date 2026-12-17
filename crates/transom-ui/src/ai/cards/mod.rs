@@ -26,6 +26,7 @@ use crate::app::ai::markdown_blocks::{CodeBlockCallbacks, StreamingMarkdownCache
 use crate::app::ai::state::UiChatItem;
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
+pub(in crate::app::ai) use assistant_card::render_streaming_assistant_shell;
 use assistant_card::{AssistantMessageParams, render_assistant_message};
 
 /// 单条消息项渲染参数。

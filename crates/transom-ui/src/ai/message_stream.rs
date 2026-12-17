@@ -64,7 +64,7 @@ impl EventEmitter<MessageStreamEvent> for MessageStreamView {}
 
 impl MessageStreamView {
     pub(in crate::app::ai) fn new(cx: &mut Context<Self>) -> Self {
-        let streaming_tail = cx.new(|_| StreamingTailView::new());
+        let streaming_tail = cx.new(StreamingTailView::new);
         let pending_reply = cx.new(|_| PendingReplyView::new());
         Self {
             model: MessageStreamModel::default(),

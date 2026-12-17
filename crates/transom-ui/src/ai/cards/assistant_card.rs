@@ -13,6 +13,7 @@ use super::{ChatItemCallbacks, ChatItemRenderParams, copy_icon_and_tip};
 use crate::app::ai::markdown_blocks::{
     MarkdownRenderParams, MarkdownSegment, render_markdown_content,
 };
+use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
 /// 助手文本消息渲染参数。
@@ -52,37 +53,15 @@ pub(super) fn render_assistant_message(
         p,
         callbacks: &callbacks.code,
     });
+    if streaming {
+        return render_streaming_assistant_shell(content, show_streaming_hint, p);
+    }
     let mut col = v_flex()
         .w_full()
         .py(rems(space::XS))
         .gap(rems(space::XS))
         .child(content);
-
-    if streaming && show_streaming_hint {
-        col = col.child(
-            h_flex()
-                .pt(px(4.0))
-                .gap(px(6.0))
-                .items_center()
-                .child(
-                    div()
-                        .w(px(14.0))
-                        .h(px(14.0))
-                        .rounded_full()
-                        .bg(p.tone.primary_subtle)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(Spinner::new().small().color(p.primary)),
-                )
-                .child(
-                    div()
-                        .text_size(rems(typography::CAPTION))
-                        .text_color(p.text.muted)
-                        .child(rust_i18n::t!("ai.streaming_code").to_string()),
-                ),
-        );
-    } else {
+    {
         let mut meta_bar = h_flex().gap(px(8.0)).items_center();
         if show_model_meta && let Some(m) = model {
             meta_bar = meta_bar.child(
@@ -132,6 +111,45 @@ pub(super) fn render_assistant_message(
                         .on_click(move |_, w, cx| {
                             on_copy(copy_key.clone(), full_text.clone(), w, cx);
                         }),
+                ),
+        );
+    }
+    col.into_any_element()
+}
+
+/// 用独立内容子视图装配流式助手回复外壳与生成中提示。
+pub(in crate::app::ai) fn render_streaming_assistant_shell(
+    content: AnyElement,
+    show_hint: bool,
+    p: &Palette,
+) -> AnyElement {
+    let mut col = v_flex()
+        .w_full()
+        .py(rems(space::XS))
+        .gap(rems(space::XS))
+        .child(content);
+    if show_hint {
+        col = col.child(
+            h_flex()
+                .pt(px(4.0))
+                .gap(px(6.0))
+                .items_center()
+                .child(
+                    div()
+                        .w(px(14.0))
+                        .h(px(14.0))
+                        .rounded_full()
+                        .bg(p.tone.primary_subtle)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(Spinner::new().small().color(p.primary)),
+                )
+                .child(
+                    div()
+                        .text_size(rems(typography::CAPTION))
+                        .text_color(p.text.muted)
+                        .child(rust_i18n::t!("ai.streaming_code").to_string()),
                 ),
         );
     }

@@ -10,10 +10,13 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
-use super::cards::{ChatItemCallbacks, ChatItemRenderParams, render_chat_item};
+use super::cards::{
+    ChatItemCallbacks, ChatItemRenderParams, render_chat_item, render_streaming_assistant_shell,
+};
 use super::markdown_blocks::{CodeBlockCallbacks, StreamingMarkdownCache};
 use super::message_stream_types::MessageStreamEvent;
 use super::state::UiChatItem;
+use super::streaming_markdown::StreamingMarkdownView;
 use crate::palette::Palette;
 use crate::theme::tokens::space;
 
@@ -25,10 +28,11 @@ pub(in crate::app::ai) struct StreamingTailView {
     has_active_terminal: bool,
     callbacks: Option<ChatItemCallbacks>,
     show_streaming_hint: bool,
+    streaming_markdown: Entity<StreamingMarkdownView>,
 }
 
 impl StreamingTailView {
-    pub(in crate::app::ai) fn new() -> Self {
+    pub(in crate::app::ai) fn new(cx: &mut Context<Self>) -> Self {
         Self {
             item: None,
             after_work_group: false,
@@ -36,6 +40,7 @@ impl StreamingTailView {
             has_active_terminal: false,
             callbacks: None,
             show_streaming_hint: true,
+            streaming_markdown: cx.new(|_| StreamingMarkdownView::new()),
         }
     }
 
@@ -85,11 +90,40 @@ impl StreamingTailView {
         self.copied_key = copied_key;
         self.has_active_terminal = has_active_terminal;
         self.callbacks = Some(callbacks);
+        self.sync_markdown(cx);
         cx.notify();
+    }
+
+    /// 将当前流式助手文本分段与元数据同步到块级 Markdown 子视图。
+    fn sync_markdown(&self, cx: &mut Context<Self>) {
+        let Some(UiChatItem::AssistantText {
+            id,
+            streaming: true,
+            cached_segments: Some(cache),
+            ..
+        }) = &self.item
+        else {
+            return;
+        };
+        let Some(callbacks) = &self.callbacks else {
+            return;
+        };
+        self.streaming_markdown.update(cx, |view, cx| {
+            view.sync(
+                id.clone(),
+                cache.as_slice(),
+                self.copied_key.clone(),
+                self.has_active_terminal,
+                callbacks.code.clone(),
+                cx,
+            );
+        });
     }
 
     /// 清空末尾流式条目（流式结束或切换会话时调用）。
     pub(in crate::app::ai) fn clear(&mut self, cx: &mut Context<Self>) {
+        self.streaming_markdown
+            .update(cx, |view, cx| view.clear(cx));
         if self.item.is_some() {
             self.item = None;
             cx.notify();
@@ -128,6 +162,7 @@ impl StreamingTailView {
             }
             return false;
         }
+        let markdown = self.streaming_markdown.clone();
         if let Some(UiChatItem::AssistantText {
             text,
             streaming: true,
@@ -136,10 +171,10 @@ impl StreamingTailView {
         }) = self.item.as_mut()
         {
             text.push_str(delta);
-            cached_segments
-                .get_or_insert_with(StreamingMarkdownCache::default)
-                .update(text);
-            cx.notify();
+            let cache = cached_segments.get_or_insert_with(StreamingMarkdownCache::default);
+            cache.update(text);
+            let segments = cache.as_slice();
+            markdown.update(cx, |view, cx| view.update_segments(segments, cx));
             return true;
         }
         false
@@ -155,21 +190,35 @@ impl Render for StreamingTailView {
             return div().into_any_element();
         };
         let p = Palette::from(cx);
-        let el = render_chat_item(
-            ChatItemRenderParams {
-                item,
-                expanded: false,
-                full_output_expanded: false,
-                copied_key: self.copied_key.as_deref(),
-                has_active_terminal: self.has_active_terminal,
-                now: chrono::Utc::now(),
-                subagent_task: None,
-                show_streaming_hint: self.show_streaming_hint,
-                show_model_meta: true,
-                p: &p,
-            },
-            callbacks,
-        );
+        let el: AnyElement = if matches!(
+            item,
+            UiChatItem::AssistantText {
+                streaming: true,
+                ..
+            }
+        ) {
+            render_streaming_assistant_shell(
+                self.streaming_markdown.clone().into_any_element(),
+                self.show_streaming_hint,
+                &p,
+            )
+        } else {
+            render_chat_item(
+                ChatItemRenderParams {
+                    item,
+                    expanded: false,
+                    full_output_expanded: false,
+                    copied_key: self.copied_key.as_deref(),
+                    has_active_terminal: self.has_active_terminal,
+                    now: chrono::Utc::now(),
+                    subagent_task: None,
+                    show_streaming_hint: self.show_streaming_hint,
+                    show_model_meta: true,
+                    p: &p,
+                },
+                callbacks,
+            )
+        };
         if self.after_work_group {
             div().w_full().pt(px(4.0)).child(el).into_any_element()
         } else if matches!(item, UiChatItem::UserText { .. }) {

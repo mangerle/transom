@@ -166,33 +166,45 @@ pub(in crate::app::ai) fn render_markdown_content(params: MarkdownRenderParams<'
     if segments.is_empty() {
         return div().into_any_element();
     }
-    let md_style = cached_markdown_style(params.p);
     let mut col = v_flex().w_full().gap(rems(space::SM));
     for (idx, seg) in segments.iter().enumerate() {
-        match seg {
-            MarkdownSegment::Prose(prose) => {
-                let tv = TextView::markdown(
-                    SharedString::from(format!("ai-md-{}-{idx}", params.msg_id)),
-                    prose.clone(),
-                )
-                .style(md_style.clone())
-                .selectable(true);
-                col = col.child(div().w_full().line_height(relative(1.62)).child(tv));
-            }
-            MarkdownSegment::CodeBlock {
-                lang,
-                code,
-                unclosed,
-            } => {
-                col = col.child(crate::app::ai::markdown_code_card::render_code_card(
-                    &params,
-                    idx,
-                    lang.as_deref(),
-                    code,
-                    *unclosed,
-                ));
-            }
-        }
+        col = col.child(render_markdown_segment(&params, idx, seg));
     }
     col.into_any_element()
+}
+
+/// 渲染单个已解析的 Markdown 分段，供完整消息与流式块级缓存共用。
+pub(in crate::app::ai) fn render_markdown_segment(
+    params: &MarkdownRenderParams<'_>,
+    idx: usize,
+    segment: &MarkdownSegment,
+) -> AnyElement {
+    let p = params.p;
+    match segment {
+        MarkdownSegment::Prose(prose) => {
+            let md_style = cached_markdown_style(p);
+            let tv = TextView::markdown(
+                SharedString::from(format!("ai-md-{}-{idx}", params.msg_id)),
+                prose.clone(),
+            )
+            .style(md_style)
+            .selectable(true);
+            div()
+                .w_full()
+                .line_height(relative(1.62))
+                .child(tv)
+                .into_any_element()
+        }
+        MarkdownSegment::CodeBlock {
+            lang,
+            code,
+            unclosed,
+        } => crate::app::ai::markdown_code_card::render_code_card(
+            params,
+            idx,
+            lang.as_deref(),
+            code,
+            *unclosed,
+        ),
+    }
 }
