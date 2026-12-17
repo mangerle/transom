@@ -17,8 +17,8 @@ mod git;
 
 pub use ai::{
     AcpCapabilities, AcpConfigOption, AcpSelectOption, AiAppEvent, AiApprovalDecision,
-    AiApprovalDto, AiCommand, AiContextBreakdownDto, AiGoal, AiGoalDraft, AiGoalLink,
-    AiGoalLinkKind, AiGoalStatus, AiGoalStopReason, AiGoalSummary, AiGoalTimelineEvent,
+    AiApprovalDto, AiCommand, AiContextBreakdownDto, AiContextUsageSource, AiGoal, AiGoalDraft,
+    AiGoalLink, AiGoalLinkKind, AiGoalStatus, AiGoalStopReason, AiGoalSummary, AiGoalTimelineEvent,
     AiGoalTimelineKind, AiHostTargetDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto,
     AiPlanStepDto, AiPlanStepStatus, AiPromptRequest, AiPromptTargetKind,
     AiProviderCredentialMutation, AiRunStage, AiRunState, AiRunStateMachine,

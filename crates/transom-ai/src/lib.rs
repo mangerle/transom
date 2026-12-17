@@ -52,7 +52,8 @@ pub use config::{
     new_provider_id, provider_from_preset, provider_model_id,
 };
 pub use context_budget::{
-    ContextBudgetTracker, build_local_compaction_summary, compute_context_breakdown,
+    AcpContextSeed, ContextBudgetTracker, ContextTurnUsage, IMAGE_TOKEN_ESTIMATE, RigContextSeed,
+    build_local_compaction_summary,
 };
 pub use discovery::{
     ConnectionTestResult, DiscoveredModel, discover_models, infer_context_window,
@@ -86,7 +87,8 @@ pub use policy::{
 pub use redact::redact_secrets_for_model;
 pub use runner::{
     AgentEvent, ApprovalRequest, EVENT_CHANNEL_CAPACITY, HandoffRequest, RunInput, TurnOutput,
-    build_run_preamble, run, run_with_model, run_with_model_factory,
+    build_run_preamble, context_budget_for_run, measure_preamble_breakdown, run, run_with_model,
+    run_with_model_factory,
 };
 pub use runner_single::{
     generate_inline_command, generate_inline_command_with_cancel, summarize_for_compaction,

@@ -422,6 +422,7 @@ fn read_resource_detail(
                 "args": agent.args,
                 "enabled": agent.enabled,
                 "default_model": agent.default_model,
+                "context_window": agent.context_window,
                 "install_command": agent.install_command,
                 "capabilities": agent.capabilities,
                 "config_options": agent.config_options,

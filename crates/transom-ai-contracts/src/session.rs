@@ -84,6 +84,9 @@ pub struct TurnUsageRecord {
     pub model_duration_ms: u64,
     #[serde(default)]
     pub ttft_ms: Option<u64>,
+    /// 本轮结束时的上下文占用 Token（用于重开历史会话后保持统计一致）。
+    #[serde(default)]
+    pub context_tokens: Option<u32>,
 }
 
 /// 会话条目的具体载荷类型。

@@ -43,6 +43,7 @@ pub(super) async fn handle_turn_end(
                     output_tokens: turn.output_tokens,
                     model_duration_ms: turn.model_duration_ms,
                     ttft_ms: turn.ttft_ms,
+                    context_tokens: None,
                 }),
             },
         );
@@ -51,9 +52,29 @@ pub(super) async fn handle_turn_end(
         ctx.budget_tracker.record_entry(&entry);
         to_append.push(entry);
     }
+    let breakdown = ctx
+        .budget_tracker
+        .finalize_turn(transom_ai::ContextTurnUsage {
+            input_tokens: turn.input_tokens,
+            output_tokens: turn.output_tokens,
+            usage_reported: turn.usage_reported,
+        });
+    if let Some(entry) = to_append.iter_mut().rev().find(|entry| {
+        matches!(
+            &entry.kind,
+            SessionEntryKind::Message {
+                role: ChatRole::Assistant,
+                ..
+            }
+        )
+    }) && let SessionEntryKind::Message {
+        usage: Some(usage), ..
+    } = &mut entry.kind
+    {
+        usage.context_tokens = Some(breakdown.used_tokens);
+    }
     let added = turn.input_tokens.saturating_add(turn.output_tokens);
     let (today_tokens, month_tokens) = ctx.recorder.append_turn(to_append, added).await?;
-    let breakdown = ctx.budget_tracker.snapshot();
     let metrics = AiTurnMetricsDto {
         input_tokens: turn.input_tokens,
         cached_input_tokens: turn.cached_input_tokens,

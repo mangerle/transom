@@ -168,6 +168,8 @@ impl AgentHook for Gate {
             .map(|(s, f)| f.saturating_duration_since(s).as_millis() as u64);
         let elapsed = first_delta.map(|start| start.elapsed());
         let tokens_per_sec = compute_tokens_per_sec(event.usage.output_tokens, elapsed);
+        let usage_reported =
+            event.usage.input_tokens.is_some() && event.usage.output_tokens.is_some();
         let input_tokens = event.usage.input_tokens.unwrap_or(0);
         let cached_input_tokens = event.usage.cached_input_tokens.unwrap_or(0);
         let output_tokens = event.usage.output_tokens.unwrap_or(0);
@@ -183,6 +185,7 @@ impl AgentHook for Gate {
                 output_tokens,
                 model_duration_ms,
                 ttft_ms,
+                usage_reported,
             }))
             .await
             .is_err()

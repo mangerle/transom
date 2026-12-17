@@ -82,6 +82,8 @@ pub struct TurnOutput {
     pub output_tokens: u64,
     pub model_duration_ms: u64,
     pub ttft_ms: Option<u64>,
+    /// 供应商是否同时上报了本轮输入与输出 Token（用于上下文统计校准）。
+    pub usage_reported: bool,
 }
 
 /// 待用户确认的审批请求。
@@ -221,6 +223,28 @@ fn prepare_initial_history<'a>(
     }
 }
 
+/// 按本次运行真正采用的压缩后历史与系统提示词构造上下文占用账本。
+///
+/// 与 `run_with_model_factory` 共用同一套 `prepare_initial_history` / preamble 组装
+/// 逻辑，保证统计依据与实际发送上下文一致（413 激进重试后 continue 使用同一账本，
+/// 总量仍由供应商用量校准）。
+pub fn context_budget_for_run(
+    input: &RunInput,
+    tools_tokens: u32,
+) -> crate::context_budget::ContextBudgetTracker {
+    let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
+    let (history, ws_markdown) = prepare_initial_history(input, &working_state, 8, 800);
+    let (system_tokens, memory_tokens) = measure_preamble_breakdown(input, ws_markdown.as_deref());
+    crate::context_budget::ContextBudgetTracker::new_rig(crate::context_budget::RigContextSeed {
+        system_tokens,
+        memory_tokens,
+        tools_tokens,
+        context_window: input.target.context_window,
+        history: history.as_ref(),
+        prompt_images: input.images_base64.len(),
+    })
+}
+
 /// 启动一次多轮流式 Agent 运行（可注入自定义/Mock [`DynModel`] 供单测使用）。
 pub async fn run_with_model(model: DynModel<Completion>, input: RunInput) -> Result<(), AiError> {
     let working_state = SessionWorkingState::from_history(&input.history_branch, &input.prompt);
@@ -283,6 +307,14 @@ pub async fn run_with_model_factory(
 
 /// 根据 [`RunInput`] 与可选的压缩工作状态构造完整的系统提示词（preamble）。
 pub fn build_run_preamble(input: &RunInput, working_state_md: Option<&str>) -> String {
+    build_run_preamble_with_memory(input, working_state_md, &input.memory)
+}
+
+fn build_run_preamble_with_memory(
+    input: &RunInput,
+    working_state_md: Option<&str>,
+    memory: &MemorySnapshot,
+) -> String {
     let bulk_ctxs: Vec<SessionPromptContext> = input
         .tool_ctx
         .bulk_hosts
@@ -300,7 +332,7 @@ pub fn build_run_preamble(input: &RunInput, working_state_md: Option<&str>) -> S
             .locked_session
             .as_ref()
             .map(|s| &s.prompt_ctx),
-        &input.memory,
+        memory,
         input.active_skill_prompt.as_deref(),
         &PreambleExtra {
             working_state: working_state_md,
@@ -312,6 +344,17 @@ pub fn build_run_preamble(input: &RunInput, working_state_md: Option<&str>) -> S
             scope: Some(&input.tool_ctx.scope),
         },
     )
+}
+
+/// 返回系统提示词与记忆段各自的估算 Token（系统段不含记忆内容及其标题开销）。
+pub fn measure_preamble_breakdown(input: &RunInput, working_state_md: Option<&str>) -> (u32, u32) {
+    let full = build_run_preamble(input, working_state_md);
+    let without_memory =
+        build_run_preamble_with_memory(input, working_state_md, &MemorySnapshot::default());
+    let system_tokens = crate::compaction::estimate_tokens(&without_memory);
+    let total_tokens = crate::compaction::estimate_tokens(&full);
+    let memory_tokens = total_tokens.saturating_sub(system_tokens);
+    (system_tokens, memory_tokens)
 }
 
 async fn run_attempt(

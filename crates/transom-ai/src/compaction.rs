@@ -23,6 +23,9 @@ pub const DEFAULT_TOOL_OUTPUT_LIMIT: usize = 8_000;
 /// 触发上下文压缩的窗口占用比例阈值（75%）。
 pub const COMPACTION_RATIO_THRESHOLD: f32 = 0.75;
 
+/// 历史工具记录回放给模型时的最大字符数（与实际上下文组装共用同一上限）。
+pub const HISTORY_TOOL_OUTPUT_CHAR_LIMIT: usize = 1_500;
+
 static ANSI_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]").expect("ANSI 正则表达式必须合法"));
 
@@ -74,11 +77,7 @@ pub fn truncate_tool_output(raw: &str, max_chars: usize) -> String {
     clip_head_tail(&cleaned, max_chars)
 }
 
-/// 估算一组文本的粗略 Token 数量（中英文混合按约 3 字符 = 1 Token 保守估算）。
-pub fn estimate_tokens(text: &str) -> u32 {
-    let chars = text.chars().count();
-    (chars / 3).saturating_add(1) as u32
-}
+pub use transom_ai_contracts::estimate_tokens;
 
 /// 判断当前分支上下文是否达到需要压缩摘要的阈值。
 pub fn needs_compaction(entries: &[&SessionEntry], context_window: u32) -> bool {
@@ -141,7 +140,7 @@ pub fn extract_turn_pairs(entries: &[&SessionEntry]) -> Vec<(ChatRole, String)> 
                 ..
             } => {
                 let status = if *ok { "成功" } else { "失败" };
-                let clipped = truncate_tool_output(output, 1_500);
+                let clipped = truncate_tool_output(output, HISTORY_TOOL_OUTPUT_CHAR_LIMIT);
                 turns.push((
                     ChatRole::Assistant,
                     format!("[工具记录 {tool_name} ({status})]\n请求: {summary}\n输出:\n{clipped}"),

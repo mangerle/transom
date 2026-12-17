@@ -7,8 +7,15 @@ use crate::config::{ModelConfig, ProviderConfig, ProviderProtocol, provider_mode
 use crate::thinking::ThinkingEffort;
 use crate::thinking::ThinkingSwitch;
 
+/// ACP 外部 Agent 未配置时的默认上下文窗口。
+pub const DEFAULT_ACP_CONTEXT_WINDOW: u32 = 128_000;
+
+fn default_acp_context_window() -> u32 {
+    DEFAULT_ACP_CONTEXT_WINDOW
+}
+
 /// 外部 ACP（Agent Client Protocol）编程助手配置。
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AcpAgentConfig {
     #[serde(default)]
     pub id: String,
@@ -33,8 +40,30 @@ pub struct AcpAgentConfig {
     /// ACP 动态推理等级/思考选项的当前选择值。
     #[serde(default)]
     pub default_effort: Option<String>,
+    /// 外部 Agent 的上下文窗口 Token 上限，用于上下文占用统计。
+    #[serde(default = "default_acp_context_window")]
+    pub context_window: u32,
     #[serde(default)]
     pub enabled: bool,
+}
+
+impl Default for AcpAgentConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            command: String::new(),
+            args: Vec::new(),
+            install_command: String::new(),
+            default_model: String::new(),
+            available_models: Vec::new(),
+            capabilities: AcpCapabilities::default(),
+            config_options: Vec::new(),
+            default_effort: None,
+            context_window: DEFAULT_ACP_CONTEXT_WINDOW,
+            enabled: false,
+        }
+    }
 }
 
 /// 返回常见外部 ACP Coding Agent 的开箱即用预设。

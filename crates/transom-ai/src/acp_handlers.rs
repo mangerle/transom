@@ -413,30 +413,31 @@ pub(crate) async fn finalize_acp_turn(
     let ttft_ms = state
         .first_delta
         .map(|f| f.saturating_duration_since(state.turn_started).as_millis() as u64);
-    let est_in = ((input.prompt.chars().count() as u64) / 3).max(1);
-    let est_out = (((state.text_buf.chars().count() + state.reasoning_buf.chars().count()) as u64)
-        / 3)
+    let est_in = u64::from(crate::compaction::estimate_tokens(&input.prompt)).max(1);
+    let est_out = u64::from(crate::compaction::estimate_tokens(&format!(
+        "{}{}",
+        state.text_buf, state.reasoning_buf
+    )))
     .max(1);
-    let (input_tokens, cached_input_tokens, output_tokens) = match state.usage_result {
-        Some(ref u) => {
-            let i = u
-                .get("inputTokens")
-                .or_else(|| u.get("input_tokens"))
-                .and_then(Value::as_u64)
-                .unwrap_or(est_in);
-            let c = u
-                .get("cachedReadTokens")
-                .or_else(|| u.get("cached_input_tokens"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            let o = u
-                .get("outputTokens")
-                .or_else(|| u.get("output_tokens"))
-                .and_then(Value::as_u64)
-                .unwrap_or(est_out);
-            (i, c, o)
-        }
-        None => (est_in, 0, est_out),
+    let reported = state.usage_result.as_ref().and_then(|usage| {
+        let input = usage
+            .get("inputTokens")
+            .or_else(|| usage.get("input_tokens"))
+            .and_then(Value::as_u64)?;
+        let output = usage
+            .get("outputTokens")
+            .or_else(|| usage.get("output_tokens"))
+            .and_then(Value::as_u64)?;
+        let cached = usage
+            .get("cachedReadTokens")
+            .or_else(|| usage.get("cached_input_tokens"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        Some((input, cached, output))
+    });
+    let (input_tokens, cached_input_tokens, output_tokens, usage_reported) = match reported {
+        Some((input, cached, output)) => (input, cached, output, true),
+        None => (est_in, 0, est_out, false),
     };
     let stream_secs = state
         .first_delta
@@ -455,6 +456,7 @@ pub(crate) async fn finalize_acp_turn(
             output_tokens,
             model_duration_ms,
             ttft_ms,
+            usage_reported,
         }))
         .await
         .map_err(|_| acp_event_receiver_closed(input))?;

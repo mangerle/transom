@@ -14,6 +14,7 @@ pub mod checkpoint;
 pub mod choices;
 pub mod config;
 pub mod config_presets;
+pub mod context_usage;
 pub mod error;
 pub mod exec_policy;
 pub mod hooks;
@@ -47,6 +48,7 @@ pub use config::{
     ProviderPreset, ProviderProtocol, RunningMessageBehavior, default_acp_presets, new_provider_id,
     provider_from_preset, provider_model_id,
 };
+pub use context_usage::estimate_tokens;
 pub use error::{AiError, ToolError};
 pub use exec_policy::{
     ChainEvalResult, ExecPolicyAction, ExecPolicyRule, evaluate_command_chain,

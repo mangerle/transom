@@ -470,17 +470,8 @@ pub(super) async fn start_ai_run(
         cancel: cancel.clone(),
         steer_queue,
     };
-    let preamble_preview = transom_ai::build_run_preamble(&input, None);
     let tools_tokens = transom_ai::estimate_tool_schema_tokens(&input.tool_ctx);
-
-    let history_refs: Vec<&SessionEntry> = input.history_branch.iter().collect();
-    let budget_tracker = transom_ai::ContextBudgetTracker::new(
-        &preamble_preview,
-        &memory,
-        &history_refs,
-        tools_tokens,
-        target.context_window,
-    );
+    let budget_tracker = transom_ai::context_budget_for_run(&input, tools_tokens);
 
     let pump_ctx = PumpContext {
         run_id: req.run_id,

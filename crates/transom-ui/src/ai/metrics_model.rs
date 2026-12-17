@@ -1,6 +1,6 @@
 //! AI 会话统计、Token 用量与上下文占用模型及格式化辅助函数。
 
-use transom_ai_contracts::{ChatRole, SessionEntry, SessionEntryKind};
+use transom_ai_contracts::{ChatRole, SessionEntry, SessionEntryKind, estimate_tokens};
 use transom_core::AiTurnMetricsDto;
 
 /// 当前会话及今日/本月的实时推理指标。
@@ -39,7 +39,7 @@ impl AiSessionMetrics {
     /// 从持久化的 JSONL 历史条目恢复会话级推理指标（兼容无 `usage` 的旧会话）。
     pub(crate) fn restore_from_entries(&mut self, entries: &[SessionEntry]) {
         self.reset_session();
-        let mut fallback_chars = 0usize;
+        let mut fallback_tokens = 0u64;
         for entry in entries {
             match &entry.kind {
                 SessionEntryKind::Message {
@@ -49,7 +49,8 @@ impl AiSessionMetrics {
                     usage,
                     ..
                 } => {
-                    fallback_chars = fallback_chars.saturating_add(text.chars().count());
+                    fallback_tokens =
+                        fallback_tokens.saturating_add(u64::from(estimate_tokens(text)));
                     match role {
                         ChatRole::User => {
                             self.turns = self.turns.saturating_add(1);
@@ -73,16 +74,23 @@ impl AiSessionMetrics {
                                     self.ttft_ms_sum = self.ttft_ms_sum.saturating_add(ttft);
                                     self.ttft_samples = self.ttft_samples.saturating_add(1);
                                 }
-                                let turn_ctx = u.input_tokens.saturating_add(u.output_tokens);
-                                if turn_ctx > 0 {
-                                    self.last_context_tokens = turn_ctx;
+                                if let Some(context_tokens) = u.context_tokens {
+                                    if context_tokens > 0 {
+                                        self.last_context_tokens = u64::from(context_tokens);
+                                    }
+                                } else {
+                                    let turn_ctx = u.input_tokens.saturating_add(u.output_tokens);
+                                    if turn_ctx > 0 {
+                                        self.last_context_tokens = turn_ctx;
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 SessionEntryKind::Reasoning { text } => {
-                    fallback_chars = fallback_chars.saturating_add(text.chars().count());
+                    fallback_tokens =
+                        fallback_tokens.saturating_add(u64::from(estimate_tokens(text)));
                 }
                 SessionEntryKind::ToolRecord {
                     summary,
@@ -92,21 +100,25 @@ impl AiSessionMetrics {
                 } => {
                     self.steps = self.steps.saturating_add(1);
                     self.tool_duration_ms = self.tool_duration_ms.saturating_add(*duration_ms);
-                    fallback_chars = fallback_chars
-                        .saturating_add(summary.chars().count())
-                        .saturating_add(output.chars().count());
+                    fallback_tokens = fallback_tokens
+                        .saturating_add(u64::from(estimate_tokens(summary)))
+                        .saturating_add(u64::from(estimate_tokens(output)));
                 }
                 SessionEntryKind::Compaction { summary, .. } => {
-                    fallback_chars = fallback_chars.saturating_add(summary.chars().count());
+                    fallback_tokens =
+                        fallback_tokens.saturating_add(u64::from(estimate_tokens(summary)));
                 }
-                SessionEntryKind::Header { .. }
-                | SessionEntryKind::Attachment { .. }
-                | SessionEntryKind::AuditNotice { .. } => {}
+                SessionEntryKind::Attachment { content, .. } => {
+                    fallback_tokens =
+                        fallback_tokens.saturating_add(u64::from(estimate_tokens(content)));
+                }
+                SessionEntryKind::Header { .. } | SessionEntryKind::AuditNotice { .. } => {}
             }
         }
-        // 兼容老版本未记录 usage 的历史会话：按字符数粗略估算上下文占用，避免重开后显示 0%。
-        if self.last_context_tokens == 0 && fallback_chars > 0 {
-            self.last_context_tokens = ((fallback_chars / 3).max(1)) as u64;
+        // 兼容老版本未记录 usage 与 context_tokens 的历史会话：使用跨层共享估算器，
+        // 避免重开后显示 0% 或与本地估算口径不一致。
+        if self.last_context_tokens == 0 && fallback_tokens > 0 {
+            self.last_context_tokens = fallback_tokens;
         }
     }
 
@@ -125,15 +137,17 @@ impl AiSessionMetrics {
             .cached_input_tokens
             .saturating_add(dto.cached_input_tokens);
         self.output_tokens = self.output_tokens.saturating_add(dto.output_tokens);
-        let turn_ctx = dto.input_tokens.saturating_add(dto.output_tokens);
-        if turn_ctx > 0 {
-            self.last_context_tokens = turn_ctx;
+        if let Some(breakdown) = &dto.context_breakdown {
+            self.last_context_tokens = u64::from(breakdown.used_tokens);
+            self.last_breakdown = Some(breakdown.clone());
+        } else {
+            let turn_ctx = dto.input_tokens.saturating_add(dto.output_tokens);
+            if turn_ctx > 0 {
+                self.last_context_tokens = turn_ctx;
+            }
         }
         self.today_tokens = dto.today_tokens;
         self.month_tokens = dto.month_tokens;
-        if dto.context_breakdown.is_some() {
-            self.last_breakdown = dto.context_breakdown.clone();
-        }
     }
 
     pub(crate) fn total_tokens(&self) -> u64 {
@@ -283,6 +297,7 @@ mod tests {
                         output_tokens: 1_000,
                         model_duration_ms: 1_600,
                         ttft_ms: Some(240),
+                        context_tokens: None,
                     }),
                 },
             ),
@@ -314,4 +329,39 @@ mod tests {
         assert_eq!(m.last_tps, Some(120.0));
         assert!(m.last_context_tokens > 0);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn provider_breakdown_is_authoritative_over_input_output_sum() {
+    use transom_core::{AiContextBreakdownDto, AiContextUsageSource};
+    let mut m = AiSessionMetrics::default();
+    m.record_turn(
+        None,
+        &AiTurnMetricsDto {
+            input_tokens: 1_000,
+            cached_input_tokens: 0,
+            output_tokens: 200,
+            model_duration_ms: 100,
+            ttft_ms: None,
+            today_tokens: 0,
+            month_tokens: 0,
+            context_breakdown: Some(AiContextBreakdownDto {
+                used_tokens: 1_350,
+                system_tokens: 200,
+                memory_tokens: 50,
+                tools_tokens: 300,
+                history_tokens: 700,
+                tool_output_tokens: 80,
+                image_tokens: 20,
+                other_tokens: 0,
+                context_window: 10_000,
+                source: AiContextUsageSource::ProviderCalibrated,
+            }),
+        },
+    );
+    assert_eq!(m.last_context_tokens, 1_350);
+    assert_eq!(m.context_percent(10_000), 13);
+    let breakdown = m.last_breakdown.as_ref().expect("应保存拆解");
+    assert_eq!(breakdown.component_sum(), breakdown.used_tokens);
 }

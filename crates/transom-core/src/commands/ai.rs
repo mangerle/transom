@@ -97,15 +97,48 @@ pub enum AiApprovalDecision {
     HandoffToTerminal,
 }
 
+/// 上下文统计数值的来源。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AiContextUsageSource {
+    /// 供应商未返回可靠 prompt 用量，全部由本地模型可见上下文估算。
+    #[default]
+    Estimated,
+    /// 总量来自供应商上报的 prompt + completion 用量，各构成占比按本地估算归一化。
+    ProviderCalibrated,
+}
+
 /// 上下文窗口的 Token 构成拆解。
+///
+/// 不变量：在有效统计中 `used_tokens` 等于下列各分项之和：
+/// `system_tokens + memory_tokens + tools_tokens + history_tokens + tool_output_tokens + image_tokens + other_tokens`。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AiContextBreakdownDto {
+    /// 当前上下文占用总量（供应商校准或本地模型可见估算）。
+    pub used_tokens: u32,
     pub system_tokens: u32,
     pub memory_tokens: u32,
     pub tools_tokens: u32,
     pub history_tokens: u32,
     pub tool_output_tokens: u32,
+    /// 当前请求携带的图片估算占用。
+    pub image_tokens: u32,
+    /// 无法拆分的模型模板或外部 Agent 上下文占用。
+    pub other_tokens: u32,
     pub context_window: u32,
+    pub source: AiContextUsageSource,
+}
+
+impl AiContextBreakdownDto {
+    /// 返回各分项 Token 之和。
+    pub fn component_sum(&self) -> u32 {
+        self.system_tokens
+            .saturating_add(self.memory_tokens)
+            .saturating_add(self.tools_tokens)
+            .saturating_add(self.history_tokens)
+            .saturating_add(self.tool_output_tokens)
+            .saturating_add(self.image_tokens)
+            .saturating_add(self.other_tokens)
+    }
 }
 
 /// 待确认的审批卡片摘要（由控制平面发给 UI）。

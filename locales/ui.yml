@@ -11597,6 +11597,18 @@ ai:
   resources_mcp_invalid:
     en: MCP server ID and command are required and must be unique.
     zh-CN: MCP Server 标识与启动命令必填且标识不能重复。
+  ctx_part_images:
+    en: Images
+    zh-CN: 图片
+  ctx_part_other:
+    en: Other / external context
+    zh-CN: 其他 / 外部上下文
+  ctx_source_provider:
+    en: Calibrated with provider-reported usage
+    zh-CN: 已按模型上报用量校准
+  ctx_source_estimated:
+    en: Estimated from model-visible context
+    zh-CN: 基于模型可见上下文估算
   status_banner_error:
     en: Run failed
     zh-CN: 运行出错

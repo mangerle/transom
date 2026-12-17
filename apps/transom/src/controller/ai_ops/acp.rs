@@ -261,6 +261,12 @@ pub(super) async fn start_acp_only_run(
         )
     });
     let agent_id = agent.id.clone();
+    let context_window = agent.context_window.max(1);
+    let budget_tracker = transom_ai::ContextBudgetTracker::new_acp(transom_ai::AcpContextSeed {
+        prompt: &effective_prompt,
+        image_count: images_base64.len(),
+        context_window,
+    });
     let input = AcpRunInput {
         agent,
         prompt: effective_prompt,
@@ -294,16 +300,7 @@ pub(super) async fn start_acp_only_run(
         resource_guard,
         title,
         hook_executor: None,
-        budget_tracker: {
-            let refs: Vec<&transom_ai::SessionEntry> = history_branch.iter().collect();
-            transom_ai::ContextBudgetTracker::new(
-                "",
-                &transom_ai::MemorySnapshot::default(),
-                &refs,
-                0,
-                128_000,
-            )
-        },
+        budget_tracker,
         current_turn_entry_id,
         acp_binding: Some(AcpBindingUpdate {
             agent_id,

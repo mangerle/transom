@@ -4,7 +4,7 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::*;
-use transom_core::AiContextBreakdownDto;
+use transom_core::{AiContextBreakdownDto, AiContextUsageSource};
 
 use crate::app::ai::metrics::format_with_commas;
 use crate::palette::Palette;
@@ -16,15 +16,9 @@ pub(in crate::app::ai) fn render_context_breakdown_section(
     p: &Palette,
     on_compact: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let total = breakdown
-        .system_tokens
-        .saturating_add(breakdown.memory_tokens)
-        .saturating_add(breakdown.tools_tokens)
-        .saturating_add(breakdown.history_tokens)
-        .saturating_add(breakdown.tool_output_tokens)
-        .max(1);
+    let total = breakdown.used_tokens.max(breakdown.component_sum()).max(1);
 
-    let items = [
+    let mut items = vec![
         (
             rust_i18n::t!("ai.ctx_part_system").to_string(),
             breakdown.system_tokens,
@@ -51,6 +45,20 @@ pub(in crate::app::ai) fn render_context_breakdown_section(
             p.danger.opacity(0.8),
         ),
     ];
+    if breakdown.image_tokens > 0 {
+        items.push((
+            rust_i18n::t!("ai.ctx_part_images").to_string(),
+            breakdown.image_tokens,
+            p.primary.opacity(0.7),
+        ));
+    }
+    if breakdown.other_tokens > 0 {
+        items.push((
+            rust_i18n::t!("ai.ctx_part_other").to_string(),
+            breakdown.other_tokens,
+            p.text.muted,
+        ));
+    }
 
     let mut seg_bar = h_flex()
         .w_full()
@@ -77,6 +85,19 @@ pub(in crate::app::ai) fn render_context_breakdown_section(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text.muted)
                 .child(rust_i18n::t!("ai.ctx_breakdown_title").to_string()),
+        )
+        .child(
+            div()
+                .text_size(rems(typography::CAPTION))
+                .text_color(p.text.disabled)
+                .child(match breakdown.source {
+                    AiContextUsageSource::ProviderCalibrated => {
+                        rust_i18n::t!("ai.ctx_source_provider").to_string()
+                    }
+                    AiContextUsageSource::Estimated => {
+                        rust_i18n::t!("ai.ctx_source_estimated").to_string()
+                    }
+                }),
         )
         .child(seg_bar);
 

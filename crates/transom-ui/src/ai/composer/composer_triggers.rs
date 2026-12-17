@@ -11,6 +11,9 @@ use crate::theme::tokens::typography;
 
 impl AiAssistantView {
     pub(in crate::app::ai) fn active_context_window(&self) -> u32 {
+        if let Some(agent) = self.active_acp_agent() {
+            return agent.context_window.max(1);
+        }
         self.state
             .config
             .settings
