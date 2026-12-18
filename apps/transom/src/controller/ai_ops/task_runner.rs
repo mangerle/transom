@@ -92,7 +92,6 @@ pub(in crate::controller) struct ManagedTaskStartSpec<'a> {
     pub(in crate::controller) parent_cancel: &'a CancellationToken,
     pub(in crate::controller) remote: Option<SshRemote>,
     pub(in crate::controller) source_call_id: Option<String>,
-    pub(in crate::controller) goal_id: Option<String>,
 }
 
 /// 控制平面托管任务注册表。
@@ -184,11 +183,10 @@ impl ManagedTaskRegistry {
             parent_cancel,
             remote,
             source_call_id: None,
-            goal_id: None,
         })
     }
 
-    /// 使用完整参数对象注册托管任务，支持归属会话长期目标与来源工具调用。
+    /// 使用完整参数对象注册托管任务，支持附带来源工具调用。
     ///
     /// # Errors
     ///
@@ -204,7 +202,6 @@ impl ManagedTaskRegistry {
             parent_cancel,
             remote,
             source_call_id,
-            goal_id,
         } = spec;
         let slot_permit = self.task_slots.clone().try_acquire_owned().map_err(|_| {
             ManagedTaskStartError::CapacityExceeded {
@@ -227,7 +224,6 @@ impl ManagedTaskRegistry {
         );
         let dto = AiManagedTaskDto {
             task_id: task_id.clone(),
-            goal_id,
             kind: kind.to_owned(),
             title: title.to_owned(),
             target_label: target_label.to_owned(),

@@ -123,7 +123,6 @@ pub(super) async fn enforce_decision(
             let dto = AiApprovalDto {
                 request_id: request_id.clone(),
                 run_generation: 0,
-                goal_id: None,
                 owner_run_id: "mcp-external".to_owned(),
                 conversation_id: None,
                 run_id: "mcp-external".to_owned(),

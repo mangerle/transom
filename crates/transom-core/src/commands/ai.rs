@@ -8,10 +8,6 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 pub use super::ai_acp::{AcpCapabilities, AcpConfigOption, AcpSelectOption};
-pub use super::ai_goal::{
-    AiGoal, AiGoalDraft, AiGoalLink, AiGoalLinkKind, AiGoalStatus, AiGoalStopReason, AiGoalSummary,
-    AiGoalTimelineEvent, AiGoalTimelineKind,
-};
 pub use super::ai_resources::{
     AiApprovalGrantDto, AiConversationResourceScope, AiResourceDiagnostic, AiResourceKind,
 };
@@ -48,9 +44,6 @@ pub struct AiManagedTaskDto {
     /// 关联的发起工具调用 ID（如 `delegate_task` 的 `call_id`），用于 UI 精确绑定。
     #[serde(default)]
     pub source_call_id: Option<String>,
-    /// 归属的会话长期目标 ID；未绑定目标或目标已清除时为空。
-    #[serde(default)]
-    pub goal_id: Option<String>,
 }
 
 /// UI 请求终端上下文的类型。
@@ -149,8 +142,6 @@ pub struct AiApprovalDto {
     pub request_id: String,
     /// 发起本次审批的运行世代；控制器拒绝旧世代迟到的审批响应。
     pub run_generation: u64,
-    /// 审批归属的会话长期目标 ID；无活跃目标时为空。
-    pub goal_id: Option<String>,
     /// 发起本次审批的工具运行 ID；子 Agent 使用父运行 ID 关联 UI。
     pub owner_run_id: String,
     /// 审批所属对话；外部 MCP 请求不绑定具体对话。
@@ -202,8 +193,6 @@ pub enum AiPromptTargetKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AiToolCardDto {
     pub conversation_id: String,
-    /// 工具调用归属的会话长期目标 ID；未绑定目标时为空。
-    pub goal_id: Option<String>,
     /// 产生该卡片的运行 ID；独立文件还原等非运行动作允许为空。
     pub run_id: String,
     /// 同一次工具调用的唯一标识（用于进行中卡片原地刷新）。
@@ -383,37 +372,6 @@ pub enum AiCommand {
         kind: AiResourceKind,
         id: String,
     },
-    /// 读取全部会话目标快照；`request_id` 用于界面匹配响应。
-    LoadGoals { request_id: String },
-    /// 为会话创建长期目标；已存在活跃/暂停目标时拒绝，终态目标可被新目标替换。
-    CreateGoal {
-        conversation_id: String,
-        draft: AiGoalDraft,
-    },
-    /// 编辑会话目标描述与预算限制。
-    UpdateGoal {
-        conversation_id: String,
-        draft: AiGoalDraft,
-    },
-    /// 暂停会话目标并冻结执行时长。
-    PauseGoal { conversation_id: String },
-    /// 恢复已暂停的会话目标。
-    ResumeGoal { conversation_id: String },
-    /// 将目标标记为已完成并生成汇总。
-    CompleteGoal { conversation_id: String },
-    /// 用户主动停止目标并生成汇总。
-    StopGoal { conversation_id: String },
-    /// 清除会话目标（删除目标及其汇总）。
-    ClearGoal { conversation_id: String },
-    /// 将运维目标或任务单关联到会话目标。
-    LinkGoalItem {
-        conversation_id: String,
-        kind: AiGoalLinkKind,
-        id: String,
-        title: String,
-    },
-    /// 移除会话目标的指定关联项。
-    UnlinkGoalItem { conversation_id: String, id: String },
     /// 读取控制平面当前 AI 配置快照；`request_id` 用于 UI 丢弃过期响应。
     LoadSettings { request_id: String },
     /// 持久化 AI 设置；`request_id` 用于 UI 匹配成功或失败确认。

@@ -265,9 +265,6 @@ impl AiPanelState {
                     })
             }
             AiAppEvent::RunStateProbed { .. }
-            | AiAppEvent::GoalUpdated { .. }
-            | AiAppEvent::GoalsLoaded { .. }
-            | AiAppEvent::GoalActionFailed { .. }
             | AiAppEvent::ConversationBranchSwitched { .. }
             | AiAppEvent::ConversationForked { .. }
             | AiAppEvent::ConversationForkFailed { .. }

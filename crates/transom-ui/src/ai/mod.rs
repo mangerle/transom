@@ -17,7 +17,6 @@ mod chrome_header;
 mod composer;
 mod drawers;
 mod empty_state;
-mod goal_actions;
 mod handoff_banner;
 mod handoff_render;
 mod history_actions;
@@ -58,8 +57,8 @@ use composer::{
     slash_menu,
 };
 use drawers::{
-    config_drawer, config_drawer_general, config_form, goal_drawer, memory_drawer, model_picker,
-    model_table, policy_hooks_drawer, resources_drawer, skills_drawer,
+    config_drawer, config_drawer_general, config_form, memory_drawer, model_picker, model_table,
+    policy_hooks_drawer, resources_drawer, skills_drawer,
 };
 use markdown::{
     blocks as markdown_blocks, code_card as markdown_code_card, links as markdown_links,
@@ -160,8 +159,6 @@ pub(crate) fn dispatch_ai_event(
 #[derive(Debug, Clone)]
 #[allow(clippy::enum_variant_names)]
 pub(crate) enum AiPanelEvent {
-    /// 请求收起右侧 AI 面板。
-    CloseRequested,
     /// 请求切换 AI 面板的展开模式（隐藏主工作区或恢复分栏）。
     ToggleExpandedRequested,
     /// 请求将执行过的命令保存为快捷命令（Snippet）。

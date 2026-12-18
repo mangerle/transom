@@ -10,7 +10,6 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (2, include_str!("0002_git_folders.sql")),
     (3, include_str!("0003_ai_conversation_view_state.sql")),
     (4, include_str!("0004_ai_run_journal.sql")),
-    (5, include_str!("0005_ai_goals.sql")),
     (6, include_str!("0006_ai_conversation_resources.sql")),
 ];
 

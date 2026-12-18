@@ -8,7 +8,6 @@
 mod audit;
 mod branch;
 mod checkpoint;
-mod goal;
 mod journal;
 mod knowledge;
 mod memory_usage;

@@ -22,7 +22,6 @@ impl AiAssistantView {
             .conversations
             .retain(|c| c.id != conv_id);
         self.state.conversation.view_states.remove(conv_id);
-        self.state.conversation.goals.remove(conv_id);
         if self.state.conversation.active_conversation_id.as_deref() == Some(conv_id) {
             self.clear_conversation(cx);
         }

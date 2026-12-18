@@ -12,7 +12,6 @@ use super::AiPanelEvent;
 use super::attachments::should_convert_paste_to_doc;
 use super::choice_card::{ChoiceCardState, init_choice_input};
 use super::config_form::ConfigFormState;
-use super::goal_drawer::GoalFormState;
 use super::memory_drawer::MemoryFormState;
 use super::message_stream::MessageStreamView;
 use super::message_stream_types::MessageStreamEvent;
@@ -34,7 +33,6 @@ pub(crate) struct AiAssistantView {
     pub(super) composer_input: Entity<TextareaState>,
     pub(super) approval_feedback_input: Entity<InputState>,
     pub(super) config_form: ConfigFormState,
-    pub(super) goal_form: GoalFormState,
     pub(super) resource_form: ResourceFormState,
     pub(super) memory_form: MemoryFormState,
     pub(super) last_composer_len: usize,
@@ -87,20 +85,12 @@ impl AiAssistantView {
             );
         }
 
-        let goals_request_id = uuid::Uuid::new_v4().to_string();
-        if let Err(err) = command_tx.try_send(AppCommand::Ai(Box::new(AiCommand::LoadGoals {
-            request_id: goals_request_id,
-        }))) {
-            log::warn!("发送加载会话目标请求失败: {err}");
-        }
-
         let composer_input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .submit_on_enter(true)
                 .placeholder(rust_i18n::t!("ai.composer_placeholder").to_string())
         });
         let (config_form, form_subs) = ConfigFormState::new(window, cx);
-        let goal_form = GoalFormState::new(window, cx);
         let resource_form = ResourceFormState::new(window, cx);
         let memory_form = MemoryFormState::new(&state.memory.global_markdown, window, cx);
         let approval_feedback_input = cx.new(|cx| {
@@ -295,7 +285,6 @@ impl AiAssistantView {
             composer_input,
             approval_feedback_input,
             config_form,
-            goal_form,
             resource_form,
             memory_form,
             last_composer_len: 0,
@@ -325,12 +314,14 @@ impl AiAssistantView {
         }
     }
 
-    /// 同步外壳的 AI 面板展开模式，供顶栏按钮切换图标与提示。
+    /// 同步外壳的 AI 面板展开模式，供顶栏按钮切换图标与提示，并同步隐藏欢迎页。
     pub(crate) fn set_panel_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
         if self.panel_expanded == expanded {
             return;
         }
         self.panel_expanded = expanded;
+        self.message_stream
+            .update(cx, |stream, cx| stream.set_panel_expanded(expanded, cx));
         cx.notify();
     }
 
@@ -426,7 +417,6 @@ impl Render for AiAssistantView {
             AiDrawerTab::Config => self.render_config_body(&p, cx),
             AiDrawerTab::Skills => self.skills_drawer.clone().into_any_element(),
             AiDrawerTab::Memory => self.render_memory_body(&p, cx),
-            AiDrawerTab::Goal => self.render_goal_body(&p, cx),
             AiDrawerTab::Resources => self.render_resources_body(&p, cx),
             AiDrawerTab::Chat => self.render_chat_body(&p, cx),
         };

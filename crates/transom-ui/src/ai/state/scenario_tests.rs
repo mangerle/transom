@@ -8,7 +8,6 @@ fn approval(run_id: &str) -> AiApprovalDto {
     AiApprovalDto {
         request_id: "approval-1".to_owned(),
         run_generation: 1,
-        goal_id: None,
         owner_run_id: run_id.to_owned(),
         conversation_id: Some("conv-1".to_owned()),
         run_id: run_id.to_owned(),
@@ -86,7 +85,6 @@ fn send_tool_approval_stop_and_failure_recovery_scenario() {
 
     let tool_running = AiToolCardDto {
         conversation_id: "conv-1".to_owned(),
-        goal_id: None,
         run_id: "run-1".to_owned(),
         call_id: "call-1".to_owned(),
         entry_id: None,
@@ -155,7 +153,7 @@ fn send_tool_approval_stop_and_failure_recovery_scenario() {
     let failed = AiAppEvent::RunFinished {
         run_id: "run-2".to_owned(),
         conversation_id: "conv-1".to_owned(),
-        error: Some("目标已暂停，请先恢复目标".to_owned()),
+        error: Some("运行已暂停，请先恢复运行".to_owned()),
         cancelled: false,
         paused: false,
     };
@@ -164,7 +162,7 @@ fn send_tool_approval_stop_and_failure_recovery_scenario() {
     assert!(!state.has_active_run());
     assert_eq!(
         state.view.status_error.as_deref(),
-        Some("目标已暂停，请先恢复目标")
+        Some("运行已暂停，请先恢复运行")
     );
 }
 

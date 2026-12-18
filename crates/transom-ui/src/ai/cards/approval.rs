@@ -68,19 +68,6 @@ pub(in crate::app::ai) fn render_approval_card(
                                 .text_color(accent)
                                 .child(approval.risk_label.clone()),
                         )
-                        .child(if approval.goal_id.is_some() {
-                            div()
-                                .px(rems(space::COMPACT))
-                                .py(rems(space::XXS))
-                                .rounded_full()
-                                .bg(p.secondary)
-                                .text_size(rems(typography::CAPTION))
-                                .text_color(p.text.muted)
-                                .child(rust_i18n::t!("ai.goal_title").to_string())
-                                .into_any_element()
-                        } else {
-                            div().into_any_element()
-                        })
                         .child(
                             div()
                                 .flex_1()

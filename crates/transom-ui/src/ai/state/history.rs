@@ -86,7 +86,6 @@ impl AiPanelState {
                     items.push(UiChatItem::ToolCard {
                         id: entry.id,
                         call_id: String::new(),
-                        goal_id: None,
                         running: false,
                         tool_name,
                         host_label: self

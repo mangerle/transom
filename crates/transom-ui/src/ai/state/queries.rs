@@ -1,7 +1,7 @@
 //! AI 面板状态纯查询辅助：目标查询、作用域解析与活动会话同步。
 
 use transom_ai_contracts::SessionScope;
-use transom_core::{AiContextBreakdownDto, AiGoal};
+use transom_core::AiContextBreakdownDto;
 
 use super::{ActiveAiSessionKind, AiConversationUiState, AiPanelState, AiTargetMode};
 
@@ -62,17 +62,6 @@ impl AiPanelState {
             self.conversation.metrics.apply_context_breakdown(breakdown);
         }
         self.run.active_stage = Some(transom_core::AiRunStage::Notice { text: summary });
-    }
-
-    /// 返回当前对话绑定的长期目标（若存在）。
-    pub(crate) fn active_goal(&self) -> Option<&AiGoal> {
-        let conversation_id = self.conversation.active_conversation_id.as_deref()?;
-        self.conversation.goals.get(conversation_id)
-    }
-
-    /// 返回指定对话绑定的长期目标（若存在）。
-    pub(crate) fn goal_for_conversation(&self, conversation_id: &str) -> Option<&AiGoal> {
-        self.conversation.goals.get(conversation_id)
     }
 
     /// 当前对话的作用域。

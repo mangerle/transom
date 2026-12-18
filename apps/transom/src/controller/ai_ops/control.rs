@@ -129,9 +129,6 @@ pub(in crate::controller) struct AiControlState {
     /// 反向 MCP Server 取消令牌与后台任务句柄。
     pub(in crate::controller) mcp_cancel: CancellationToken,
     pub(in crate::controller) mcp_task: Option<tokio::task::JoinHandle<()>>,
-    /// 会话目标预算守护任务的取消令牌与后台任务句柄。
-    pub(in crate::controller) goal_watchdog_cancel: CancellationToken,
-    pub(in crate::controller) goal_watchdog: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl AiControlState {
@@ -155,8 +152,6 @@ impl AiControlState {
             mcp_session_meta: HashMap::new(),
             mcp_cancel: CancellationToken::new(),
             mcp_task: None,
-            goal_watchdog_cancel: CancellationToken::new(),
-            goal_watchdog: None,
         }
     }
 
@@ -184,7 +179,6 @@ impl AiControlState {
     /// 取消所有 AI 与反向 MCP 工作，并限时等待后台任务回收。
     pub(in crate::controller) async fn shutdown(&mut self) {
         self.mcp_cancel.cancel();
-        super::goals::stop_goal_watchdog(&self.goal_watchdog_cancel, &mut self.goal_watchdog).await;
         self.managed_tasks.cancel_all();
         if let Some(task) = self.mcp_task.take()
             && tokio::time::timeout(Duration::from_secs(1), task)

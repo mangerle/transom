@@ -181,10 +181,6 @@ pub(crate) fn on_ai_panel_event(
     cx: &mut Context<crate::app::AppShell>,
 ) {
     match event {
-        AiPanelEvent::CloseRequested => {
-            state.features.ai_panel_open = false;
-            state.features.ai_panel_expanded = false;
-        }
         AiPanelEvent::ToggleExpandedRequested => {
             state.features.ai_panel_expanded = !state.features.ai_panel_expanded;
         }

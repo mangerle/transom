@@ -11,7 +11,7 @@ use transom_ai_contracts::{
     ThinkingEffort,
 };
 use transom_core::{
-    AiApprovalDto, AiApprovalGrantDto, AiConversationResourceScope, AiGoal, AiPlanDto,
+    AiApprovalDto, AiApprovalGrantDto, AiConversationResourceScope, AiPlanDto,
     AiResourceDiagnostic, SessionId, TabId,
 };
 
@@ -56,8 +56,6 @@ pub(crate) struct AiConversationUiState {
     pub(crate) memory_load_seq: u64,
     /// 各对话的阅读位置与卡片展开状态内存缓存（由 SQLite 持久化层跨启动恢复）。
     pub(crate) view_states: HashMap<String, ConversationViewState>,
-    /// 各对话的长期目标快照（按对话 ID 索引，独立于聊天消息流）。
-    pub(crate) goals: HashMap<String, AiGoal>,
     /// 当前对话的活动分支叶节点 ID。
     pub(crate) active_leaf_id: Option<String>,
     /// 当前对话可切换的分支列表。
@@ -100,7 +98,6 @@ impl Default for AiConversationUiState {
             load_seq: 0,
             memory_load_seq: 0,
             view_states: HashMap::new(),
-            goals: HashMap::new(),
             active_leaf_id: None,
             branches: Vec::new(),
             history_has_more: false,

@@ -199,7 +199,6 @@ fn build_run_preamble_with_memory(
         input.active_skill_prompt.as_deref(),
         &PreambleExtra {
             working_state: working_state_md,
-            goal_context: input.goal_context.as_deref(),
             bulk_hosts: &bulk_ctxs,
             response_language: input.response_language.as_deref(),
             available_skills: &input.available_skills,
@@ -281,7 +280,6 @@ mod tests {
             limits: RunLimits::default(),
             memory: Default::default(),
             active_skill_prompt: None,
-            goal_context: None,
             available_skills: Vec::new(),
             response_language: None,
             execution_mode: Arc::new(RwLock::new(ExecutionMode::Manual)),

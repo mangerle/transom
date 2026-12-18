@@ -32,8 +32,6 @@ pub(crate) use structs::{AiComposerUiState, AiConfigUiState, AiConversationUiSta
 
 #[cfg(test)]
 mod acp_probe_tests;
-#[cfg(test)]
-mod goal_tests;
 mod history;
 mod navigation;
 #[cfg(test)]
@@ -327,46 +325,6 @@ impl AiPanelState {
                 }
             }
             AiAppEvent::RunStateProbed { .. } => {}
-            AiAppEvent::GoalUpdated {
-                conversation_id,
-                goal,
-            } => {
-                if let Some(updated) = goal {
-                    let should_apply = self
-                        .conversation
-                        .goals
-                        .get(&conversation_id)
-                        .is_none_or(|existing| updated.revision >= existing.revision);
-                    if should_apply {
-                        self.conversation.goals.insert(conversation_id, updated);
-                    }
-                } else {
-                    self.conversation.goals.remove(&conversation_id);
-                }
-            }
-            AiAppEvent::GoalsLoaded { goals, error, .. } => {
-                if let Some(message) = error.filter(|text| !text.trim().is_empty()) {
-                    self.view.status_error = Some(message);
-                } else {
-                    self.conversation.goals.clear();
-                    for goal in goals {
-                        self.conversation
-                            .goals
-                            .insert(goal.conversation_id.clone(), goal);
-                    }
-                }
-            }
-            AiAppEvent::GoalActionFailed {
-                conversation_id,
-                error,
-            } => {
-                let relevant = conversation_id
-                    .as_deref()
-                    .is_none_or(|cid| self.conversation_is_current(cid));
-                if relevant {
-                    self.view.status_error = Some(error);
-                }
-            }
             AiAppEvent::ConversationBranchSwitched {
                 conversation_id,
                 error,

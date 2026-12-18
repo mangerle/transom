@@ -13,14 +13,12 @@ use super::events::{apply_stage_run_state, emit_ui_event, flush_deltas, mark_run
 use super::journal::RunJournalTracker;
 use super::persistence::{handle_tool_card, handle_turn_end};
 use crate::controller::ai_ops::event_pump::AgentPumpSink;
-use crate::controller::ai_ops::goals::now_epoch_ms;
 
 pub(super) struct SinkParts {
     pub(super) ctx: PumpContext,
     pub(super) last_leaf_id: Option<String>,
     pub(super) persistence_error: Option<String>,
     pub(super) journal: RunJournalTracker,
-    pub(super) last_output: Option<(String, Option<String>)>,
 }
 
 pub(super) struct MainAgentPumpSink {
@@ -30,7 +28,6 @@ pub(super) struct MainAgentPumpSink {
     reasoning_buf: String,
     persistence_error: Option<String>,
     journal: RunJournalTracker,
-    last_output: Option<(String, Option<String>)>,
 }
 
 impl MainAgentPumpSink {
@@ -49,7 +46,6 @@ impl MainAgentPumpSink {
             reasoning_buf: String::new(),
             persistence_error: None,
             journal,
-            last_output: None,
         }
     }
 
@@ -59,7 +55,6 @@ impl MainAgentPumpSink {
             last_leaf_id: self.last_leaf_id,
             persistence_error: self.persistence_error,
             journal: self.journal,
-            last_output: self.last_output,
         }
     }
 
@@ -114,12 +109,6 @@ impl AgentPumpSink for MainAgentPumpSink {
             }
             AgentEvent::ToolCard(card) => {
                 let running = card.running;
-                if !running {
-                    self.ctx
-                        .goals
-                        .record_tool_call_for_run(&self.ctx.run_id, now_epoch_ms())
-                        .await;
-                }
                 let call_id = card.call_id.to_string();
                 let tool_name = card.tool_name.clone();
                 let summary = card.summary.clone();
@@ -171,24 +160,16 @@ impl AgentPumpSink for MainAgentPumpSink {
             }
             AgentEvent::TurnEnd(turn) => {
                 flush_deltas(&self.ctx, &mut self.text_buf, &mut self.reasoning_buf).await;
-                let output_text = turn.text.clone();
                 if let Err(err) = handle_turn_end(&mut self.ctx, &mut self.last_leaf_id, turn).await
                 {
                     self.fail_persistence(format!("写入 AI 轮次会话记录失败: {err}"));
                 } else {
-                    if !output_text.trim().is_empty() {
-                        self.last_output = Some((output_text, self.last_leaf_id.clone()));
-                    }
                     self.journal.reset_after_turn(self.last_leaf_id.clone());
                     self.flush_journal().await;
                 }
             }
             AgentEvent::Approval(req) => {
                 flush_deltas(&self.ctx, &mut self.text_buf, &mut self.reasoning_buf).await;
-                self.ctx
-                    .goals
-                    .record_approval_for_run(&self.ctx.run_id, now_epoch_ms())
-                    .await;
                 let request_id = Uuid::new_v4().to_string();
                 let permission_summary = req.summary.title.clone();
                 let run_generation = self.ctx.run_resources.generation_for(&self.ctx.run_id);
@@ -206,7 +187,6 @@ impl AgentPumpSink for MainAgentPumpSink {
                 let dto = AiApprovalDto {
                     request_id,
                     run_generation,
-                    goal_id: self.ctx.goal_id.clone(),
                     owner_run_id: self.ctx.run_id.clone(),
                     conversation_id: Some(self.ctx.conversation_id.clone()),
                     run_id: self.ctx.run_id.clone(),

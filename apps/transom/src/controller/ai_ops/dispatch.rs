@@ -16,7 +16,6 @@ use super::conversation_prepare::{
     PreparedConversation, entry_images_base64, image_data_urls, prepare_conversation,
     reused_user_text,
 };
-use super::goals::{BeginRunOutcome, now_epoch_ms};
 use super::run::{PumpContext, RunPlan, execute_and_pump};
 use super::run_recorder::RunRecorder;
 use super::{
@@ -36,8 +35,6 @@ pub(super) struct PreparedRunBase {
     pub(super) memory: transom_ai::MemorySnapshot,
     pub(super) active_skill_prompt: Option<String>,
     pub(super) effective_prompt: String,
-    pub(super) goal_id: Option<String>,
-    pub(super) goal_prompt: Option<String>,
     /// 重新生成时复用的既有用户消息；普通提问为 None。
     pub(super) reused_user_entry: Option<SessionEntry>,
     /// 当前会话的资源允许范围（技能/工具/MCP/扩展能力白名单）。
@@ -183,33 +180,6 @@ pub(super) async fn prepare_run_base(
         emit_run_error(ctx, req.run_id.clone(), conversation_id, message).await;
         return None;
     }
-    let (goal_id, goal_prompt) = match ctx
-        .goals
-        .begin_run(&conversation_id, &req.run_id, now_epoch_ms())
-        .await
-    {
-        BeginRunOutcome::Unbound => (None, None),
-        BeginRunOutcome::Attributed { goal_id, prompt } => (Some(goal_id), prompt),
-        BeginRunOutcome::Rejected { message } | BeginRunOutcome::Failed { message } => {
-            emit_run_error(ctx, req.run_id.clone(), conversation_id, message).await;
-            return None;
-        }
-        BeginRunOutcome::Stopped { goal, message } => {
-            if let Err(err) = ctx
-                .event_tx
-                .send_async(AppEvent::Ai(Box::new(AiAppEvent::GoalUpdated {
-                    conversation_id: goal.conversation_id.clone(),
-                    goal: Some(*goal),
-                })))
-                .await
-            {
-                log::warn!("发送会话目标自动停止通知失败: {err}");
-            }
-            emit_run_error(ctx, req.run_id.clone(), conversation_id, message).await;
-            return None;
-        }
-    };
-
     let (event_tx, event_rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
     let current_turn_entry_id = Arc::new(parking_lot::RwLock::new(None));
 
@@ -223,8 +193,6 @@ pub(super) async fn prepare_run_base(
         memory,
         active_skill_prompt,
         effective_prompt,
-        goal_id,
-        goal_prompt,
         reused_user_entry,
         resource_scope,
         available_skills,
@@ -237,16 +205,13 @@ pub(super) async fn prepare_run_base(
     })
 }
 
-/// 运行准备阶段失败时回滚目标轮次预占并通知界面。
+/// 运行准备阶段失败时通知界面。
 async fn abort_run_preparation(
     ctx: &ControllerCtx,
     run_id: &str,
     conversation_id: String,
     error: String,
 ) {
-    if let Err(err) = ctx.goals.abort_run_start(run_id, now_epoch_ms()).await {
-        log::warn!("回滚会话目标预占轮次失败（run_id: {run_id}）: {err}");
-    }
     emit_run_error(ctx, run_id.to_owned(), conversation_id, error).await;
 }
 
@@ -340,8 +305,6 @@ pub(super) async fn start_ai_run(
         memory,
         active_skill_prompt,
         effective_prompt,
-        goal_id,
-        goal_prompt,
         reused_user_entry,
         resource_scope,
         available_skills,
@@ -395,12 +358,9 @@ pub(super) async fn start_ai_run(
                 approval_scope: &approval_scope,
                 approval_grants: state.ai.approval_grants.clone(),
                 execution_mode: execution_mode.clone(),
-                goal_id: goal_id.clone(),
-                goal_context: goal_prompt.clone(),
                 resource_scope: resource_scope.clone(),
             }),
             current_turn_entry_id: current_turn_entry_id.clone(),
-            goal_id: goal_id.clone(),
             resource_scope: &resource_scope,
             hook_rules: &settings.hooks,
         },
@@ -422,7 +382,6 @@ pub(super) async fn start_ai_run(
         limits: transom_ai::RunLimits::default(),
         memory: memory.clone(),
         active_skill_prompt,
-        goal_context: goal_prompt,
         available_skills,
         response_language: Some(settings.response_language.clone()),
         execution_mode,
@@ -489,8 +448,6 @@ pub(super) async fn start_ai_run(
         recorder: recorder.clone(),
         event_tx: ctx.event_tx.clone(),
         run_resources: state.ai.run_resources.clone(),
-        goals: ctx.goals.clone(),
-        goal_id,
         resource_guard,
         title,
         budget_tracker,

@@ -85,7 +85,6 @@ pub(crate) enum AiDrawerTab {
     Config,
     Memory,
     Skills,
-    Goal,
     Resources,
 }
 
@@ -182,8 +181,6 @@ pub(crate) enum UiChatItem {
     ToolCard {
         id: String,
         call_id: String,
-        /// 工具调用归属的会话长期目标 ID；未绑定目标时为空。
-        goal_id: Option<String>,
         running: bool,
         tool_name: String,
         host_label: String,

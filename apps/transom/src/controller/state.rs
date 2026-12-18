@@ -23,7 +23,7 @@ use transom_git::{GitConfig, Repo};
 use transom_net::SshRemote;
 use transom_store::{AiStore, RuntimePaths, ShelfRepository};
 
-use super::ai_ops::{AiConfigService, AiControlState, AiGoalService};
+use super::ai_ops::{AiConfigService, AiControlState};
 use transom_sync::CloudSyncService;
 
 /// 控制平面的全部可变状态表。
@@ -148,7 +148,6 @@ pub(super) struct ControllerCtx {
     pub(super) api_http: transom_api::ApiHttpService,
     pub(super) ai_store: Arc<AiStore>,
     pub(super) ai_config: Arc<AiConfigService>,
-    pub(super) goals: AiGoalService,
     pub(super) runtime_paths: RuntimePaths,
     pub(super) event_tx: flume::Sender<AppEvent>,
     pub(super) internal_tx: flume::Sender<Internal>,

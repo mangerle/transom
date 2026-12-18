@@ -45,7 +45,6 @@ pub(in crate::app::ai) struct MessageStreamView {
     has_active_terminal: bool,
     active_acp: Option<(String, String)>,
     managed_tasks: Vec<UiManagedTask>,
-    goal: Option<transom_core::AiGoal>,
     block_cache: Option<MessageBlockCache>,
     code_callbacks: Option<CodeBlockCallbacks>,
     streaming_tail: Entity<StreamingTailView>,
@@ -58,6 +57,8 @@ pub(in crate::app::ai) struct MessageStreamView {
     pending_anchor: Option<ScrollAnchor>,
     last_layout: Option<LayoutSnapshot>,
     has_new_progress: bool,
+    /// 外壳处于 AI 面板展开模式时隐藏空会话欢迎页，让输入区直接贴近顶栏。
+    panel_expanded: bool,
     pub(in crate::app::ai) scroll_handle: ScrollHandle,
     pub(in crate::app::ai) auto_scroll_locked: bool,
     pub(in crate::app::ai) active_nav_dot: Option<usize>,
@@ -80,7 +81,6 @@ impl MessageStreamView {
             has_active_terminal: false,
             active_acp: None,
             managed_tasks: Vec::new(),
-            goal: None,
             block_cache: None,
             code_callbacks: None,
             streaming_tail,
@@ -93,10 +93,24 @@ impl MessageStreamView {
             pending_anchor: None,
             last_layout: None,
             has_new_progress: false,
+            panel_expanded: false,
             scroll_handle: ScrollHandle::new(),
             auto_scroll_locked: false,
             active_nav_dot: None,
         }
+    }
+
+    /// 同步外壳的 AI 面板展开模式，展开时隐藏空会话欢迎页。
+    pub(in crate::app::ai) fn set_panel_expanded(
+        &mut self,
+        expanded: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.panel_expanded == expanded {
+            return;
+        }
+        self.panel_expanded = expanded;
+        cx.notify();
     }
 
     /// 返回当前消息条目总数。

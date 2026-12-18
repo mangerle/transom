@@ -22,7 +22,6 @@ use super::app_bridge::{
     StoreSkillLoader,
 };
 use super::event_pump::{AgentFuture, AgentPumpSink, drive_agent_pump};
-use super::goals::{AiGoalService, now_epoch_ms};
 use super::hooks_exec::ControllerHookExecutor;
 use super::task_runner::{
     ManagedTaskHandle, ManagedTaskRegistry, ManagedTaskStartSpec, task_start_error,
@@ -74,9 +73,6 @@ pub(super) async fn resolve_fast_subagent_target(
 
 pub(in crate::controller) struct ControllerSubagentRunner {
     pub(in crate::controller) parent_run_id: String,
-    pub(in crate::controller) goal_service: AiGoalService,
-    pub(in crate::controller) goal_id: Option<String>,
-    pub(in crate::controller) goal_context: Option<String>,
     pub(in crate::controller) resource_scope: transom_core::AiConversationResourceScope,
     pub(in crate::controller) target: ModelTarget,
     pub(in crate::controller) fast_target: Option<ModelTarget>,
@@ -99,8 +95,6 @@ pub(in crate::controller) struct ControllerSubagentRunner {
 struct SubagentPumpSink {
     task_title: String,
     parent_run_id: String,
-    goal_service: AiGoalService,
-    goal_id: Option<String>,
     conversation_id: Option<String>,
     is_readonly: bool,
     task_handle: ManagedTaskHandle,
@@ -117,11 +111,6 @@ impl AgentPumpSink for SubagentPumpSink {
                 self.task_handle.emit_chunk(&delta);
             }
             AgentEvent::ToolCard(card) => {
-                if !card.running {
-                    self.goal_service
-                        .record_tool_call_for_run(&self.parent_run_id, now_epoch_ms())
-                        .await;
-                }
                 let status = if card.ok { "OK" } else { "ERR" };
                 self.task_handle.emit_chunk(&format!(
                     "[{}] {} ({status})\n",
@@ -151,9 +140,6 @@ impl AgentPumpSink for SubagentPumpSink {
                     self.task_handle
                         .emit_chunk("[已拦截只读子 Agent 的写操作请求]\n");
                 } else {
-                    self.goal_service
-                        .record_approval_for_run(&self.parent_run_id, now_epoch_ms())
-                        .await;
                     let request_id = Uuid::new_v4().to_string();
                     let owner = self.task_handle.task_id.clone();
                     let run_generation = self.run_resources.generation_for(&self.parent_run_id);
@@ -166,7 +152,6 @@ impl AgentPumpSink for SubagentPumpSink {
                     let dto = AiApprovalDto {
                         request_id,
                         run_generation,
-                        goal_id: self.goal_id.clone(),
                         owner_run_id: self.parent_run_id.clone(),
                         conversation_id: self.conversation_id.clone(),
                         run_id: self.task_handle.task_id.clone(),
@@ -214,14 +199,8 @@ impl SubagentRunner for ControllerSubagentRunner {
                 parent_cancel: &self.parent_cancel,
                 remote: None,
                 source_call_id: req.call_id.clone(),
-                goal_id: self.goal_id.clone(),
             })
             .map_err(|error| task_start_error("delegate_task", error))?;
-        if self.goal_id.is_some() {
-            self.goal_service
-                .record_subtask_for_run(&self.parent_run_id, now_epoch_ms())
-                .await;
-        }
         let child_cancel = task_handle.cancel.clone();
         let mut resource_guard = self.run_resources.guard(task_handle.task_id.clone());
 
@@ -324,7 +303,6 @@ impl SubagentRunner for ControllerSubagentRunner {
             limits: transom_ai::RunLimits::default(),
             memory: self.memory.clone(),
             active_skill_prompt: Some(mode_instruction.to_owned()),
-            goal_context: self.goal_context.clone(),
             available_skills: Vec::new(),
             response_language: self.response_language.clone(),
             execution_mode: exec_mode,
@@ -343,8 +321,6 @@ impl SubagentRunner for ControllerSubagentRunner {
         let mut sink = SubagentPumpSink {
             task_title: req.title.clone(),
             parent_run_id: self.parent_run_id.clone(),
-            goal_service: self.goal_service.clone(),
-            goal_id: self.goal_id.clone(),
             conversation_id: self.app_bridge_deps.target.conversation_id.clone(),
             is_readonly,
             task_handle,

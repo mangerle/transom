@@ -165,8 +165,6 @@ pub(in crate::controller) struct AppBridgeTarget {
     pub(in crate::controller) active_remote: Option<SshRemote>,
     pub(in crate::controller) active_sftp: Option<transom_net::SftpClient>,
     pub(in crate::controller) conversation_id: Option<String>,
-    /// 当前工具调用归属的会话长期目标 ID。
-    pub(in crate::controller) goal_id: Option<String>,
     /// 会话级面板扩展能力白名单；None 表示允许全部内置能力。
     pub(in crate::controller) allowed_capabilities: Option<Vec<AiPanelCapability>>,
     /// 会话级技能白名单；None 表示继承全局启用技能。
@@ -224,7 +222,6 @@ impl AppBridgeDeps {
                 active_remote,
                 active_sftp,
                 conversation_id: None,
-                goal_id: None,
                 allowed_capabilities: None,
                 allowed_skills: None,
                 current_turn_entry_id: Arc::new(parking_lot::RwLock::new(None)),

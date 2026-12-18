@@ -27,7 +27,6 @@ pub(in crate::app::ai) fn render_tool_card(
     let UiChatItem::ToolCard {
         id,
         call_id,
-        goal_id,
         running,
         tool_name,
         host_label,
@@ -112,21 +111,6 @@ pub(in crate::app::ai) fn render_tool_card(
         .flex_shrink_0()
         .gap(rems(space::COMPACT))
         .items_center();
-    if goal_id.is_some() {
-        right = right.child(
-            h_flex()
-                .gap(rems(space::XXS))
-                .items_center()
-                .px(rems(space::XS))
-                .py(rems(space::XXS))
-                .rounded(p.radius.sm)
-                .bg(p.secondary)
-                .text_size(rems(typography::CAPTION))
-                .text_color(p.text.muted)
-                .child(AppIconElement::new(AppIcon::Ui(UiIcon::RUN)).small())
-                .child(rust_i18n::t!("ai.goal_title").to_string()),
-        );
-    }
     let trimmed_host = host_label.trim();
     if !trimmed_host.is_empty() && trimmed_host != rust_i18n::t!("ai.scope_global_label").as_ref() {
         right = right.child(

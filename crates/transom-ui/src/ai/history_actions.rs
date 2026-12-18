@@ -20,7 +20,7 @@ impl AiAssistantView {
         }
         let Some(conversation_id) = self.state.conversation.active_conversation_id.clone() else {
             self.state.view.status_error =
-                Some(rust_i18n::t!("ai.goal_no_conversation").to_string());
+                Some(rust_i18n::t!("ai.no_active_conversation").to_string());
             cx.notify();
             return;
         };

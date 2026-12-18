@@ -117,9 +117,6 @@ impl AiAssistantView {
             MessageStreamEvent::ForkConversation(entry_id) => {
                 self.fork_conversation(entry_id, cx);
             }
-            MessageStreamEvent::GoalAction(action) => {
-                self.handle_goal_action(action.clone(), window, cx);
-            }
         }
     }
 
@@ -154,7 +151,6 @@ impl AiAssistantView {
             has_active_terminal: self.state.conversation.active_session.is_some(),
             active_acp,
             managed_tasks: self.state.run.managed_tasks.clone(),
-            goal: self.state.active_goal().cloned(),
         };
         self.message_stream.update(cx, |stream, cx| {
             stream.sync_snapshot(snap, reset_scroll_lock, scroll_to_bottom, cx);

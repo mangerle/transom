@@ -111,7 +111,6 @@ fn to_tool_card_dto(
 ) -> AiToolCardDto {
     AiToolCardDto {
         conversation_id: ctx.conversation_id.clone(),
-        goal_id: ctx.goal_id.clone(),
         run_id: ctx.run_id.clone(),
         call_id: card.call_id.to_string(),
         entry_id,

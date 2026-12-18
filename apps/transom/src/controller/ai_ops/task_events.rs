@@ -295,7 +295,6 @@ mod tests {
 
     fn managed_event(task_id: &str, status: AiManagedTaskStatus) -> AppEvent {
         AppEvent::Ai(Box::new(AiAppEvent::ManagedTaskStarted(AiManagedTaskDto {
-            goal_id: None,
             task_id: task_id.to_owned(),
             kind: "test".to_owned(),
             title: "测试任务".to_owned(),

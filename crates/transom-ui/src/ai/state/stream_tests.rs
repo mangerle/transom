@@ -9,7 +9,6 @@ use crate::ai::state_types::{UiChatItem, UserMessageDelivery};
 
 fn tool_card_dto(call_id: &str, output: &str) -> AiToolCardDto {
     AiToolCardDto {
-        goal_id: None,
         conversation_id: "c1".to_owned(),
         run_id: String::new(),
         call_id: call_id.to_owned(),

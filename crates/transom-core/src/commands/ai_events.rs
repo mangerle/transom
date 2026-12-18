@@ -11,7 +11,6 @@ use super::ai::{
     AiToolCardDto, AiTurnMetricsDto, AiUiActionRequest,
 };
 use super::ai_acp::{AcpCapabilities, AcpConfigOption};
-use super::ai_goal::AiGoal;
 use super::ai_run_state::AiRunState;
 use super::ai_stage::AiRunStage;
 
@@ -112,22 +111,6 @@ pub enum AiAppEvent {
         request_id: String,
         run_id: String,
         active: bool,
-    },
-    /// 目标快照更新；`goal` 为 None 表示目标已清除。
-    GoalUpdated {
-        conversation_id: String,
-        goal: Option<AiGoal>,
-    },
-    /// 启动时或响应读取请求返回的全部会话目标快照。
-    GoalsLoaded {
-        request_id: String,
-        goals: Vec<AiGoal>,
-        error: Option<String>,
-    },
-    /// 目标命令执行失败的中文原因。
-    GoalActionFailed {
-        conversation_id: Option<String>,
-        error: String,
     },
     /// 会话活动分支切换结果；`error` 非空表示切换失败。
     ConversationBranchSwitched {

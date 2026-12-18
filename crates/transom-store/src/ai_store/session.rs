@@ -207,11 +207,6 @@ impl AiStore {
                 )
                 .map_err(|e| map_sql_err("清理 AI 运行检查点", e))?;
                 uow.execute(
-                    "DELETE FROM ai_conversation_goals WHERE conversation_id = ?1",
-                    [conversation_id],
-                )
-                .map_err(|e| map_sql_err("清理 AI 会话目标", e))?;
-                uow.execute(
                     "DELETE FROM ai_conversation_resource_scopes WHERE conversation_id = ?1",
                     [conversation_id],
                 )

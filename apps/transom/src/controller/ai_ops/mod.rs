@@ -14,7 +14,6 @@ mod conversation_prepare;
 mod credentials;
 mod dispatch;
 mod event_pump;
-mod goals;
 mod hooks_exec;
 mod inline_assist;
 mod mcp_audit;
@@ -42,7 +41,6 @@ pub(in crate::controller) use config_service::AiConfigService;
 use context_builder::build_tool_context;
 pub(in crate::controller) use control::AiControlState;
 pub(in crate::controller) use dispatch::shutdown_ai_runs;
-pub(in crate::controller) use goals::{AiGoalService, spawn_goal_watchdog};
 pub(in crate::controller) use mcp_bridge::{
     McpControllerSnapshot, handle_mcp_snapshot, spawn_mcp_server,
 };
@@ -114,18 +112,6 @@ pub(in crate::controller) async fn handle_ai_command(
         | AiCommand::LoadResourceDiagnostics { .. }
         | AiCommand::ReadResourceDetail { .. } => {
             resources::handle_resource_command(state, ctx, cmd).await;
-        }
-        AiCommand::LoadGoals { .. }
-        | AiCommand::CreateGoal { .. }
-        | AiCommand::UpdateGoal { .. }
-        | AiCommand::PauseGoal { .. }
-        | AiCommand::ResumeGoal { .. }
-        | AiCommand::CompleteGoal { .. }
-        | AiCommand::StopGoal { .. }
-        | AiCommand::ClearGoal { .. }
-        | AiCommand::LinkGoalItem { .. }
-        | AiCommand::UnlinkGoalItem { .. } => {
-            goals::handle_goal_command(state, ctx, cmd).await;
         }
         AiCommand::SwitchConversationBranch { .. } | AiCommand::ForkConversation { .. } => {
             branches::handle_branch_command(ctx, cmd).await;

@@ -4,8 +4,6 @@ pub(in crate::app::ai) mod acp_actions;
 pub(in crate::app::ai) mod config_drawer;
 pub(in crate::app::ai) mod config_drawer_general;
 pub(in crate::app::ai) mod config_form;
-pub(in crate::app::ai) mod goal_drawer;
-pub(in crate::app::ai) mod goal_form;
 pub(in crate::app::ai) mod history_drawer;
 pub(in crate::app::ai) mod memory_drawer;
 pub(in crate::app::ai) mod model_picker;

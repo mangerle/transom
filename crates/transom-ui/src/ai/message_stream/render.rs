@@ -10,9 +10,6 @@ use super::MessageStreamView;
 use super::virtual_scroll::{block_key, record_measured_height, snapshot_from_window};
 use std::rc::Rc;
 
-use crate::app::ai::cards::goal_card::{
-    GoalActionCallback, GoalCardAction, GoalCardParams, render_goal_card,
-};
 use crate::app::ai::empty_state::render_empty_state;
 use crate::app::ai::markdown_blocks::CodeBlockCallbacks;
 use crate::app::ai::message_stream_render::{
@@ -153,36 +150,21 @@ impl Render for MessageStreamView {
         let active_stage_label =
             lifecycle_label.or_else(|| self.active_stage.as_ref().map(stage_label));
         let live_elapsed = self.run_started_at.map(|time| time.elapsed().as_secs());
-        if let Some(goal) = self.goal.clone() {
-            let now_ms = u64::try_from(chrono::Utc::now().timestamp_millis().max(0)).unwrap_or(0);
-            let stream = cx.entity();
-            let on_action: GoalActionCallback = Rc::new(move |action: GoalCardAction, _, cx| {
-                stream.update(cx, |_, cx| {
-                    cx.emit(MessageStreamEvent::GoalAction(action));
-                });
-            });
-            msg_list = msg_list.child(div().w_full().pb(rems(space::MD)).child(render_goal_card(
-                GoalCardParams {
-                    goal: &goal,
-                    p,
-                    now_ms,
-                },
-                on_action,
-            )));
-        }
         if self.model.is_empty() {
-            let v_quick = cx.entity();
-            msg_list = msg_list.child(render_empty_state(
-                self.active_acp.as_ref().map(|(id, _)| id.as_str()),
-                self.active_acp.as_ref().map(|(_, name)| name.as_str()),
-                self.has_active_terminal,
-                p,
-                move |prompt, _, cx| {
-                    v_quick.update(cx, |_, cx| {
-                        cx.emit(MessageStreamEvent::SendQuickPrompt(prompt));
-                    });
-                },
-            ));
+            if !self.panel_expanded {
+                let v_quick = cx.entity();
+                msg_list = msg_list.child(render_empty_state(
+                    self.active_acp.as_ref().map(|(id, _)| id.as_str()),
+                    self.active_acp.as_ref().map(|(_, name)| name.as_str()),
+                    self.has_active_terminal,
+                    p,
+                    move |prompt, _, cx| {
+                        v_quick.update(cx, |_, cx| {
+                            cx.emit(MessageStreamEvent::SendQuickPrompt(prompt));
+                        });
+                    },
+                ));
+            }
         } else {
             let code_callbacks = self.cached_code_callbacks(cx);
             let items = self.model.items();

@@ -149,7 +149,6 @@ pub(in crate::controller::ai_ops) fn spawn_revert_remote_file(
 
         let dto = AiToolCardDto {
             conversation_id: conv_id,
-            goal_id: None,
             run_id: String::new(),
             call_id: String::new(),
             entry_id: None,

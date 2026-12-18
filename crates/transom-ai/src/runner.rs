@@ -112,8 +112,6 @@ pub struct RunInput {
     pub limits: RunLimits,
     pub memory: MemorySnapshot,
     pub active_skill_prompt: Option<String>,
-    /// 会话长期目标上下文（约束、验收标准与预算进度），由控制平面注入系统提示词。
-    pub goal_context: Option<String>,
     pub available_skills: Vec<crate::skills::SkillSummary>,
     pub response_language: Option<String>,
     pub execution_mode: Arc<RwLock<ExecutionMode>>,

@@ -25,17 +25,15 @@ pub use backup::{
 };
 pub use commands::{
     AcpCapabilities, AcpConfigOption, AcpSelectOption, AiAppEvent, AiApprovalDecision,
-    AiApprovalDto, AiCommand, AiContextBreakdownDto, AiContextUsageSource, AiGoal, AiGoalDraft,
-    AiGoalLink, AiGoalLinkKind, AiGoalStatus, AiGoalStopReason, AiGoalSummary, AiGoalTimelineEvent,
-    AiGoalTimelineKind, AiHostTargetDto, AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto,
-    AiPlanStepDto, AiPlanStepStatus, AiPromptRequest, AiPromptTargetKind,
-    AiProviderCredentialMutation, AiRunStage, AiRunState, AiRunStateMachine,
-    AiRunStateTransitionError, AiTerminalContextKind, AiToolCardDto, AiTurnMetricsDto,
-    AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel, AppCommand, AppEvent, ConnectParams,
-    ContainerAppEvent, ContainerCommand, DeepLinkRequest, ForwardAppEvent, ForwardCommand,
-    GitAppEvent, GitCommand, GitShelfOperation, HostAppEvent, HostCommand, SftpAppEvent,
-    SftpCommand, SyncAppEvent, SyncCommand, SystemStats, SystemStatsCapabilities, TerminalAppEvent,
-    TerminalCommand, ZmodemAppEvent, ZmodemCommand,
+    AiApprovalDto, AiCommand, AiContextBreakdownDto, AiContextUsageSource, AiHostTargetDto,
+    AiManagedTaskDto, AiManagedTaskStatus, AiPlanDto, AiPlanStepDto, AiPlanStepStatus,
+    AiPromptRequest, AiPromptTargetKind, AiProviderCredentialMutation, AiRunStage, AiRunState,
+    AiRunStateMachine, AiRunStateTransitionError, AiTerminalContextKind, AiToolCardDto,
+    AiTurnMetricsDto, AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel, AppCommand, AppEvent,
+    ConnectParams, ContainerAppEvent, ContainerCommand, DeepLinkRequest, ForwardAppEvent,
+    ForwardCommand, GitAppEvent, GitCommand, GitShelfOperation, HostAppEvent, HostCommand,
+    SftpAppEvent, SftpCommand, SyncAppEvent, SyncCommand, SystemStats, SystemStatsCapabilities,
+    TerminalAppEvent, TerminalCommand, ZmodemAppEvent, ZmodemCommand,
 };
 pub use commands::{
     AiApprovalGrantDto, AiConversationResourceScope, AiMcpServerConfig, AiPanelCapability,

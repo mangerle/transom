@@ -2,12 +2,13 @@
 
 use crate::app::AppShell;
 use crate::app::app_settings;
-use crate::divider::{DividerEdge, DividerStyled};
+use crate::divider::{DividerEdge, DividerStyled, h_resizable};
 use crate::keymap;
 use crate::palette::Palette;
 use crate::theme::tokens::{rem_px, size};
 use crate::workspace::render::{StatusBarLayoutInput, WorkspaceGroupInput};
 use gpui_kit::base::h_flex;
+use gpui_kit::component::resizable::resizable_panel;
 use gpui_kit::*;
 use transom_core::TabId;
 
@@ -69,19 +70,9 @@ impl AppShell {
 
         let show_sftp = plan.show_sftp;
         let show_forwards = plan.show_forwards;
-        let resizable_group = self.build_resizable_group(
-            WorkspaceGroupInput {
-                resizable_id,
-                plan: &plan,
-                sidebar_panel,
-                panels_state: &panels_state,
-                p,
-                rem,
-            },
-            window,
-            cx,
-        );
-
+        let ai_expanded = self.state.features.ai_panel_open
+            && !self.state.ui.immersive
+            && self.state.features.ai_panel_expanded;
         let mut main_row = h_flex().flex_1().overflow_hidden();
         if !self.state.ui.immersive {
             // 主内容区只在朝窗口边缘的一侧补轮廓，且只在右侧真的空到窗口边缘时
@@ -99,18 +90,30 @@ impl AppShell {
         if let Some(activity_bar) = activity_bar {
             main_row = main_row.child(activity_bar);
         }
-        if self.state.features.ai_panel_open && !self.state.ui.immersive {
+        if ai_expanded {
             crate::ai::panel_events::sync_ai_panel_context(&self.state, window, cx);
-            if self.state.features.ai_panel_expanded {
-                main_row = main_row.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .overflow_hidden()
-                        .child(self.state.features.ai_panel.clone()),
-                );
-            } else {
+            main_row = main_row.child(
+                div().flex_1().min_w_0().h_full().overflow_hidden().child(
+                    h_resizable("workspace-ai-expanded")
+                        .child(sidebar_panel)
+                        .child(resizable_panel().child(self.state.features.ai_panel.clone())),
+                ),
+            );
+        } else {
+            let resizable_group = self.build_resizable_group(
+                WorkspaceGroupInput {
+                    resizable_id,
+                    plan: &plan,
+                    sidebar_panel,
+                    panels_state: &panels_state,
+                    p,
+                    rem,
+                },
+                window,
+                cx,
+            );
+            if self.state.features.ai_panel_open && !self.state.ui.immersive {
+                crate::ai::panel_events::sync_ai_panel_context(&self.state, window, cx);
                 let split = crate::ai::panel_events::wrap_with_ai_panel_split(
                     &self.state,
                     resizable_group.into_any_element(),
@@ -118,15 +121,15 @@ impl AppShell {
                     window,
                 );
                 main_row = main_row.child(split);
+            } else {
+                main_row = main_row.child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .overflow_hidden()
+                        .child(resizable_group),
+                );
             }
-        } else {
-            main_row = main_row.child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .overflow_hidden()
-                    .child(resizable_group),
-            );
         }
         let status_bar = self.render_workspace_status_bar(
             StatusBarLayoutInput {
