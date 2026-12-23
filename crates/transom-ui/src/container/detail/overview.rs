@@ -286,11 +286,18 @@ pub(crate) fn kv(p: &Palette, key: impl Into<String>, value: impl Into<String>) 
         .into_any_element()
 }
 
+/// 包裹详情区可滚动正文。
+///
+/// 外层必须声明 `size_full`、`min_h_0` 与 `overflow_hidden`，内层使用
+/// `flex_1` 与 `min_h_0`，否则在父级 flex 容器下滚动区会随内容自然撑开，
+/// 最终被详情区外层的 `overflow_hidden` 截断而无法滚动。
 pub(crate) fn scroll_body(content: impl IntoElement, _p: &Palette) -> Div {
-    v_flex().child(
+    v_flex().size_full().min_h_0().overflow_hidden().child(
         div()
             .id("container-detail-scroll")
-            .size_full()
+            .flex_1()
+            .w_full()
+            .min_h_0()
             .overflow_y_scroll()
             .p_3()
             .child(content),
