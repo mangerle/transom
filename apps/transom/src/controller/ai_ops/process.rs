@@ -184,7 +184,7 @@ pub(in crate::controller) fn append_bounded_text(
 
 #[cfg(test)]
 mod tests {
-    use super::{append_bounded_text, terminate_child_and_reap};
+    use super::append_bounded_text;
 
     #[test]
     fn appends_text_without_splitting_utf8_characters() {
@@ -207,6 +207,8 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn terminated_child_is_reaped() {
+        use super::terminate_child_and_reap;
+
         let mut child = tokio::process::Command::new("sh")
             .arg("-c")
             .arg("sleep 30")
