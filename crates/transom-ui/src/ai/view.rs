@@ -314,14 +314,12 @@ impl AiAssistantView {
         }
     }
 
-    /// 同步外壳的 AI 面板展开模式，供顶栏按钮切换图标与提示，并同步隐藏欢迎页。
+    /// 同步外壳的 AI 面板展开模式，供顶栏按钮切换图标与提示。
     pub(crate) fn set_panel_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
         if self.panel_expanded == expanded {
             return;
         }
         self.panel_expanded = expanded;
-        self.message_stream
-            .update(cx, |stream, cx| stream.set_panel_expanded(expanded, cx));
         cx.notify();
     }
 

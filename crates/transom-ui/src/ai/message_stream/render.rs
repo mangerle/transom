@@ -151,20 +151,18 @@ impl Render for MessageStreamView {
             lifecycle_label.or_else(|| self.active_stage.as_ref().map(stage_label));
         let live_elapsed = self.run_started_at.map(|time| time.elapsed().as_secs());
         if self.model.is_empty() {
-            if !self.panel_expanded {
-                let v_quick = cx.entity();
-                msg_list = msg_list.child(render_empty_state(
-                    self.active_acp.as_ref().map(|(id, _)| id.as_str()),
-                    self.active_acp.as_ref().map(|(_, name)| name.as_str()),
-                    self.has_active_terminal,
-                    p,
-                    move |prompt, _, cx| {
-                        v_quick.update(cx, |_, cx| {
-                            cx.emit(MessageStreamEvent::SendQuickPrompt(prompt));
-                        });
-                    },
-                ));
-            }
+            let v_quick = cx.entity();
+            msg_list = msg_list.child(render_empty_state(
+                self.active_acp.as_ref().map(|(id, _)| id.as_str()),
+                self.active_acp.as_ref().map(|(_, name)| name.as_str()),
+                self.has_active_terminal,
+                p,
+                move |prompt, _, cx| {
+                    v_quick.update(cx, |_, cx| {
+                        cx.emit(MessageStreamEvent::SendQuickPrompt(prompt));
+                    });
+                },
+            ));
         } else {
             let code_callbacks = self.cached_code_callbacks(cx);
             let items = self.model.items();
