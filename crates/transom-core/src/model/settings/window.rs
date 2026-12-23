@@ -465,8 +465,7 @@ mod tests {
 
     #[test]
     fn window_maximized_defaults_false_and_round_trips() {
-        let missing: WindowSettings =
-            serde_json::from_str("{}").expect("缺省字段必须成功反序列化");
+        let missing: WindowSettings = serde_json::from_str("{}").expect("缺省字段必须成功反序列化");
         assert!(!missing.window_maximized);
 
         let settings = WindowSettings {

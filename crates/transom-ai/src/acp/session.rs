@@ -367,7 +367,7 @@ async fn wait_restore_response(
 mod tests {
     use serde_json::json;
 
-    use super::{RpcIdSeq, initialize_acp_session};
+    use super::RpcIdSeq;
     use transom_ai_contracts::acp::parse_acp_capabilities as parse_capabilities;
 
     #[test]
@@ -414,6 +414,7 @@ mod tests {
         use transom_ai_contracts::config::AcpAgentConfig;
         use transom_ai_contracts::policy::{ExecutionMode, HostProtection};
 
+        use super::initialize_acp_session;
         use crate::acp::{AcpRunInput, AcpSessionResume};
 
         let script = r#"
