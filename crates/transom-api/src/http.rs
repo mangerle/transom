@@ -619,7 +619,7 @@ Content-Length: 2
                         break;
                     }
                     received.extend_from_slice(&chunk[..read]);
-                    if String::from_utf8_lossy(&received).contains("hello upload") {
+                    if received.ends_with(b"--\r\n") {
                         break;
                     }
                 }
@@ -635,11 +635,13 @@ Content-Length: 2
                 .write_all(
                     b"HTTP/1.1 200 OK
 Content-Length: 2
+Connection: close
 
 {}",
                 )
                 .await
                 .expect("写响应");
+            let _ = stream.shutdown().await;
         });
         let service = ApiHttpService::new(tokio::runtime::Handle::current()).expect("构造服务");
         let mut request = ApiRequest::new("文件", None);
