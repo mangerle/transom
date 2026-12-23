@@ -373,7 +373,11 @@ fn append_tab_entry_content(element: Stateful<Div>, model: &TabEntryModel<'_>) -
         .child(
             div()
                 .text_sm()
+                // Noto Sans 回退 CJK 字形时下沉略深，默认行高叠加 truncate/overflow_hidden
+                // 会贴紧甚至裁切中文底边；放宽行高留出垂直裁剪余量（仍小于 2rem 标签栏高度）。
+                .line_height(rems(1.5))
                 .flex_1()
+                .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .truncate()
