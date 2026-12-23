@@ -42,7 +42,8 @@ fn palette_command(app_state: &AppState, input: PaletteCommandInput) -> Command 
         muted,
     } = input;
     Command::new(&app_state.ui.modals.tools.quick_open_state)
-        .placeholder(placeholder)
+        .placeholder(placeholder.clone())
+        .aria_label(placeholder)
         // 外框由宿主面板提供：组件自带的圆角边框会在直角浮层里套出一层内圆角。
         .bordered(false)
         // 过滤在构建期完成：动作模式要剥离 `>` 前缀，本地过滤无法表达。

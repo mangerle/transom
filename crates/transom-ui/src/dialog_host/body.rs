@@ -1,6 +1,6 @@
 //! 弹窗体渲染、焦点归属与弹窗级按键动作。
 
-use super::stack::{cancel_modal, close_layer, commit_modal};
+use super::stack::{cancel_modal, close_layer_and_dialog, commit_modal};
 use super::*;
 
 /// 弹窗打开后要把焦点交给谁。
@@ -63,8 +63,7 @@ impl Render for ModalBody {
                 let app = app.clone();
                 move |_: &InputEscape, window, cx| {
                     if cancel_modal(&app, kind, window, cx) {
-                        close_layer(&app, kind, cx);
-                        window.close_dialog(cx);
+                        close_layer_and_dialog(&app, kind, window, cx);
                     }
                     cx.stop_propagation();
                 }
@@ -73,8 +72,7 @@ impl Render for ModalBody {
                 let app = app.clone();
                 move |_: &InputEnter, window, cx| {
                     if commit_modal(&app, kind, window, cx) {
-                        close_layer(&app, kind, cx);
-                        window.close_dialog(cx);
+                        close_layer_and_dialog(&app, kind, window, cx);
                     }
                     cx.stop_propagation();
                 }
@@ -85,8 +83,7 @@ impl Render for ModalBody {
                 let app = app.clone();
                 move |_: &Cancel, window, cx| {
                     if cancel_modal(&app, kind, window, cx) {
-                        close_layer(&app, kind, cx);
-                        window.close_dialog(cx);
+                        close_layer_and_dialog(&app, kind, window, cx);
                     }
                     cx.stop_propagation();
                 }
@@ -95,8 +92,7 @@ impl Render for ModalBody {
                 let app = app.clone();
                 move |_: &Confirm, window, cx| {
                     if commit_modal(&app, kind, window, cx) {
-                        close_layer(&app, kind, cx);
-                        window.close_dialog(cx);
+                        close_layer_and_dialog(&app, kind, window, cx);
                     }
                     cx.stop_propagation();
                 }

@@ -42,15 +42,36 @@ pub(super) fn close_layer(app: &Entity<AppShell>, kind: ModalKind, cx: &mut App)
     });
 }
 
+/// 摘除指定种类影子层并按 `DialogId` 精准关闭容器弹窗（若 ID 尚未写回则退回弹栈关闭）。
+pub(super) fn close_layer_and_dialog(
+    app: &Entity<AppShell>,
+    kind: ModalKind,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let dialog_id = app.update(cx, |shell, cx| {
+        let id = shell.state.ui.open_modals.take_by_kind(kind);
+        cx.notify();
+        id
+    });
+    if let Some(id) = dialog_id {
+        window.close_dialog_by_id(id, cx);
+    } else {
+        window.close_dialog(cx);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct OpenModals {
-    /// 每层记录三样：种类、弹窗体实体、打开时的文本基线。
+    /// 每层记录：种类、容器弹窗 ID、弹窗体实体、打开时的文本基线。
     layers: Vec<ModalLayer>,
 }
 
 /// 影子栈的一层。
 pub(crate) struct ModalLayer {
     kind: ModalKind,
+    /// 容器 `open_dialog` / `open_alert_dialog` 返回的 ID；在 `defer` 真正压栈前为 `None`。
+    dialog_id: Option<DialogId>,
     body: Entity<ModalBody>,
     /// 打开那一刻的文本项快照，脏判定与它比对。
     baseline: Vec<String>,
@@ -61,6 +82,19 @@ impl OpenModals {
     pub(super) fn drop(&mut self, kind: ModalKind) {
         if let Some(index) = self.layers.iter().position(|layer| layer.kind == kind) {
             self.layers.remove(index);
+        }
+    }
+
+    /// 摘掉某一层并返回其容器 `DialogId`，供按 ID 精准关闭。
+    pub(super) fn take_by_kind(&mut self, kind: ModalKind) -> Option<DialogId> {
+        let index = self.layers.iter().position(|layer| layer.kind == kind)?;
+        self.layers.remove(index).dialog_id
+    }
+
+    /// 为指定种类记录容器返回的 `DialogId`。
+    pub(super) fn set_dialog_id(&mut self, kind: ModalKind, dialog_id: DialogId) {
+        if let Some(layer) = self.layers.iter_mut().find(|layer| layer.kind == kind) {
+            layer.dialog_id = Some(dialog_id);
         }
     }
 
@@ -103,22 +137,53 @@ pub(crate) fn reconcile_dialogs(
         return;
     }
 
-    // 公共前缀原地保留；一旦中间层被移除或需要在中间插入，只能整栈
-    // 关掉再按期望顺序重开——这是容器栈的真实代价。
-    let common = desired
+    // 移除任意层（含中间层）且剩余层仍是期望栈前缀时，仅按 DialogId 精准关闭
+    // 被移除的层并追加新尾部，避免无关弹窗跟着闪烁；只有确实向中间插入新层时，
+    // 才退回关闭公共前缀之后的尾部并按期望顺序重开。
+    let kept_kinds: Vec<ModalKind> = actual
         .iter()
-        .zip(actual.iter())
-        .take_while(|(want, have)| want == have)
-        .count();
-    let extra = actual.len() - common;
-    let missing = desired[common..].to_vec();
-
+        .copied()
+        .filter(|kind| desired.contains(kind))
+        .collect();
     let app = cx.entity().clone();
+    let (to_close, missing): (Vec<Option<DialogId>>, Vec<ModalKind>) =
+        if desired.starts_with(&kept_kinds) {
+            let mut closing = Vec::new();
+            let mut retained = Vec::with_capacity(app_state.ui.open_modals.layers.len());
+            for layer in app_state.ui.open_modals.layers.drain(..) {
+                if desired.contains(&layer.kind) {
+                    retained.push(layer);
+                } else {
+                    closing.push(layer.dialog_id);
+                }
+            }
+            app_state.ui.open_modals.layers = retained;
+            (closing, desired[kept_kinds.len()..].to_vec())
+        } else {
+            let common = desired
+                .iter()
+                .zip(actual.iter())
+                .take_while(|(want, have)| want == have)
+                .count();
+            let closing = app_state
+                .ui
+                .open_modals
+                .layers
+                .drain(common..)
+                .map(|layer| layer.dialog_id)
+                .collect();
+            (closing, desired[common..].to_vec())
+        };
+
     let deferred_app = app.clone();
     let deferred_missing = missing.clone();
     window.defer(cx, move |window, cx| {
-        for _ in 0..extra {
-            window.close_dialog(cx);
+        for dialog_id in to_close {
+            if let Some(id) = dialog_id {
+                window.close_dialog_by_id(id, cx);
+            } else {
+                window.close_dialog(cx);
+            }
         }
         for kind in deferred_missing {
             deferred_app.update(cx, |shell, cx| {
@@ -127,7 +192,6 @@ pub(crate) fn reconcile_dialogs(
         }
     });
     // 影子栈先按期望落定：延后执行的那批开关完成后即与之一致。
-    app_state.ui.open_modals.layers.truncate(common);
     for kind in missing {
         // 基线在开弹窗这一刻取：此后任何文本变化都算未提交内容。
         let baseline = kind.field_values(app_state, cx);
@@ -143,6 +207,7 @@ pub(crate) fn reconcile_dialogs(
         });
         app_state.ui.open_modals.layers.push(ModalLayer {
             kind,
+            dialog_id: None,
             body,
             baseline,
         });
@@ -169,7 +234,7 @@ fn push_dialog(
     };
     let app = cx.entity().clone();
     let width = kind.spec(window).width;
-    if kind.uses_alert_dialog() {
+    let dialog_id = if kind.uses_alert_dialog() {
         window.open_alert_dialog(cx, move |alert, _window, _cx| {
             let cancel_app = app.clone();
             let commit_app = app.clone();
@@ -195,7 +260,7 @@ fn push_dialog(
                     }
                     closed
                 })
-        });
+        })
     } else {
         window.open_dialog(cx, move |dialog, _window, _cx| {
             let cancel_app = app.clone();
@@ -233,8 +298,9 @@ fn push_dialog(
                     }
                     closed
                 })
-        });
-    }
+        })
+    };
+    app_state.ui.open_modals.set_dialog_id(kind, dialog_id);
 }
 
 /// 弹窗栈的压暗层：只负责视觉压暗与命中阻断，不承载弹窗本体。

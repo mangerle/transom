@@ -15,7 +15,8 @@
 //!      `pub(crate)`）。
 //! - 代价与局限：
 //!   1. 对账排在绘制之后（`window.defer`），弹窗比原先晚一帧出现；
-//!   2. 栈中间层被移除时只能整栈关闭再按期望顺序重开，表现为闪一下；
+//!   2. 栈中间层被移除时通过 `DialogId` 精准关闭，保留其余已打开层；仅在向
+//!      栈中间插入新层（罕见）时才按层序重开尾部；
 //!   3. 容器的 `escape → Cancel`、`enter → Confirm` 只在焦点不被输入框抢占时
 //!      生效，实测见 `tests/dialog_key_probe.rs`，因此取消与提交同时接
 //!      容器动作与输入框动作两路。
@@ -26,7 +27,10 @@ use gpui_kit::base::actions::{Cancel, Confirm};
 use gpui_kit::component::input::{
     Enter as InputEnter, Escape as InputEscape, InputState, TextareaState,
 };
-use gpui_kit::component::{WindowExt, dialog::DialogEntrance};
+use gpui_kit::component::{
+    WindowExt,
+    dialog::{DialogEntrance, DialogId},
+};
 use gpui_kit::*;
 
 /// 进入组件库弹窗栈的模态种类。
