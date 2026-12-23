@@ -208,10 +208,17 @@ pub fn run(services: UiServices) -> Result<bool, UiRunError> {
                 } else {
                     point(px(80.0), px(80.0))
                 };
-            Some(WindowBounds::Windowed(Bounds {
+            let bounds = Bounds {
                 origin,
                 size: size(px(width), px(height)),
-            }))
+            };
+            Some(
+                if settings.window.remember_window_bounds && settings.window.window_maximized {
+                    WindowBounds::Maximized(bounds)
+                } else {
+                    WindowBounds::Windowed(bounds)
+                },
+            )
         };
 
         // 密度缩放系数：标准档 16px 为 1.0，紧凑档 <1、宽松档 >1。

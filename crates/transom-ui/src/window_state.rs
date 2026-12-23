@@ -12,15 +12,20 @@ pub(crate) fn save_window_state(
     window: &mut Window,
     cx: &mut Context<AppShell>,
 ) {
-    // 全屏时的窗口几何是屏幕尺寸，写入设置会污染下次普通启动的窗口位置。
+    // 全屏与最大化时的窗口几何是屏幕/工作区尺寸，写入设置会污染下次普通启动的
+    // 窗口位置与大小，并导致 Wayland 启动时先按普通窗口提交带阴影的几何再跳变。
     if app_settings(cx).window.remember_window_bounds && !window.is_fullscreen() {
-        let bounds = window.bounds();
-        update_app_settings(cx, |s| s.window.window_width = bounds.size.width / px(1.0));
-        update_app_settings(cx, |s| {
-            s.window.window_height = bounds.size.height / px(1.0)
-        });
-        update_app_settings(cx, |s| s.window.window_x = Some(bounds.origin.x / px(1.0)));
-        update_app_settings(cx, |s| s.window.window_y = Some(bounds.origin.y / px(1.0)));
+        let is_maximized = window.is_maximized();
+        update_app_settings(cx, |s| s.window.window_maximized = is_maximized);
+        if !is_maximized {
+            let bounds = window.bounds();
+            update_app_settings(cx, |s| s.window.window_width = bounds.size.width / px(1.0));
+            update_app_settings(cx, |s| {
+                s.window.window_height = bounds.size.height / px(1.0)
+            });
+            update_app_settings(cx, |s| s.window.window_x = Some(bounds.origin.x / px(1.0)));
+            update_app_settings(cx, |s| s.window.window_y = Some(bounds.origin.y / px(1.0)));
+        }
     }
     // 会话列表展开状态与标签组、窗口几何同属"上次状态"，一起在退出时落盘：
     // 崩溃后三者一起退到上次正常退出，不会出现标签组是旧的、侧栏是新的那种

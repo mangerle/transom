@@ -98,6 +98,9 @@ pub struct WindowSettings {
     /// 记忆的窗口垂直坐标
     #[serde(default)]
     pub window_y: Option<f32>,
+    /// 上次退出时窗口是否处于最大化状态
+    #[serde(default)]
+    pub window_maximized: bool,
     /// 是否记忆窗口大小与位置
     #[serde(default = "default_true")]
     pub remember_window_bounds: bool,
@@ -366,6 +369,7 @@ impl Default for WindowSettings {
             window_height: default_window_height(),
             window_x: None,
             window_y: None,
+            window_maximized: false,
             remember_window_bounds: true,
             window_background: WindowBackgroundMode::default(),
             window_transparency: 0,
@@ -457,5 +461,20 @@ mod tests {
             restored.previous_api_projects,
             vec!["project-a".to_string(), "project-b".to_string()]
         );
+    }
+
+    #[test]
+    fn window_maximized_defaults_false_and_round_trips() {
+        let missing: WindowSettings =
+            serde_json::from_str("{}").expect("缺省字段必须成功反序列化");
+        assert!(!missing.window_maximized);
+
+        let settings = WindowSettings {
+            window_maximized: true,
+            ..WindowSettings::default()
+        };
+        let json = serde_json::to_string(&settings).expect("必须成功序列化");
+        let restored: WindowSettings = serde_json::from_str(&json).expect("必须成功反序列化");
+        assert!(restored.window_maximized);
     }
 }
