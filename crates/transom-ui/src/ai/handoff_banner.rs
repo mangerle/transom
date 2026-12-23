@@ -299,7 +299,7 @@ impl AiAssistantView {
         };
         let active_acp_id = self.state.config.active_acp_agent_id.clone();
         let acp_missing_warning = active_acp.as_ref().and_then(|agent| {
-            (!is_acp_agent_available(&agent))
+            (!is_acp_agent_available(agent))
                 .then(|| (agent.id.clone(), agent.name.clone(), agent.command.clone()))
         });
         let acp_label = active_acp

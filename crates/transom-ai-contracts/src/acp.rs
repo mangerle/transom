@@ -262,9 +262,7 @@ pub fn is_acp_agent_available(agent: &AcpAgentConfig) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
-    use super::{is_acp_command_available, resolve_acp_command};
+    use super::is_acp_command_available;
 
     #[test]
     fn empty_command_is_unavailable() {
@@ -275,6 +273,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn resolves_absolute_executable() {
+        use std::path::PathBuf;
+
+        use super::resolve_acp_command;
+
         assert_eq!(
             resolve_acp_command("/bin/sh"),
             Some(PathBuf::from("/bin/sh"))
