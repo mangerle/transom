@@ -217,6 +217,11 @@ pub fn run(services: UiServices) -> Result<bool, UiRunError> {
         // 密度缩放系数：标准档 16px 为 1.0，紧凑档 <1、宽松档 >1。
         let density_scale = settings.appearance.density.font_size() / 16.0;
         let options = WindowOptions {
+            // 桌面标识必须通过 WindowOptions 传入，才能在 Wayland 首次 surface.commit()
+            // 与 X11 map_window() 之前生效；否则 GNOME Shell 会在 Dock 空白处先闪出
+            // 未分组图标，等窗口映射后再跳回 Transom 图标。须与 .desktop 的
+            // StartupWMClass 逐字一致。
+            app_id: Some(transom_platform::paths::APP_ID.to_owned()),
             window_bounds,
             // 右侧 SFTP/文件面板是固定宽度列，窗口窄到小于各固定列与主面板
             // 最小宽度之和时，面板右边缘（含关闭按钮）会被窗口裁掉。
@@ -238,9 +243,6 @@ pub fn run(services: UiServices) -> Result<bool, UiRunError> {
             ..Default::default()
         };
         if let Err(error) = open_window(options, cx, move |window, cx| {
-            // 桌面标识用于任务栏分组与 `ssh://` 处理程序回指本应用，必须与
-            // packaging/linux 下 .desktop 的 StartupWMClass 保持一致。
-            window.set_app_id(transom_platform::paths::APP_ID);
             cx.new(move |cx| AppShell::new(window, cx, services, settings, restart_flag))
         }) {
             *window_error_slot.lock() = Some(error.to_string());
