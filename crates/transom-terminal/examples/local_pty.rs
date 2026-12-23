@@ -101,9 +101,12 @@ impl Render for Demo {
 fn main() {
     application().with_assets(assets::Assets).run(|cx| {
         init(cx);
-        open_window(WindowOptions::default(), cx, |window, cx| {
+        let open_task = open_window(WindowOptions::default(), cx, |window, cx| {
             cx.new(|cx| Demo::new(window, cx))
+        });
+        cx.spawn(async move |_| {
+            open_task.await.expect("创建并打开演示窗口失败");
         })
-        .expect("创建并打开演示窗口失败");
+        .detach();
     });
 }

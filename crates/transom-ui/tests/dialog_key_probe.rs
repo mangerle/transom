@@ -298,6 +298,7 @@ fn open_bare_dialog(cx: &mut VisualTestContext, log: &Log) {
                     let cancel_log = Rc::clone(&log);
                     dialog
                         .title("Probe")
+                        .close_button(false)
                         .entrance(DialogEntrance::None)
                         .overlay_closable(false)
                         .child("body")

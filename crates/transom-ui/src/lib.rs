@@ -249,12 +249,16 @@ pub fn run(services: UiServices) -> Result<bool, UiRunError> {
             }),
             ..Default::default()
         };
-        if let Err(error) = open_window(options, cx, move |window, cx| {
+        let open_task = open_window(options, cx, move |window, cx| {
             cx.new(move |cx| AppShell::new(window, cx, services, settings, restart_flag))
-        }) {
-            *window_error_slot.lock() = Some(error.to_string());
-            cx.quit();
-        }
+        });
+        cx.spawn(async move |cx| {
+            if let Err(error) = open_task.await {
+                *window_error_slot.lock() = Some(error.to_string());
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
     });
     match window_error.lock().take() {
         Some(reason) => Err(UiRunError::OpenWindow { reason }),

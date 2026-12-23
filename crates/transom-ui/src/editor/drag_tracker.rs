@@ -25,14 +25,6 @@ impl EditorDragTracker {
     }
 }
 
-impl IntoElement for EditorDragTracker {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 impl Element for EditorDragTracker {
     type RequestLayoutState = ();
     type PrepaintState = ();
