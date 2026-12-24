@@ -41,7 +41,7 @@ chrono.workspace = true
 command-group.workspace = true
 # TCP TLS 通信支持（连接启用 mTLS 鉴权的远端 Docker 引擎）。
 tokio-rustls = "0.26"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std"] }
 rustls-pki-types = "1"
 # 未配置自定义 CA 时使用 WebPKI 公共根证书，支持 https:// 端点。
 webpki-roots = "1"

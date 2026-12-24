@@ -18,6 +18,7 @@ pub mod keyboard;
 pub mod session;
 pub mod settings;
 pub mod tiles;
+mod timezone;
 pub mod transport;
 
 pub use audio::TransomAudioBackend;
@@ -25,7 +26,10 @@ pub use clipboard::ClipboardEvent;
 pub use error::RdpError;
 pub use keyboard::{KeyChord, ModifierState};
 pub use session::resize::{MIN_DESKTOP_HEIGHT, MIN_DESKTOP_WIDTH};
-pub use session::{MouseBtn, RdpInput, RdpOutput, RdpReceivers, RdpSession};
+pub use session::{
+    MouseBtn, RdpConnectionInfo, RdpImeStatus, RdpInput, RdpKeyboardIndicators, RdpOutput,
+    RdpReceivers, RdpSession,
+};
 pub use settings::{SessionConfig, TlsCertVerifier, TlsCertificateInfo, TlsVerifyOutcome};
 pub use tiles::{FrameUpdate, TILE_SIZE, TileBufferPool, TilePatch};
 

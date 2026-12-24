@@ -6,7 +6,7 @@ use crate::error::NetError;
 use parking_lot::Mutex;
 use russh::Channel;
 use russh::ChannelOpenFailure;
-use russh::client::{self, Msg};
+use russh::client::{self, Msg, RekeyServerKey};
 use russh::keys::{HashAlg, PublicKeyOrCertificate};
 use std::collections::HashMap;
 use std::fmt;
@@ -190,6 +190,39 @@ impl client::Handler for ClientHandler {
                 .into(),
             )),
         }
+    }
+
+    async fn check_server_key_rekey(
+        &mut self,
+        server_key: RekeyServerKey<'_>,
+    ) -> Result<bool, Self::Error> {
+        let unchanged = server_key.presented == server_key.previous;
+        if unchanged {
+            log::debug!(
+                "SSH 会话重密钥完成，服务器主机密钥保持不变，主机: {}，端口: {}",
+                self.host,
+                self.port
+            );
+        } else {
+            let previous = server_key
+                .previous
+                .public_key()
+                .fingerprint(HashAlg::Sha256)
+                .to_string();
+            let presented = server_key
+                .presented
+                .public_key()
+                .fingerprint(HashAlg::Sha256)
+                .to_string();
+            log::warn!(
+                "SSH 重密钥期间服务器主机密钥发生变化，已拒绝连接，主机: {}，端口: {}，原指纹: {}，新指纹: {}",
+                self.host,
+                self.port,
+                previous,
+                presented
+            );
+        }
+        Ok(unchanged)
     }
 
     async fn server_channel_open_forwarded_tcpip(

@@ -26,13 +26,19 @@ impl RdpView {
         };
 
         match &self.state {
-            RdpViewState::Connecting => v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .text_color(p.muted_foreground)
-                .child(rust_i18n::t!("rdp.connecting").to_string())
-                .into_any_element(),
+            RdpViewState::Connecting => {
+                let mut container = v_flex()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .gap_1()
+                    .text_color(p.muted_foreground)
+                    .child(rust_i18n::t!("rdp.connecting").to_string());
+                if let Some(status) = &self.connecting_status {
+                    container = container.child(div().text_xs().child(status.clone()));
+                }
+                container.into_any_element()
+            }
             RdpViewState::HostKeyMismatch {
                 host,
                 port,
@@ -125,7 +131,8 @@ impl RdpView {
                                             .label(rust_i18n::t!("common.cancel").to_string())
                                             .on_click(cx.listener(
                                                 |this, _: &ClickEvent, _, cx| {
-                                                    this.state = RdpViewState::Disconnected;
+                                                    this.state =
+                                                        RdpViewState::Disconnected { reason: None };
                                                     cx.emit(RdpViewEvent::Disconnected);
                                                     cx.notify();
                                                 },
@@ -144,15 +151,23 @@ impl RdpView {
                 .child(rust_i18n::t!("rdp.failed", msg = msg).to_string())
                 .child(reconnect_button())
                 .into_any_element(),
-            RdpViewState::Disconnected => v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .text_color(p.muted_foreground)
-                .child(rust_i18n::t!("rdp.disconnected").to_string())
-                .child(reconnect_button())
-                .into_any_element(),
+            RdpViewState::Disconnected { reason } => {
+                let message = match reason {
+                    Some(reason) if !reason.is_empty() => {
+                        rust_i18n::t!("rdp.disconnected_reason", msg = reason).to_string()
+                    }
+                    _ => rust_i18n::t!("rdp.disconnected").to_string(),
+                };
+                v_flex()
+                    .size_full()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .text_color(p.muted_foreground)
+                    .child(message)
+                    .child(reconnect_button())
+                    .into_any_element()
+            }
             RdpViewState::Connected { .. } => div().into_any_element(),
         }
     }
@@ -177,6 +192,9 @@ impl RdpView {
                 is_pinned: self.toolbar_pinned,
                 rx_bytes_per_sec: self.rx_bytes_per_sec,
                 rtt_ms: self.rtt_ms,
+                connection_info: self.connection_info,
+                keyboard_indicators: self.keyboard_indicators,
+                ime_status: self.ime_status,
                 on_send_cad: make_action(|this, _, _| this.send_key_chord(KeyChord::CtrlAltDelete)),
                 on_send_win: make_action(|this, _, _| this.send_key_chord(KeyChord::Win)),
                 on_toggle_mute: make_action(|this, _, cx| {
@@ -288,6 +306,7 @@ impl Focusable for RdpView {
 impl Render for RdpView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::from(cx);
+        self.set_window_visible(window.visibility().is_visible());
         self.viewport_sync.set_scale_factor(window.scale_factor());
         self.is_fullscreen = window.is_fullscreen();
         self.ensure_focus_subscriptions(window, cx);

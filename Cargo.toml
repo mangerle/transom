@@ -42,10 +42,8 @@ publish = false
 # 依赖重复的处置口径（`cargo tree -d` 会列出上百条，先分类再决定动不动）：
 # - windows-* 的 0.4x/0.5x/0.6x 多版本只对非 Linux 目标生效，是平台库
 #   各自锁定的范围，不做人工收敛；
-# - RustCrypto 家族新旧两代并存：russh 0.64 与 ssh-key 0.7-rc 锁定了 RC 代
-#   （rsa 0.10-rc、ed25519-dalek 3.0、aead 0.6），与工作区直接依赖的稳定代
-#   （chacha20poly1305 0.10 / aead 0.5）跨 major 不可合并；只能随 russh /
-#   ssh-key 转正升级，禁止用 `cargo update` 强行跨 major 统一；
+# - RustCrypto 家族已随 russh 0.67.1 与 ssh-key 0.7.1 收敛到稳定代
+#   （rsa 0.10 / aead 0.6），不再保留旧 RC 归因；
 # - GPUI 生态（gpui-pre/gpui-kit）内部的重复同样只能随上游。
 # 定期维护命令与升级后门禁见 docs/runbook.md 的「依赖升级」一节。
 # syntect 特性带来 gpui-component 的语法高亮后端（语法集由 two_face 随编译内置，
@@ -60,7 +58,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 thiserror = "2"
 anyhow = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "fs", "sync", "time", "macros", "process"] }
-russh = "0.65"
+russh = "0.67.1"
 russh-sftp = "4.0"
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
@@ -95,9 +93,10 @@ sysinfo = { version = "0.40.3", default-features = false, features = [
     "multithread",
 ] }
 # Windows 安全描述符与文件 API：私有目录/文件创建时直接应用 DACL。
-windows = { version = "0.62", default-features = false }
+# 保留 std 特性以启用 windows-strings 的 OsStr/Path 转换，同时不引入默认 proc-macro。
+windows = { version = "0.101.0", default-features = false, features = ["std"] }
 chrono = "0.4"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 globset = "0.4"
 # 文件行差异：Myers 算法实现，core 产出 hunk 契约，UI 复用同一结果渲染。
 similar = "3.2.1"
@@ -128,7 +127,7 @@ chacha20poly1305 = "0.11.0"
 base64 = "0.23.1"
 getrandom = "0.4.3"
 serde_yaml_ng = "0.10"
-ssh-key = { version = "=0.7.0-rc.11", features = ["ed25519", "rsa", "encryption"] }
+ssh-key = { version = "0.7", features = ["ed25519", "rsa", "encryption"] }
 rand = "0.10"
 # 单元测试写临时目录用的共享 dev-dependency：core/store/net 三处约束一致，
 # 收敛到 workspace 段后升级只改一行，避免逐个清单漏改导致测试版本分叉。
@@ -179,21 +178,21 @@ tokio-util = { version = "0.7", features = ["rt"] }
 
 # RDP 远程桌面协议客户端支持（基于 IronRDP 状态机驱动）
 ironrdp-core = "0.3"
-ironrdp-pdu = "0.11"
-ironrdp-connector = "0.12"
-ironrdp-session = "0.13"
-ironrdp-input = "0.9"
-ironrdp-cliprdr = "0.9"
-ironrdp-graphics = "0.11"
-ironrdp-dvc = "0.10"
-ironrdp-svc = "0.10"
-ironrdp-displaycontrol = "0.10"
-ironrdp-egfx = "0.5"
-ironrdp-rdpsnd = "0.11"
-ironrdp-rdpsnd-native = { version = "0.8", default-features = false, features = ["aac"] }
-ironrdp-rdpdr = "0.9"
-ironrdp-rdpdr-native = "0.9"
-ironrdp-tokio = { version = "0.12", features = ["reqwest"] }
+ironrdp-pdu = "0.12.0"
+ironrdp-connector = { version = "0.14.0", features = ["remote-guard"] }
+ironrdp-session = "0.15.0"
+ironrdp-input = "0.10.0"
+ironrdp-cliprdr = "0.10.0"
+ironrdp-graphics = "0.12.0"
+ironrdp-dvc = "0.11.0"
+ironrdp-svc = "0.11.0"
+ironrdp-displaycontrol = "0.12.0"
+ironrdp-egfx = "0.6.0"
+ironrdp-rdpsnd = "0.12.0"
+ironrdp-rdpsnd-native = { version = "0.10.0", default-features = false, features = ["aac"] }
+ironrdp-rdpdr = "0.10.0"
+ironrdp-rdpdr-native = "0.10.0"
+ironrdp-tokio = { version = "0.14.0", features = ["reqwest"] }
 ironrdp-tls = { version = "0.3", features = ["rustls"] }
 
 [profile.dev.package]

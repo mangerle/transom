@@ -117,10 +117,8 @@ impl server::Handler for JumpServer {
 }
 
 fn server_config() -> Arc<server::Config> {
-    let mut config = server::Config {
-        inactivity_timeout: None,
-        ..Default::default()
-    };
+    let mut config = server::Config::default();
+    config.inactivity_timeout = None;
     config
         .keys
         .push(PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519).unwrap());

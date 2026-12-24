@@ -10,6 +10,7 @@ use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
+use transom_rdp::{RdpConnectionInfo, RdpImeStatus, RdpKeyboardIndicators};
 use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, UiIcon};
 
 /// 工具条按钮点击回调函数类型。
@@ -24,6 +25,9 @@ pub struct RdpToolbarParams<'a> {
     pub is_pinned: bool,
     pub rx_bytes_per_sec: u64,
     pub rtt_ms: Option<u32>,
+    pub connection_info: Option<RdpConnectionInfo>,
+    pub keyboard_indicators: Option<RdpKeyboardIndicators>,
+    pub ime_status: Option<RdpImeStatus>,
     pub on_send_cad: RdpToolbarCallback,
     pub on_send_win: RdpToolbarCallback,
     pub on_toggle_mute: RdpToolbarCallback,
@@ -153,6 +157,12 @@ pub fn render_rdp_toolbar(params: RdpToolbarParams<'_>) -> AnyElement {
         .child(render_network_telemetry_badge(
             params.rx_bytes_per_sec,
             params.rtt_ms,
+            params.connection_info,
+            p,
+        ))
+        .children(render_keyboard_status_badge(
+            params.keyboard_indicators,
+            params.ime_status,
             p,
         ))
         .child(toolbar_icon_button(
@@ -166,10 +176,11 @@ pub fn render_rdp_toolbar(params: RdpToolbarParams<'_>) -> AnyElement {
         .into_any_element()
 }
 
-/// 渲染紧凑的实时网络延时（RTT）与下行速率胶囊，鼠标悬停显示中文说明。
+/// 渲染紧凑的实时网络延时（RTT）与下行速率胶囊，鼠标悬停显示中文说明及服务端协商信息。
 fn render_network_telemetry_badge(
     rx_bytes_per_sec: u64,
     rtt_ms: Option<u32>,
+    connection_info: Option<RdpConnectionInfo>,
     p: &Palette,
 ) -> AnyElement {
     let rtt_text = rtt_ms.map_or_else(|| "-- ms".to_string(), |ms| format!("{ms} ms"));
@@ -177,6 +188,28 @@ fn render_network_telemetry_badge(
     let rtt_color = match rtt_ms {
         Some(ms) if ms >= 150 => p.warning,
         _ => p.muted_foreground,
+    };
+    let tooltip_text = match connection_info {
+        Some(info) => {
+            let connect_rtt = info
+                .base_rtt_ms
+                .or(info.average_rtt_ms)
+                .map_or_else(|| "--".to_string(), |ms| format!("{ms} ms"));
+            let bw = info
+                .bandwidth_kbps
+                .map_or_else(|| "--".to_string(), |kbps| format!("{kbps} kbps"));
+            format!(
+                "{}\n{}",
+                rust_i18n::t!("rdp.network_telemetry_tooltip"),
+                rust_i18n::t!(
+                    "rdp.connection_info_tooltip",
+                    version = format!("0x{:08X}", info.server_rdp_version),
+                    rtt = connect_rtt,
+                    bw = bw
+                )
+            )
+        }
+        None => rust_i18n::t!("rdp.network_telemetry_tooltip").to_string(),
     };
 
     div()
@@ -188,11 +221,75 @@ fn render_network_telemetry_badge(
         .text_xs()
         .text_color(rtt_color)
         .child(format!("{rtt_text} · {rate_text}"))
-        .tooltip(|window, cx| {
-            Tooltip::new(rust_i18n::t!("rdp.network_telemetry_tooltip").to_string())
-                .build(window, cx)
-        })
+        .tooltip(move |window, cx| Tooltip::new(tooltip_text.clone()).build(window, cx))
         .into_any_element()
+}
+
+/// 渲染远端键盘锁定指示灯与输入法状态徽标（仅当服务端已上报过至少一次时显示）。
+fn render_keyboard_status_badge(
+    indicators: Option<RdpKeyboardIndicators>,
+    ime_status: Option<RdpImeStatus>,
+    p: &Palette,
+) -> Option<AnyElement> {
+    if indicators.is_none() && ime_status.is_none() {
+        return None;
+    }
+
+    let mut labels = Vec::with_capacity(4);
+    if let Some(ind) = indicators {
+        if ind.caps_lock {
+            labels.push("CAPS");
+        }
+        if ind.num_lock {
+            labels.push("NUM");
+        }
+        if ind.scroll_lock {
+            labels.push("SCRL");
+        }
+        if ind.kana_lock {
+            labels.push("KANA");
+        }
+    }
+    let ime_label = ime_status.map(|ime| {
+        if ime.open {
+            rust_i18n::t!("rdp.ime_open").to_string()
+        } else {
+            rust_i18n::t!("rdp.ime_closed").to_string()
+        }
+    });
+
+    let mut summary_parts = Vec::with_capacity(2);
+    if !labels.is_empty() {
+        summary_parts.push(labels.join(" "));
+    }
+    if let Some(ref ime) = ime_label {
+        summary_parts.push(ime.clone());
+    }
+    if summary_parts.is_empty() {
+        return None;
+    }
+
+    let tooltip_locks = if labels.is_empty() {
+        "-".to_string()
+    } else {
+        labels.join(", ")
+    };
+    let tooltip_text =
+        rust_i18n::t!("rdp.keyboard_indicators_tooltip", locks = tooltip_locks).to_string();
+
+    Some(
+        div()
+            .id("rdp-keyboard-status")
+            .px_2()
+            .py_0p5()
+            .rounded(p.radius.sm)
+            .bg(p.muted)
+            .text_xs()
+            .text_color(p.muted_foreground)
+            .child(summary_parts.join(" · "))
+            .tooltip(move |window, cx| Tooltip::new(tooltip_text.clone()).build(window, cx))
+            .into_any_element(),
+    )
 }
 
 fn format_bytes_per_sec(bytes: u64) -> String {

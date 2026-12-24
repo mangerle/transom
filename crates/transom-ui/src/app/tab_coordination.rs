@@ -16,6 +16,47 @@ use transom_core::{
 };
 
 impl AppShell {
+    /// 将当前可见标签集合同步到所有 RDP 视图（兼容分屏与多标签并排），
+    /// 避免同一并排组或同组多窗格内非焦点的可见 RDP 画面被误暂停。
+    pub(crate) fn sync_rdp_tab_activity(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut visible_tabs = std::collections::HashSet::new();
+        if let Some(active_group_id) = self.state.active_group_id() {
+            let visible_groups = if let Some(tiled) = self.state.tiling_of_group(active_group_id) {
+                tiled.occupied_groups()
+            } else {
+                vec![active_group_id]
+            };
+            for group_id in visible_groups {
+                if let Some(idx) = self.state.workspace.group_index(group_id) {
+                    visible_tabs.extend(self.state.workspace.groups[idx].pane_ids());
+                }
+            }
+        }
+
+        let mut snapshot = Vec::new();
+        let mut views = Vec::new();
+        for tab in &self.state.workspace.tabs {
+            if let Some(view) = tab.rdp_view() {
+                let is_visible = visible_tabs.contains(&tab.id);
+                snapshot.push((tab.id, is_visible));
+                views.push((view, is_visible));
+            }
+        }
+        if self.state.ui.last_rdp_visibility == snapshot {
+            return;
+        }
+        self.state.ui.last_rdp_visibility = snapshot;
+        if views.is_empty() {
+            return;
+        }
+
+        window.defer(cx, move |_window, cx| {
+            for (view, active) in views {
+                view.update(cx, |view, _| view.set_tab_active(active));
+            }
+        });
+    }
+
     /// 根据窗口设置恢复一个标签组及其分割树布局，返回实际创建的标签组。
     pub(crate) fn restore_tab_group(
         &mut self,

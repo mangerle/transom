@@ -153,7 +153,11 @@ async fn authenticate_private_key(
         )
     })?;
     let via_certificate = session
-        .authenticate_openssh_cert(user.clone(), Arc::clone(&key), certificate)
+        .authenticate_openssh_cert(
+            user.clone(),
+            PrivateKeyWithHashAlg::new(Arc::clone(&key), hash_alg),
+            certificate,
+        )
         .await
         .map_err(auth_error)?;
     if via_certificate.success() {

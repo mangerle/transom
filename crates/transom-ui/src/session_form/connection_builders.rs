@@ -7,7 +7,9 @@
 
 use super::types::SessionForm;
 use gpui_kit::Context;
-use transom_core::{Connection, FtpConnection, RdpConnection, SerialConnection, TelnetConnection};
+use transom_core::{
+    Connection, FtpConnection, RdpAudioMode, RdpConnection, SerialConnection, TelnetConnection,
+};
 use zeroize::Zeroizing;
 
 impl SessionForm {
@@ -190,7 +192,10 @@ impl SessionForm {
                 security: self.rdp_security,
                 color_depth: self.rdp_color_depth,
                 performance: self.rdp_performance,
-                audio: self.rdp_audio,
+                audio: self.rdp_audio_mode == RdpAudioMode::Client,
+                audio_mode: Some(self.rdp_audio_mode),
+                restricted_admin: self.rdp_restricted_admin,
+                remote_guard: self.rdp_remote_guard && !self.rdp_restricted_admin,
                 clipboard: self.rdp_clipboard,
                 file_copy: existing_rdp.map(|r| r.file_copy).unwrap_or(false),
                 dynamic_resolution: self.rdp_dynamic_resolution,

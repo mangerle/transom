@@ -13,7 +13,8 @@ use std::rc::Rc;
 use std::time::Instant;
 use tokio::sync::mpsc;
 use transom_rdp::{
-    ClipboardEvent, KeyChord, RdpError, RdpInput, RdpOutput, RdpSession, SessionConfig,
+    ClipboardEvent, KeyChord, RdpConnectionInfo, RdpError, RdpImeStatus, RdpInput,
+    RdpKeyboardIndicators, RdpOutput, RdpSession, SessionConfig,
 };
 
 /// 会话连接显示状态。
@@ -24,7 +25,9 @@ pub enum RdpViewState {
         width: u16,
         height: u16,
     },
-    Disconnected,
+    Disconnected {
+        reason: Option<String>,
+    },
     HostKeyMismatch {
         host: String,
         port: u16,
@@ -88,11 +91,18 @@ pub struct RdpView {
     pub(super) is_muted: bool,
     pub(crate) is_scaled: bool,
     pub(crate) dynamic_resolution: bool,
+    tab_active: bool,
+    window_visible: bool,
+    output_active: bool,
     pub(super) is_fullscreen: bool,
     pub(super) toolbar_expanded: bool,
     pub(super) toolbar_pinned: bool,
     pub(super) rx_bytes_per_sec: u64,
     pub(super) rtt_ms: Option<u32>,
+    pub(super) connecting_status: Option<String>,
+    pub(super) connection_info: Option<RdpConnectionInfo>,
+    pub(super) keyboard_indicators: Option<RdpKeyboardIndicators>,
+    pub(super) ime_status: Option<RdpImeStatus>,
     pub(crate) viewport_sync: ViewportSyncHandle,
     last_synced_clipboard: Option<String>,
     pub(super) focus_handle: FocusHandle,
@@ -116,11 +126,18 @@ impl RdpView {
             is_muted: initial_muted,
             is_scaled: true,
             dynamic_resolution,
+            tab_active: false,
+            window_visible: true,
+            output_active: false,
             is_fullscreen: false,
             toolbar_expanded: false,
             toolbar_pinned: false,
             rx_bytes_per_sec: 0,
             rtt_ms: None,
+            connecting_status: None,
+            connection_info: None,
+            keyboard_indicators: None,
+            ime_status: None,
             viewport_sync: ViewportSyncHandle::default(),
             last_synced_clipboard: None,
             focus_handle: cx.focus_handle(),
@@ -146,9 +163,14 @@ impl RdpView {
         self.viewport_sync.set_last_sent_resize(None);
         self.is_muted = !config.audio;
         self.dynamic_resolution = config.dynamic_resolution;
+        self.connecting_status = None;
+        self.connection_info = None;
+        self.keyboard_indicators = None;
+        self.ime_status = None;
         self.state = RdpViewState::Connecting;
 
         let (session, receivers) = RdpSession::connect(config);
+        session.set_output_active(self.output_active);
         self.frame_cache
             .borrow_mut()
             .set_buffer_pool(receivers.buffer_pool);
@@ -211,9 +233,30 @@ impl RdpView {
     /// 处理单条会话控制事件并向工作区同步生命周期状态。
     fn apply_session_event(&mut self, output: RdpOutput, cx: &mut Context<Self>) {
         match output {
-            RdpOutput::Connected { width, height } => {
+            RdpOutput::Connected {
+                width,
+                height,
+                info,
+            } => {
+                self.connecting_status = None;
+                self.connection_info = Some(info);
                 self.state = RdpViewState::Connected { width, height };
                 cx.emit(RdpViewEvent::Connected);
+            }
+            RdpOutput::ServerStatus(status) => {
+                self.connecting_status = Some(status);
+            }
+            RdpOutput::KeyboardIndicators(indicators) => {
+                self.keyboard_indicators = Some(indicators);
+                if self.toolbar_expanded || self.toolbar_pinned {
+                    cx.notify();
+                }
+            }
+            RdpOutput::KeyboardImeStatus(status) => {
+                self.ime_status = Some(status);
+                if self.toolbar_expanded || self.toolbar_pinned {
+                    cx.notify();
+                }
             }
             RdpOutput::Resized { width, height } => {
                 self.viewport_sync
@@ -239,7 +282,9 @@ impl RdpView {
                 self.session = None;
                 self.tunnel_guard = None;
                 self.retire_rendered_resources();
-                self.state = RdpViewState::Disconnected;
+                self.state = RdpViewState::Disconnected {
+                    reason: Some(reason),
+                };
                 if self.is_fullscreen {
                     self.is_fullscreen = false;
                     cx.emit(RdpViewEvent::FullscreenChanged(false));
@@ -320,6 +365,27 @@ impl RdpView {
         }
     }
 
+    /// 同步当前 RDP 标签是否处于工作区前台。
+    ///
+    /// 设计原理（Why）：后台标签不再需要持续解码画面，通过会话句柄的覆盖式状态槽位
+    /// 通知后台线程发送 Suppress Output PDU；该状态与窗口可见性共同决定是否暂停输出。
+    pub(crate) fn set_tab_active(&mut self, active: bool) {
+        if self.tab_active == active {
+            return;
+        }
+        self.tab_active = active;
+        self.sync_output_activity();
+    }
+
+    /// 同步窗口可见性；最小化或平台上报隐藏时暂停远端画面输出。
+    pub(super) fn set_window_visible(&mut self, visible: bool) {
+        if self.window_visible == visible {
+            return;
+        }
+        self.window_visible = visible;
+        self.sync_output_activity();
+    }
+
     /// 发送输入指令到 RDP 会话循环；通道背压满时记录警告日志便于排查。
     pub fn send_input(&self, input: RdpInput) {
         if let Some(session) = &self.session
@@ -358,7 +424,19 @@ impl RdpView {
         }
         self.tunnel_guard = None;
         self.retire_rendered_resources();
-        self.state = RdpViewState::Disconnected;
+        self.state = RdpViewState::Disconnected { reason: None };
+    }
+
+    /// 根据标签激活状态与窗口可见性同步远端画面输出开关。
+    fn sync_output_activity(&mut self) {
+        let active = self.tab_active && self.window_visible;
+        if self.output_active == active {
+            return;
+        }
+        self.output_active = active;
+        if let Some(session) = &self.session {
+            session.set_output_active(active);
+        }
     }
 
     /// 绑定一次性焦点/失焦事件订阅，避免在每帧 `render` 中轮询焦点边沿与发起网络同步。
@@ -376,6 +454,9 @@ impl RdpView {
         let on_blur = cx.on_blur(&self.focus_handle, window, |this, _, _| {
             this.send_input(RdpInput::ReleaseAllKeys);
         });
-        self._focus_subscriptions = vec![on_focus, on_blur];
+        let on_visibility = cx.observe_window_visibility(window, |this, visibility, _, _| {
+            this.set_window_visible(visibility.is_visible());
+        });
+        self._focus_subscriptions = vec![on_focus, on_blur, on_visibility];
     }
 }

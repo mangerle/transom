@@ -3,10 +3,12 @@
 //! 设计原理（Why）：将 `ActiveStageOutput` 协议响应刷写、终止/重激活识别与增量瓦片
 //! 帧非阻塞投递从主事件循环 `loop_runner.rs` 中剥离，保持主循环聚焦于 `select!` 调度。
 
-use crate::session::channel::RdpOutput;
+use crate::session::channel::{RdpImeStatus, RdpKeyboardIndicators, RdpOutput};
 use crate::tiles::{FrameUpdate, TileExtractor};
-use ironrdp_session::ActiveStageOutput;
+use ironrdp_pdu::rdp::server_error_info::ErrorInfo;
+use ironrdp_pdu::rdp::server_notifications::KeyboardIndicators;
 use ironrdp_session::image::DecodedImage;
+use ironrdp_session::{ActiveStageOutput, GracefulDisconnectReason};
 use ironrdp_tokio::FramedWrite;
 use tokio::sync::mpsc;
 
@@ -40,6 +42,7 @@ pub(crate) async fn dispatch_stage_outputs<W: FramedWrite>(
     writer: &mut W,
     events_tx: &mpsc::Sender<RdpOutput>,
     outputs: &[ActiveStageOutput],
+    server_error_info: Option<ErrorInfo>,
 ) -> LoopAction {
     if flush_network_responses(writer, outputs).await.is_err() {
         return LoopAction::Stop;
@@ -52,13 +55,48 @@ pub(crate) async fn dispatch_stage_outputs<W: FramedWrite>(
                 need_reactivate = true;
             }
             ActiveStageOutput::Terminate(reason) => {
-                log::info!("远端服务器发起终止会话: {reason:?}");
-                let _ = events_tx
-                    .send(RdpOutput::Disconnected {
-                        reason: format!("{reason:?}"),
-                    })
-                    .await;
+                let reason = server_error_info.map_or_else(
+                    || graceful_disconnect_reason(reason),
+                    |info| {
+                        format!(
+                            "服务端错误信息（错误码 0x{:08X}）：{}",
+                            info.as_u32(),
+                            info.description()
+                        )
+                    },
+                );
+                log::info!("远端服务器发起终止会话: {reason}");
+                let _ = events_tx.send(RdpOutput::Disconnected { reason }).await;
                 return LoopAction::Stop;
+            }
+            ActiveStageOutput::ServerStatus(status) => {
+                let description = status.description().unwrap_or("未知状态");
+                log::info!(
+                    "RDP 服务端连接准备状态: {description}（代码 0x{:08X}）",
+                    status.0
+                );
+                let _ = events_tx.try_send(RdpOutput::ServerStatus(description.to_string()));
+            }
+            ActiveStageOutput::KeyboardIndicators(indicators) => {
+                let mapped = RdpKeyboardIndicators {
+                    scroll_lock: indicators.contains(KeyboardIndicators::SCROLL_LOCK),
+                    num_lock: indicators.contains(KeyboardIndicators::NUM_LOCK),
+                    caps_lock: indicators.contains(KeyboardIndicators::CAPS_LOCK),
+                    kana_lock: indicators.contains(KeyboardIndicators::KANA_LOCK),
+                };
+                log::debug!("RDP 键盘指示灯状态更新: {mapped:?}");
+                let _ = events_tx.try_send(RdpOutput::KeyboardIndicators(mapped));
+            }
+            ActiveStageOutput::KeyboardImeStatus(status) => {
+                let mapped = RdpImeStatus {
+                    open: status.ime_state != 0,
+                    conv_mode: status.ime_conv_mode,
+                };
+                log::debug!("RDP 输入法状态更新: {mapped:?}");
+                let _ = events_tx.try_send(RdpOutput::KeyboardImeStatus(mapped));
+            }
+            ActiveStageOutput::PlaySound(sound) => {
+                log::debug!("RDP 服务端请求播放提示音: {sound:?}");
             }
             _ => {}
         }
@@ -68,6 +106,15 @@ pub(crate) async fn dispatch_stage_outputs<W: FramedWrite>(
         LoopAction::Reactivate
     } else {
         LoopAction::Continue
+    }
+}
+
+/// 将协议层断开原因转换为面向用户的中文描述。
+fn graceful_disconnect_reason(reason: &GracefulDisconnectReason) -> String {
+    match reason {
+        GracefulDisconnectReason::UserInitiated => "用户主动断开".to_string(),
+        GracefulDisconnectReason::ServerInitiated => "服务端主动断开".to_string(),
+        GracefulDisconnectReason::Other(detail) => detail.clone(),
     }
 }
 
@@ -88,7 +135,6 @@ pub(crate) async fn flush_network_responses<W: FramedWrite>(
 mod tests {
     use super::*;
     use ironrdp_graphics::image_processing::PixelFormat;
-    use ironrdp_session::GracefulDisconnectReason;
     use std::future::Future;
     use std::pin::Pin;
 
@@ -110,9 +156,13 @@ mod tests {
         let mut writer = DummyWriter;
         let (events_tx, mut events_rx) = mpsc::channel(8);
 
-        let action =
-            dispatch_stage_outputs(&mut writer, &events_tx, &[ActiveStageOutput::DeactivateAll])
-                .await;
+        let action = dispatch_stage_outputs(
+            &mut writer,
+            &events_tx,
+            &[ActiveStageOutput::DeactivateAll],
+            None,
+        )
+        .await;
         assert!(matches!(action, LoopAction::Reactivate));
 
         let term_action = dispatch_stage_outputs(
@@ -121,12 +171,82 @@ mod tests {
             &[ActiveStageOutput::Terminate(
                 GracefulDisconnectReason::UserInitiated,
             )],
+            None,
         )
         .await;
         assert!(matches!(term_action, LoopAction::Stop));
+        match events_rx.try_recv() {
+            Ok(RdpOutput::Disconnected { reason }) => {
+                assert_eq!(reason, "用户主动断开");
+            }
+            other => panic!("应收到中文断开原因，实际: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn dispatch_includes_server_error_info_in_disconnect_reason() {
+        let mut writer = DummyWriter;
+        let (events_tx, mut events_rx) = mpsc::channel(8);
+        let error_info = ErrorInfo::from(0x0000_0007);
+
+        let action = dispatch_stage_outputs(
+            &mut writer,
+            &events_tx,
+            &[ActiveStageOutput::Terminate(
+                GracefulDisconnectReason::Other("服务端终止".to_string()),
+            )],
+            Some(error_info),
+        )
+        .await;
+
+        assert!(matches!(action, LoopAction::Stop));
+        match events_rx.try_recv() {
+            Ok(RdpOutput::Disconnected { reason }) => {
+                assert!(reason.contains("0x00000007"));
+                assert!(reason.contains("服务端错误信息"));
+            }
+            other => panic!("应收到带服务端错误码的断开原因，实际: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn dispatch_forwards_server_status_and_keyboard_notifications() {
+        use ironrdp_pdu::rdp::server_notifications::{SetKeyboardImeStatusPdu, StatusCode};
+
+        let mut writer = DummyWriter;
+        let (events_tx, mut events_rx) = mpsc::channel(8);
+
+        let action = dispatch_stage_outputs(
+            &mut writer,
+            &events_tx,
+            &[
+                ActiveStageOutput::ServerStatus(StatusCode(0x0000_0001)),
+                ActiveStageOutput::KeyboardIndicators(
+                    KeyboardIndicators::CAPS_LOCK | KeyboardIndicators::NUM_LOCK,
+                ),
+                ActiveStageOutput::KeyboardImeStatus(SetKeyboardImeStatusPdu {
+                    unit_id: 0,
+                    ime_state: 1,
+                    ime_conv_mode: 0x09,
+                }),
+            ],
+            None,
+        )
+        .await;
+
+        assert!(matches!(action, LoopAction::Continue));
         assert!(matches!(
             events_rx.try_recv(),
-            Ok(RdpOutput::Disconnected { .. })
+            Ok(RdpOutput::ServerStatus(_))
+        ));
+        assert!(matches!(
+            events_rx.try_recv(),
+            Ok(RdpOutput::KeyboardIndicators(ind))
+                if ind.caps_lock && ind.num_lock && !ind.scroll_lock && !ind.kana_lock
+        ));
+        assert!(matches!(
+            events_rx.try_recv(),
+            Ok(RdpOutput::KeyboardImeStatus(ime)) if ime.open && ime.conv_mode == 0x09
         ));
     }
 

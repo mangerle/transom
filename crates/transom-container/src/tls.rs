@@ -141,16 +141,17 @@ fn build_client_config(tls: &TlsConfig) -> Result<ClientConfig, ContainerError> 
         }
     }
 
-    // 显式指定 ring provider：进程内可能同时链接了其它 rustls 使用方，
+    // 显式指定 aws-lc-rs provider：进程内可能同时链接了其它 rustls 使用方，
     // `ClientConfig::builder()` 依赖全局默认 provider，缺失时会直接 panic。
-    let builder =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|error| ContainerError::Connect {
-                endpoint: "rustls".to_string(),
-                source: std::io::Error::other(error.to_string()),
-            })?
-            .with_root_certificates(root_store);
+    let builder = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|error| ContainerError::Connect {
+        endpoint: "rustls".to_string(),
+        source: std::io::Error::other(error.to_string()),
+    })?
+    .with_root_certificates(root_store);
 
     if !tls.client_cert.is_empty() && !tls.client_key.is_empty() {
         let cert_path = Path::new(&tls.client_cert);

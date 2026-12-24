@@ -6,8 +6,8 @@ use crate::rdp::{RdpView, RdpViewEvent, tunnel};
 use gpui_kit::{AppContext, Context, Entity};
 use std::sync::Arc;
 use transom_core::{
-    AppError, ErrorCode, HostKeyInfo, HostKeyStatus, KnownHostsStore, OutboundProxy, RdpConnection,
-    SecretKey, SecretKind, SecretOwner, SecretStore, Session, TabId,
+    AppError, ErrorCode, HostKeyInfo, HostKeyStatus, KnownHostsStore, OutboundProxy, RdpAudioMode,
+    RdpConnection, SecretKey, SecretKind, SecretOwner, SecretStore, Session, TabId,
 };
 use transom_rdp::{SessionConfig, TlsCertVerifier, TlsCertificateInfo, TlsVerifyOutcome};
 
@@ -23,7 +23,13 @@ pub(super) fn open_rdp_session(
     rdp: RdpConnection,
     cx: &mut Context<AppShell>,
 ) {
-    let view = cx.new(|cx| RdpView::new_pending(!rdp.audio, rdp.dynamic_resolution, cx));
+    let view = cx.new(|cx| {
+        RdpView::new_pending(
+            rdp.effective_audio_mode() != RdpAudioMode::Client,
+            rdp.dynamic_resolution,
+            cx,
+        )
+    });
     let secret_store = app_state.runtime.services.secret_store.clone();
     let known_hosts = app_state.runtime.services.known_hosts.clone();
     let secret_owner = session.secret_owner();
@@ -120,6 +126,7 @@ pub(super) fn open_rdp_session(
         cx.notify();
     });
 
+    view.update(cx, |view, _| view.set_tab_active(true));
     let tab = WorkspaceTab::new_rdp(tab_id, session, view, subscription);
     app_state.workspace.create_group_for_tab(&tab);
     app_state.workspace.tabs.push(tab);

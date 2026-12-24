@@ -1049,6 +1049,9 @@ rdp:
   disconnected:
     en: Remote desktop session disconnected
     zh-CN: 远程桌面会话已断开
+  disconnected_reason:
+    en: "Remote desktop session disconnected: %{msg}"
+    zh-CN: "远程桌面会话已断开: %{msg}"
   muted:
     en: Muted
     zh-CN: 静音中
@@ -1097,6 +1100,18 @@ rdp:
   network_telemetry_tooltip:
     en: Round-trip time (RTT) & live downstream rate
     zh-CN: 网络往返延时 (RTT) 与实时下行速率
+  connection_info_tooltip:
+    en: "Server RDP version: %{version} · Connect RTT: %{rtt} · Bandwidth: %{bw}"
+    zh-CN: "服务端 RDP 版本：%{version} · 建连 RTT：%{rtt} · 带宽：%{bw}"
+  ime_open:
+    en: IME On
+    zh-CN: 输入法开启
+  ime_closed:
+    en: IME Off
+    zh-CN: 输入法关闭
+  keyboard_indicators_tooltip:
+    en: "Remote keyboard locks: %{locks}"
+    zh-CN: "远端键盘指示灯：%{locks}"
   tls_fingerprint_changed:
     en: TLS server public key fingerprint changed
     zh-CN: TLS 服务器公钥指纹已变更
@@ -1548,8 +1563,23 @@ form:
     en: Color depth
     zh-CN: 颜色深度
   rdp_audio:
-    en: Audio redirection
-    zh-CN: 音频重定向
+    en: Audio playback
+    zh-CN: 音频播放
+  rdp_audio_client:
+    en: Local
+    zh-CN: 本地播放
+  rdp_audio_server:
+    en: Remote
+    zh-CN: 远端播放
+  rdp_audio_disabled:
+    en: Off
+    zh-CN: 禁用
+  rdp_restricted_admin:
+    en: Restricted Admin Mode (no credential delegation)
+    zh-CN: 受限管理模式（不委托凭据）
+  rdp_remote_guard:
+    en: Remote Credential Guard (experimental, Kerberos only)
+    zh-CN: 远程凭据保护（实验性，仅限 Kerberos）
   rdp_clipboard:
     en: Clipboard sync
     zh-CN: 剪贴板双向同步

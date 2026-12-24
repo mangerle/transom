@@ -23,7 +23,7 @@ use crate::tiles::{TileBufferPool, TileExtractor};
 use ironrdp_connector::connection_activation::ConnectionActivationFactory;
 use ironrdp_graphics::image_processing::PixelFormat;
 use ironrdp_session::image::DecodedImage;
-use ironrdp_session::{ActiveStage, ActiveStageBuilder};
+use ironrdp_session::{ActiveStage, ActiveStageBuilder, DrawingOrdersConfig};
 use ironrdp_tokio::{TokioFramed, split_tokio_framed};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -55,6 +55,7 @@ pub(crate) struct SessionLoopParams {
     pub(crate) connection: EstablishedConnection,
     pub(crate) input_rx: mpsc::Receiver<RdpInput>,
     pub(crate) mouse_rx: watch::Receiver<Option<(u16, u16)>>,
+    pub(crate) output_active_rx: watch::Receiver<bool>,
     pub(crate) buffer_pool: TileBufferPool,
     pub(crate) senders: SessionSenders,
     pub(crate) shutdown_rx: watch::Receiver<bool>,
@@ -69,11 +70,16 @@ pub(crate) struct SessionLoopRunner {
     tile_extractor: TileExtractor,
     input_rx: mpsc::Receiver<RdpInput>,
     mouse_rx: watch::Receiver<Option<(u16, u16)>>,
+    output_active_rx: watch::Receiver<bool>,
     senders: SessionSenders,
     shutdown_rx: watch::Receiver<bool>,
     audio_muted: Arc<AtomicBool>,
     input_batcher: InputBatcher,
     resize_controller: ResizeController,
+    drawing_orders: Option<DrawingOrdersConfig>,
+    suppress_output_supported: bool,
+    output_suppressed: bool,
+    connection_info: crate::session::channel::RdpConnectionInfo,
     current_resolution: (u16, u16),
     consecutive_decode_errors: u32,
     in_surface_frame_since: Option<Instant>,
@@ -94,13 +100,18 @@ impl SessionLoopRunner {
             scale_factor_percent,
             peer_addr,
             initial_rtt_ms,
+            connection_info,
         } = params.connection;
 
         let width = result.desktop_size.width;
         let height = result.desktop_size.height;
         let canvas = DecodedImage::new(PixelFormat::BgrX32, width, height);
+        let drawing_orders = result
+            .drawing_orders_color_depth
+            .map(|color_depth| DrawingOrdersConfig { color_depth });
+        let suppress_output_supported = result.suppress_output_support;
 
-        let active_stage = ActiveStageBuilder {
+        let mut active_stage = ActiveStageBuilder {
             static_channels: result.static_channels,
             user_channel_id: result.user_channel_id,
             io_channel_id: result.io_channel_id,
@@ -111,6 +122,7 @@ impl SessionLoopRunner {
             pointer_software_rendering: result.pointer_software_rendering,
         }
         .build();
+        active_stage.set_drawing_orders(drawing_orders);
 
         Self {
             framed: Some(framed),
@@ -120,11 +132,16 @@ impl SessionLoopRunner {
             tile_extractor: TileExtractor::with_pool(params.buffer_pool),
             input_rx: params.input_rx,
             mouse_rx: params.mouse_rx,
+            output_active_rx: params.output_active_rx,
             senders: params.senders,
             shutdown_rx: params.shutdown_rx,
             audio_muted,
             input_batcher: InputBatcher::default(),
             resize_controller: ResizeController::new((width, height), scale_factor_percent),
+            drawing_orders,
+            suppress_output_supported,
+            output_suppressed: false,
+            connection_info,
             current_resolution: (width, height),
             consecutive_decode_errors: 0,
             in_surface_frame_since: None,
@@ -148,7 +165,11 @@ impl SessionLoopRunner {
         let _ = self
             .senders
             .events
-            .send(RdpOutput::Connected { width, height })
+            .send(RdpOutput::Connected {
+                width,
+                height,
+                info: self.connection_info,
+            })
             .await;
 
         let (mut reader, mut writer) = split_tokio_framed(framed);
@@ -156,6 +177,15 @@ impl SessionLoopRunner {
         frame_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut stats_tick = tokio::time::interval(NETWORK_STATS_INTERVAL);
         stats_tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+
+        let initial_output_active = *self.output_active_rx.borrow_and_update();
+        if matches!(
+            self.apply_output_active(&mut writer, initial_output_active)
+                .await,
+            LoopAction::Stop
+        ) {
+            return;
+        }
 
         let rtt_probe_handle = self.peer_addr.map(|addr| {
             let rtt_store = Arc::clone(&self.latest_rtt_ms);

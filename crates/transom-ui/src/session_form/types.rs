@@ -6,9 +6,9 @@ use gpui_kit::Entity;
 use gpui_kit::component::input::{InputState, TextareaState};
 use transom_core::{
     AuthMethod, BlockViewOverride, Connection, ForwardRule, FtpSecurity, IdentityId, OutboundProxy,
-    RdpColorDepth, RdpPerformance, RdpSecurity, SecretKind, SerialDataBits, SerialFlowControl,
-    SerialParity, SerialPortDescriptor, SerialStopBits, Session, SessionColor, SessionIcon,
-    SessionId, TextEncoding,
+    RdpAudioMode, RdpColorDepth, RdpPerformance, RdpSecurity, SecretKind, SerialDataBits,
+    SerialFlowControl, SerialParity, SerialPortDescriptor, SerialStopBits, Session, SessionColor,
+    SessionIcon, SessionId, TextEncoding,
 };
 use zeroize::Zeroizing;
 
@@ -217,8 +217,12 @@ pub(crate) struct SessionForm {
     pub rdp_height: Entity<InputState>,
     /// RDP 本地共享目录路径（留空不共享）。
     pub rdp_shared_dir: Entity<InputState>,
-    /// RDP 是否开启音频重定向。
-    pub rdp_audio: bool,
+    /// RDP 音频播放模式（本地/远端/禁用）。
+    pub rdp_audio_mode: RdpAudioMode,
+    /// RDP 是否启用受限管理模式（与 Remote Credential Guard 互斥）。
+    pub rdp_restricted_admin: bool,
+    /// RDP 是否启用实验性 Remote Credential Guard（与受限管理模式互斥）。
+    pub rdp_remote_guard: bool,
     /// RDP 是否开启剪贴板双向同步。
     pub rdp_clipboard: bool,
     pub startup_commands: Entity<TextareaState>,
@@ -420,7 +424,9 @@ pub(crate) struct SessionFormSeed {
     pub rdp_width: String,
     pub rdp_height: String,
     pub rdp_shared_dir: String,
-    pub rdp_audio: bool,
+    pub rdp_audio_mode: RdpAudioMode,
+    pub rdp_restricted_admin: bool,
+    pub rdp_remote_guard: bool,
     pub rdp_clipboard: bool,
     pub local_working_dir: String,
     pub local_shell: String,

@@ -67,6 +67,12 @@ impl SessionLoopRunner {
                     _ = stats_tick.tick() => {
                         self.emit_network_stats();
                     }
+                    Ok(()) = self.output_active_rx.changed() => {
+                        let active = *self.output_active_rx.borrow_and_update();
+                        if matches!(self.apply_output_active(writer, active).await, LoopAction::Stop) {
+                            return LoopAction::Stop;
+                        }
+                    }
                     maybe_input = self.input_rx.recv() => {
                         let Some(first_input) = maybe_input else {
                             return LoopAction::Stop;
@@ -209,11 +215,49 @@ impl SessionLoopRunner {
             return LoopAction::Continue;
         };
         match result {
-            Ok(outputs) => dispatch_stage_outputs(writer, &self.senders.events, &outputs).await,
+            Ok(outputs) => {
+                dispatch_stage_outputs(writer, &self.senders.events, &outputs, None).await
+            }
             Err(e) => {
                 log::warn!("处理 FastPath 输入异常: {e}");
                 LoopAction::Continue
             }
         }
+    }
+
+    /// 根据 UI 可见状态发送 Suppress Output PDU，暂停或恢复服务端画面下发。
+    pub(super) async fn apply_output_active<W: FramedWrite>(
+        &mut self,
+        writer: &mut W,
+        active: bool,
+    ) -> LoopAction {
+        if !self.suppress_output_supported || active == !self.output_suppressed {
+            return LoopAction::Continue;
+        }
+
+        let resume = active.then_some(self.current_resolution);
+        let frame = match self.active_stage.encode_suppress_output(resume) {
+            Ok(frame) => frame,
+            Err(error) => {
+                log::warn!("编码 RDP 输出抑制 PDU 失败，保持当前画面输出状态: {error}");
+                return LoopAction::Continue;
+            }
+        };
+        if let Err(error) = writer.write_all(&frame).await {
+            log::info!("发送 RDP 输出抑制 PDU 时连接中断: {error}");
+            let _ = self
+                .senders
+                .events
+                .send(RdpOutput::Terminated(RdpError::Network {
+                    address: "远端连接".to_string(),
+                    source: error,
+                }))
+                .await;
+            return LoopAction::Stop;
+        }
+
+        self.output_suppressed = !active;
+        log::info!("RDP 画面输出已{}", if active { "恢复" } else { "暂停" });
+        LoopAction::Continue
     }
 }

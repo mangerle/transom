@@ -86,14 +86,14 @@ pub(crate) async fn establish_chain(
     ),
     AppError,
 > {
-    let config = Arc::new(client::Config {
-        nodelay: true,
-        window_size: 16 * 1024 * 1024,
-        keepalive_interval: keepalive_interval(&params.target.options),
-        keepalive_max: 3,
-        preferred: ssh_preferred(),
-        ..Default::default()
-    });
+    let mut config = client::Config::default();
+    config.nodelay = true;
+    config.window_size = 16 * 1024 * 1024;
+    config.max_channels = 256;
+    config.keepalive_interval = keepalive_interval(&params.target.options);
+    config.keepalive_max = 3;
+    config.preferred = ssh_preferred();
+    let config = Arc::new(config);
     let traffic = Arc::new(TrafficCounter::default());
     let (result, jump_handles) = build_chain(ChainBuild {
         params,

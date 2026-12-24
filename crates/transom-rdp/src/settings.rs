@@ -4,8 +4,8 @@
 //! IronRDP 协议连接序列所需的强类型凭据与客户端能力标志，并在类型边界进行
 //! 默认值兜底与合法性归一化。
 
-use ironrdp_connector::{BitmapConfig, Credentials, DesktopSize};
-use ironrdp_pdu::gcc::KeyboardType;
+use ironrdp_connector::{AudioPlaybackMode, BitmapConfig, Credentials, DesktopSize};
+use ironrdp_pdu::gcc::{KeyboardType, RdpVersion};
 use ironrdp_pdu::rdp::capability_sets::{
     MajorPlatformType, RailSupportLevel, client_codecs_capabilities,
 };
@@ -15,7 +15,7 @@ use ironrdp_pdu::rdp::client_info::{CompressionType, PerformanceFlags, TimezoneI
 pub(crate) const DEFAULT_COMPRESSION_TYPE: CompressionType = CompressionType::K64;
 use std::fmt;
 use std::sync::Arc;
-use transom_core::{RdpColorDepth, RdpConnection, RdpPerformance, RdpSecurity};
+use transom_core::{RdpAudioMode, RdpColorDepth, RdpConnection, RdpPerformance, RdpSecurity};
 use zeroize::Zeroize;
 
 /// 远端 TLS 服务器证书指纹信息（用于 TOFU 信任校验与连接审计）。
@@ -63,8 +63,14 @@ pub struct SessionConfig {
     pub color_depth: RdpColorDepth,
     /// 体验与性能参数。
     pub performance: RdpPerformance,
-    /// 是否开启声音重定向。
+    /// 是否开启声音重定向到本地播放。
     pub audio: bool,
+    /// 音频播放模式（本地/远端/禁用）。
+    pub audio_mode: RdpAudioMode,
+    /// 是否启用受限管理模式（不向远端委托凭据）。
+    pub restricted_admin: bool,
+    /// 是否启用实验性 Remote Credential Guard（Kerberos-only）。
+    pub remote_guard: bool,
     /// 是否开启双向文本剪贴板。
     pub clipboard: bool,
     /// 是否启用视口动态自适应重设分辨率。
@@ -88,6 +94,7 @@ impl SessionConfig {
         let (username, domain) =
             parse_user_and_domain(&connection.username, connection.domain.as_deref());
 
+        let audio_mode = connection.effective_audio_mode();
         Self {
             host: connection.host.clone(),
             port: connection.port,
@@ -97,7 +104,10 @@ impl SessionConfig {
             security: connection.security,
             color_depth: connection.color_depth,
             performance: connection.performance,
-            audio: connection.audio,
+            audio: audio_mode == RdpAudioMode::Client,
+            audio_mode,
+            restricted_admin: connection.restricted_admin,
+            remote_guard: connection.remote_guard && !connection.restricted_admin,
             clipboard: connection.clipboard,
             dynamic_resolution: connection.dynamic_resolution,
             initial_size: connection
@@ -127,8 +137,13 @@ impl SessionConfig {
                 RdpColorDepth::Depth16 => 16,
             },
             codecs,
+            drawing_orders: true,
         };
 
+        #[expect(
+            deprecated,
+            reason = "ironrdp-connector 0.14 仍要求显式初始化已弃用的 enable_audio_playback 字段，实际行为由 audio_playback_mode 决定"
+        )]
         ironrdp_connector::Config {
             credentials: Credentials::UsernamePassword {
                 username: self.username.clone(),
@@ -170,11 +185,18 @@ impl SessionConfig {
             hardware_id: None,
             request_data: None,
             autologon: false,
-            enable_audio_playback: self.audio,
+            enable_audio_playback: self.audio_mode == RdpAudioMode::Client,
             enable_audio_capture: false,
+            redirect_multiple_audio_devices: false,
+            audio_playback_mode: Some(match self.audio_mode {
+                RdpAudioMode::Client => AudioPlaybackMode::Client,
+                RdpAudioMode::Server => AudioPlaybackMode::Server,
+                RdpAudioMode::Disabled => AudioPlaybackMode::Disabled,
+            }),
             performance_flags: self.performance_flags(),
             license_cache: None,
             timezone_info: TimezoneInfo::default(),
+            dynamic_time_zone: crate::timezone::local_dynamic_time_zone(),
             compression_type: Some(DEFAULT_COMPRESSION_TYPE),
             // GPUI 当前未提供隐藏宿主原生光标（CursorStyle::None）或注册自定义位图光标的能力；
             // 若开启服务端指针位图，客户端自绘光标会与系统箭头光标双重叠加。此处关闭服务端指针，
@@ -187,6 +209,7 @@ impl SessionConfig {
             remote_application_mode: false,
             rail_support_level: RailSupportLevel::empty(),
             support_dyn_vc_gfx_protocol: true,
+            rdp_version: RdpVersion::V5_PLUS,
         }
     }
 
@@ -226,6 +249,9 @@ impl fmt::Debug for SessionConfig {
             .field("color_depth", &self.color_depth)
             .field("performance", &self.performance)
             .field("audio", &self.audio)
+            .field("audio_mode", &self.audio_mode)
+            .field("restricted_admin", &self.restricted_admin)
+            .field("remote_guard", &self.remote_guard)
             .field("clipboard", &self.clipboard)
             .field("dynamic_resolution", &self.dynamic_resolution)
             .field("initial_size", &self.initial_size)

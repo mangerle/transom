@@ -399,6 +399,7 @@ impl AppShell {
 
 impl Render for AppShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_rdp_tab_activity(window, cx);
         self.schedule_frame_effects(window, cx);
         let p = Palette::from(cx);
         // 布局算术与 resizable 面板只接受 px：结构件常量以 rem 表达，这里统一

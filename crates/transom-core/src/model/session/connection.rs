@@ -371,6 +371,19 @@ pub struct RdpDesktopSize {
     pub height: u16,
 }
 
+/// RDP 音频播放模式（向后兼容旧版 `audio: bool` 字段）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RdpAudioMode {
+    /// 重定向音频到客户端本地播放。
+    #[default]
+    Client,
+    /// 将音频保留在远端主机播放。
+    Server,
+    /// 完全禁用音频播放。
+    Disabled,
+}
+
 /// RDP 远程桌面连接参数。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RdpConnection {
@@ -393,9 +406,18 @@ pub struct RdpConnection {
     /// 性能与画质调优。
     #[serde(default)]
     pub performance: RdpPerformance,
-    /// 是否启用远端声音本地播放。
+    /// 是否启用远端声音本地播放（保留用于旧版配置向后兼容，实际生效模式由 [`Self::effective_audio_mode`] 决定）。
     #[serde(default = "default_true")]
     pub audio: bool,
+    /// 音频播放模式（`None` 时根据旧版 `audio` 布尔字段推断为 `Client` 或 `Disabled`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_mode: Option<RdpAudioMode>,
+    /// 是否启用受限管理模式（Restricted Admin Mode，不向远端委托凭据，与 Remote Credential Guard 互斥）。
+    #[serde(default)]
+    pub restricted_admin: bool,
+    /// 是否启用实验性 Remote Credential Guard（基于 Kerberos，不向远端委托凭据，与受限管理模式互斥）。
+    #[serde(default)]
+    pub remote_guard: bool,
     /// 是否启用双向文本剪贴板同步。
     #[serde(default = "default_true")]
     pub clipboard: bool,
@@ -432,11 +454,23 @@ impl RdpConnection {
             color_depth: RdpColorDepth::default(),
             performance: RdpPerformance::default(),
             audio: true,
+            audio_mode: Some(RdpAudioMode::Client),
+            restricted_admin: false,
+            remote_guard: false,
             clipboard: true,
             file_copy: true,
             dynamic_resolution: true,
             desktop_size: None,
             shared_dir: None,
         }
+    }
+
+    /// 返回当前生效的音频播放模式（优先取 `audio_mode`，未配置时回落旧版 `audio` 字段）。
+    pub fn effective_audio_mode(&self) -> RdpAudioMode {
+        self.audio_mode.unwrap_or(if self.audio {
+            RdpAudioMode::Client
+        } else {
+            RdpAudioMode::Disabled
+        })
     }
 }

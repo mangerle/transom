@@ -140,6 +140,7 @@ pub(super) fn assemble_state(
             ),
             status: None,
             immersive: false,
+            last_rdp_visibility: Vec::new(),
             window_requests: Default::default(),
             shortcut_recording: ShortcutRecordingState {
                 filter: prepared.shortcut_filter,

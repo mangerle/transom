@@ -8,14 +8,19 @@
 use crate::audio::TransomAudioBackend;
 use crate::clipboard::TransomCliprdrBackend;
 use crate::error::RdpError;
-use crate::session::channel::RdpOutput;
+use crate::session::channel::{RdpConnectionInfo, RdpOutput};
+use crate::session::gfx::{
+    ParallelProgressiveTileExecutor, TransomGfxHandler, egfx_extended_capabilities,
+};
+use crate::session::redirect::{MAX_REDIRECTIONS, RedirectTarget};
 use crate::settings::{SessionConfig, TlsCertVerifier, TlsCertificateInfo, TlsVerifyOutcome};
 use crate::transport::connect_stream;
-use ironrdp_connector::{ClientConnector, ClientConnectorState, ConnectionResult, ServerName};
+use ironrdp_connector::{
+    ClientConnector, ClientConnectorState, ConnectionOutcome, ConnectionResult, ServerName,
+};
 use ironrdp_displaycontrol::client::DisplayControlClient;
 use ironrdp_dvc::DrdynvcClient;
-use ironrdp_egfx::client::{BitmapUpdate, GraphicsPipelineClient, GraphicsPipelineHandler};
-use ironrdp_egfx::pdu::CapabilitySet;
+use ironrdp_egfx::client::GraphicsPipelineClient;
 use ironrdp_tokio::reqwest::ReqwestNetworkClient;
 use ironrdp_tokio::{TokioFramed, connect_begin, connect_finalize, mark_as_upgraded};
 use sha2::{Digest, Sha256};
@@ -45,9 +50,10 @@ pub struct EstablishedConnection {
     pub scale_factor_percent: u32,
     pub peer_addr: Option<SocketAddr>,
     pub initial_rtt_ms: Option<u32>,
+    pub connection_info: RdpConnectionInfo,
 }
 
-/// 执行完整的 RDP 连接与认证序列。
+/// 执行完整的 RDP 连接与认证序列（支持最多 [`MAX_REDIRECTIONS`] 次服务端重定向与 RDSTLS）。
 ///
 /// # Errors
 /// 拨号失败、握手超时、TLS 升级异常、NLA 认证失败或收到取消停机信号时返回对应 [`RdpError`]。
@@ -56,63 +62,132 @@ pub async fn establish_connection(
     events_tx: &mpsc::Sender<RdpOutput>,
     shutdown_rx: &mut watch::Receiver<bool>,
 ) -> Result<EstablishedConnection, RdpError> {
-    let (dial_host, dial_port) = config
-        .connect_endpoint
-        .as_ref()
-        .map_or((config.host.as_str(), config.port), |(h, p)| {
-            (h.as_str(), *p)
-        });
-    let dial_started = std::time::Instant::now();
-    let stream = connect_stream(dial_host, dial_port, shutdown_rx).await?;
-    let initial_rtt_ms = u32::try_from(dial_started.elapsed().as_millis()).ok();
-    let peer_addr = stream.peer_addr().ok();
-    let local_addr = stream.local_addr().map_err(|e| RdpError::Network {
-        address: config.host.clone(),
-        source: e,
-    })?;
+    let mut redirect: Option<RedirectTarget> = None;
+    for hop in 0..=MAX_REDIRECTIONS {
+        let mut attempt_config = config.clone();
+        let (dial_host, dial_port) = if let Some(ref target) = redirect {
+            attempt_config.host = target.host.clone();
+            attempt_config.connect_endpoint = None;
+            if let Some(ref user) = target.username {
+                attempt_config.username = user.clone();
+            }
+            if let Some(ref domain) = target.domain {
+                attempt_config.domain = Some(domain.clone());
+            }
+            (target.host.as_str(), config.port)
+        } else {
+            config
+                .connect_endpoint
+                .as_ref()
+                .map_or((config.host.as_str(), config.port), |(h, p)| {
+                    (h.as_str(), *p)
+                })
+        };
 
-    let audio_muted = Arc::new(AtomicBool::new(!config.audio));
-    let mut framed: TokioFramed<ErasedStream> = TokioFramed::new(Box::new(stream));
-    let mut connector =
-        build_client_connector(config, local_addr, audio_muted.clone(), events_tx.clone());
+        let dial_started = std::time::Instant::now();
+        let stream = connect_stream(dial_host, dial_port, shutdown_rx).await?;
+        let initial_rtt_ms = u32::try_from(dial_started.elapsed().as_millis()).ok();
+        let peer_addr = stream.peer_addr().ok();
+        let local_addr = stream.local_addr().map_err(|e| RdpError::Network {
+            address: attempt_config.host.clone(),
+            source: e,
+        })?;
 
-    let should_upgrade = run_stage(
-        "connect_begin 握手初始化",
-        shutdown_rx,
-        connect_begin(&mut framed, &mut connector),
-    )
-    .await?
-    .map_err(|e| RdpError::Protocol {
-        stage: "connect_begin 握手初始化",
-        detail: format!("{e} ({e:?})"),
-    })?;
+        let audio_muted = Arc::new(AtomicBool::new(!attempt_config.audio));
+        let mut framed: TokioFramed<ErasedStream> = TokioFramed::new(Box::new(stream));
+        let mut connector = build_client_connector(
+            &attempt_config,
+            local_addr,
+            audio_muted.clone(),
+            events_tx.clone(),
+            redirect.take(),
+        )?;
 
-    let (mut framed, server_public_key) = upgrade_transport_if_needed(
-        framed,
-        &connector,
-        &config.host,
-        config.port,
-        config.cert_verifier.as_ref(),
-        shutdown_rx,
-    )
-    .await?;
-    let result = finalize_authentication(
-        should_upgrade,
-        connector,
-        &mut framed,
-        config,
-        server_public_key,
-        shutdown_rx,
-    )
-    .await?;
+        let should_upgrade = run_stage(
+            "connect_begin 握手初始化",
+            shutdown_rx,
+            connect_begin(&mut framed, &mut connector),
+        )
+        .await?
+        .map_err(|e| RdpError::Protocol {
+            stage: "connect_begin 握手初始化",
+            detail: format!("{e} ({e:?})"),
+        })?;
 
-    Ok(EstablishedConnection {
-        framed,
-        result,
-        audio_muted,
-        scale_factor_percent: config.scale_factor_percent,
-        peer_addr,
-        initial_rtt_ms,
+        let (mut framed, server_public_key) = upgrade_transport_if_needed(
+            framed,
+            &connector,
+            &attempt_config.host,
+            attempt_config.port,
+            attempt_config.cert_verifier.as_ref(),
+            shutdown_rx,
+        )
+        .await?;
+        let outcome = finalize_authentication(
+            should_upgrade,
+            connector,
+            &mut framed,
+            &attempt_config,
+            server_public_key,
+            shutdown_rx,
+        )
+        .await?;
+
+        match outcome {
+            ConnectionOutcome::Connected(result) => {
+                let connection_info = RdpConnectionInfo {
+                    server_rdp_version: result.server_rdp_version.0,
+                    base_rtt_ms: result.network_characteristics.and_then(|n| n.base_rtt_ms),
+                    average_rtt_ms: result.network_characteristics.map(|n| n.average_rtt_ms),
+                    bandwidth_kbps: result
+                        .network_characteristics
+                        .and_then(|n| n.bandwidth_kbps),
+                };
+                log::info!(
+                    "RDP 连接协商完成，服务端 RDP 版本: 0x{:08X}，支持输出抑制: {}",
+                    connection_info.server_rdp_version,
+                    result.suppress_output_support
+                );
+                if result.network_characteristics.is_some() {
+                    log::info!(
+                        "RDP 建连网络特征，基础 RTT: {:?} ms，平均 RTT: {:?} ms，带宽: {:?} kbps",
+                        connection_info.base_rtt_ms,
+                        connection_info.average_rtt_ms,
+                        connection_info.bandwidth_kbps
+                    );
+                }
+                return Ok(EstablishedConnection {
+                    framed,
+                    result,
+                    audio_muted,
+                    scale_factor_percent: config.scale_factor_percent,
+                    peer_addr,
+                    initial_rtt_ms,
+                    connection_info,
+                });
+            }
+            ConnectionOutcome::Redirected(pdu) => {
+                if hop >= MAX_REDIRECTIONS {
+                    return Err(RdpError::Protocol {
+                        stage: "服务端重定向",
+                        detail: format!("连续重定向超过上限（{MAX_REDIRECTIONS} 次）"),
+                    });
+                }
+                let target = RedirectTarget::from_pdu(&pdu)?;
+                log::info!(
+                    "收到 RDP 服务端重定向请求，正在重连至目标主机: {}（会话 {}，RDSTLS: {}）",
+                    target.host,
+                    target.session_id,
+                    target.rdstls_guid.is_some()
+                );
+                redirect = Some(target);
+            }
+        }
+    }
+
+    Err(RdpError::Protocol {
+        stage: "服务端重定向",
+        detail: "重定向循环意外结束".to_string(),
     })
 }
 
@@ -149,11 +224,11 @@ async fn finalize_authentication(
     config: &SessionConfig,
     server_public_key: Vec<u8>,
     shutdown_rx: &mut watch::Receiver<bool>,
-) -> Result<ConnectionResult, RdpError> {
+) -> Result<ConnectionOutcome, RdpError> {
     let upgraded = mark_as_upgraded(should_upgrade, &mut connector);
     let mut network_client = ReqwestNetworkClient::new();
 
-    let outcome = run_stage(
+    run_stage(
         "connect_finalize 身份认证与通道确认",
         shutdown_rx,
         connect_finalize(
@@ -170,11 +245,6 @@ async fn finalize_authentication(
     .map_err(|e| RdpError::Authentication {
         username: config.username.clone(),
         message: e.to_string(),
-    })?;
-
-    outcome.into_connected().map_err(|e| RdpError::Protocol {
-        stage: "connect_finalize 会话就绪确认",
-        detail: e.to_string(),
     })
 }
 
@@ -211,8 +281,12 @@ fn build_client_connector(
     local_addr: SocketAddr,
     audio_muted: Arc<AtomicBool>,
     events_tx: mpsc::Sender<RdpOutput>,
-) -> ClientConnector {
+    redirect: Option<RedirectTarget>,
+) -> Result<ClientConnector, RdpError> {
     let rdp_config = config.to_ironrdp_config();
+    let is_rdstls_redirect = redirect
+        .as_ref()
+        .is_some_and(|target| target.rdstls_guid.is_some());
     let mut connector = ClientConnector::new(rdp_config, local_addr);
 
     if config.audio {
@@ -254,42 +328,39 @@ fn build_client_connector(
         connector = connector.with_static_channel(ironrdp_cliprdr::Cliprdr::new(Box::new(backend)));
     }
 
-    let mut drdynvc = DrdynvcClient::new().with_dynamic_channel(GraphicsPipelineClient::new(
-        Box::new(TransomGfxHandler::default()),
-        None,
-    ));
+    let graphics_pipeline =
+        GraphicsPipelineClient::new(Box::new(TransomGfxHandler::default()), None)
+            .with_progressive_tile_executor(Box::new(ParallelProgressiveTileExecutor::new()))
+            .with_extended_capabilities(egfx_extended_capabilities());
+    let mut drdynvc = DrdynvcClient::new().with_dynamic_channel(graphics_pipeline);
     if config.dynamic_resolution {
         drdynvc = drdynvc.with_dynamic_channel(DisplayControlClient::new(|_| Ok(Vec::new())));
     }
-    connector = connector.with_static_channel(drdynvc);
 
-    connector
-}
-
-/// EGFX（MS-RDPEGFX）图形管线事件监听器，记录协商能力并确认首帧解码路径。
-#[derive(Default)]
-struct TransomGfxHandler {
-    logged_first_frame: AtomicBool,
-}
-
-impl GraphicsPipelineHandler for TransomGfxHandler {
-    fn on_capabilities_confirmed(&mut self, caps: &CapabilitySet) {
-        log::info!("RDP EGFX 图形管线能力协商完成: {caps:?}");
+    if let Some(target) = redirect {
+        connector = target.apply_to_connector(connector);
     }
 
-    fn on_bitmap_updated(&mut self, update: &BitmapUpdate) {
-        if !self
-            .logged_first_frame
-            .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            log::info!(
-                "RDP EGFX 首帧解码完成，编解码器: {:?}，区域: {}x{}",
-                update.codec_id,
-                update.width,
-                update.height
-            );
+    if !is_rdstls_redirect && config.remote_guard {
+        connector = connector
+            .with_remote_guard(drdynvc)
+            .map_err(|e| RdpError::Protocol {
+                stage: "启用 Remote Credential Guard",
+                detail: e.to_string(),
+            })?;
+    } else {
+        connector = connector.with_static_channel(drdynvc);
+        if !is_rdstls_redirect && config.restricted_admin {
+            connector = connector
+                .with_restricted_admin()
+                .map_err(|e| RdpError::Protocol {
+                    stage: "启用受限管理模式",
+                    detail: e.to_string(),
+                })?;
         }
     }
+
+    Ok(connector)
 }
 
 static INIT_CRYPTO_PROVIDER: std::sync::Once = std::sync::Once::new();

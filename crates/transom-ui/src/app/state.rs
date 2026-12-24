@@ -128,6 +128,8 @@ pub(crate) struct UiState {
     pub(crate) modals: ModalHub,
     pub(crate) status: Option<String>,
     pub(crate) immersive: bool,
+    /// 上次同步到 RDP 视图的可见性快照（兼容分屏与多标签并排）。
+    pub(crate) last_rdp_visibility: Vec<(TabId, bool)>,
     pub(crate) window_requests: super::WindowRequests,
     pub(crate) shortcut_recording: ShortcutRecordingState,
     pub(crate) open_modals: OpenModals,

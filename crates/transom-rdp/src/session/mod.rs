@@ -9,16 +9,21 @@
 pub mod channel;
 pub mod cliprdr;
 pub mod connector;
+mod gfx;
 mod input;
 pub mod loop_runner;
 mod output;
 mod reactivate;
+mod redirect;
 pub mod resize;
 
 use crate::error::RdpError;
 use crate::settings::SessionConfig;
 use crate::tiles::TileBufferPool;
-pub use channel::{MouseBtn, RdpInput, RdpOutput, RdpReceivers};
+pub use channel::{
+    MouseBtn, RdpConnectionInfo, RdpImeStatus, RdpInput, RdpKeyboardIndicators, RdpOutput,
+    RdpReceivers,
+};
 use loop_runner::{SessionLoopParams, SessionLoopRunner};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::thread;
@@ -32,6 +37,7 @@ use tokio::sync::{mpsc, watch};
 pub struct RdpSession {
     pub(crate) input_tx: mpsc::Sender<RdpInput>,
     pub(crate) mouse_tx: watch::Sender<Option<(u16, u16)>>,
+    pub(crate) output_active_tx: watch::Sender<bool>,
     pub(crate) shutdown_tx: watch::Sender<bool>,
     pub(crate) worker: Option<thread::JoinHandle<()>>,
 }
@@ -44,6 +50,7 @@ impl RdpSession {
         let events_tx_err = channels.senders.events.clone();
         let input_rx = channels.input_rx;
         let mouse_rx = channels.mouse_rx;
+        let output_active_rx = channels.output_active_rx;
         let senders = channels.senders;
         let buffer_pool = channels.receivers.buffer_pool.clone();
 
@@ -54,6 +61,7 @@ impl RdpSession {
                     config,
                     input_rx,
                     mouse_rx,
+                    output_active_rx,
                     buffer_pool,
                     senders,
                     shutdown_rx,
@@ -73,6 +81,7 @@ impl RdpSession {
             Self {
                 input_tx: channels.input_tx,
                 mouse_tx: channels.mouse_tx,
+                output_active_tx: channels.output_active_tx,
                 shutdown_tx,
                 worker,
             },
@@ -83,6 +92,15 @@ impl RdpSession {
     /// 投递最新鼠标坐标（覆盖式无阻塞槽位，绝不挤占按键与控制通道容量）。
     pub fn send_mouse_move(&self, x: u16, y: u16) {
         self.mouse_tx.send_replace(Some((x, y)));
+    }
+
+    /// 通知后台会话是否继续接收远端画面。
+    ///
+    /// 设计原理（Why）：标签切到后台或窗口最小化时通过覆盖式 `watch` 槽位传递最新状态，
+    /// 不占用输入通道容量，也不会因背压丢失“暂停/恢复”切换；会话循环据此发送
+    /// MS-RDPBCGR Suppress Output PDU，减少服务端画面下发与本地解码开销。
+    pub fn set_output_active(&self, active: bool) {
+        self.output_active_tx.send_replace(active);
     }
 
     /// 发送输入指令。若通道已满则等待；对端关闭时返回错误。
@@ -145,6 +163,7 @@ fn run_worker_thread(
     mut config: SessionConfig,
     input_rx: mpsc::Receiver<RdpInput>,
     mouse_rx: watch::Receiver<Option<(u16, u16)>>,
+    output_active_rx: watch::Receiver<bool>,
     buffer_pool: TileBufferPool,
     senders: channel::SessionSenders,
     mut shutdown_rx: watch::Receiver<bool>,
@@ -177,6 +196,7 @@ fn run_worker_thread(
                         connection,
                         input_rx,
                         mouse_rx,
+                        output_active_rx,
                         buffer_pool,
                         senders,
                         shutdown_rx,

@@ -307,7 +307,36 @@ fn rdp_session_round_trip() {
     assert_eq!(rdp.security, RdpSecurity::Negotiate);
     assert_eq!(rdp.color_depth, RdpColorDepth::Depth32);
     assert!(rdp.audio);
+    assert_eq!(rdp.effective_audio_mode(), crate::RdpAudioMode::Client);
+    assert!(!rdp.restricted_admin);
+    assert!(!rdp.remote_guard);
     assert!(rdp.clipboard);
     assert!(rdp.file_copy);
     assert!(rdp.dynamic_resolution);
+}
+
+#[test]
+fn rdp_audio_mode_preserves_legacy_compatibility() {
+    let legacy_on: RdpConnection =
+        serde_json::from_str(r#"{"host":"10.0.0.1","username":"admin","audio":true}"#).unwrap();
+    assert_eq!(
+        legacy_on.effective_audio_mode(),
+        crate::RdpAudioMode::Client
+    );
+
+    let legacy_off: RdpConnection =
+        serde_json::from_str(r#"{"host":"10.0.0.1","username":"admin","audio":false}"#).unwrap();
+    assert_eq!(
+        legacy_off.effective_audio_mode(),
+        crate::RdpAudioMode::Disabled
+    );
+
+    let server_mode: RdpConnection = serde_json::from_str(
+        r#"{"host":"10.0.0.1","username":"admin","audio":false,"audio_mode":"server"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        server_mode.effective_audio_mode(),
+        crate::RdpAudioMode::Server
+    );
 }

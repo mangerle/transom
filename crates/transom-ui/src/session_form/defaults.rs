@@ -3,8 +3,9 @@ use super::types::{
     SessionTargetDefaults,
 };
 use transom_core::{
-    AuthMethod, Connection, FtpSecurity, OutboundProxy, RdpColorDepth, RdpPerformance, RdpSecurity,
-    SerialDataBits, SerialFlowControl, SerialParity, SerialStopBits, TextEncoding,
+    AuthMethod, Connection, FtpSecurity, OutboundProxy, RdpAudioMode, RdpColorDepth,
+    RdpPerformance, RdpSecurity, SerialDataBits, SerialFlowControl, SerialParity, SerialStopBits,
+    TextEncoding,
 };
 
 /// 既有会话原认证方式上的（密码已保存，私钥口令已保存）标记。
@@ -154,7 +155,9 @@ pub(super) fn seed_from_init(init: SessionFormInit) -> SessionFormSeed {
         rdp_width: rdp.width,
         rdp_height: rdp.height,
         rdp_shared_dir: rdp.shared_dir,
-        rdp_audio: rdp.audio,
+        rdp_audio_mode: rdp.audio_mode,
+        rdp_restricted_admin: rdp.restricted_admin,
+        rdp_remote_guard: rdp.remote_guard,
         rdp_clipboard: rdp.clipboard,
         local_working_dir: local.working_dir,
         local_shell: local.shell,
@@ -199,7 +202,9 @@ struct RdpDefaults {
     width: String,
     height: String,
     shared_dir: String,
-    audio: bool,
+    audio_mode: RdpAudioMode,
+    restricted_admin: bool,
+    remote_guard: bool,
     clipboard: bool,
 }
 
@@ -301,7 +306,9 @@ fn rdp_defaults(base: Option<&transom_core::Session>) -> RdpDefaults {
                 .unwrap_or(1080)
                 .to_string(),
             shared_dir: rdp.shared_dir.clone().unwrap_or_default(),
-            audio: rdp.audio,
+            audio_mode: rdp.effective_audio_mode(),
+            restricted_admin: rdp.restricted_admin,
+            remote_guard: rdp.remote_guard,
             clipboard: rdp.clipboard,
         }),
         _ => None,
@@ -315,7 +322,9 @@ fn rdp_defaults(base: Option<&transom_core::Session>) -> RdpDefaults {
         width: "1920".to_string(),
         height: "1080".to_string(),
         shared_dir: String::new(),
-        audio: true,
+        audio_mode: RdpAudioMode::Client,
+        restricted_admin: false,
+        remote_guard: false,
         clipboard: true,
     })
 }

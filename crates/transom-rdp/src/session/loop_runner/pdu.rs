@@ -10,6 +10,7 @@ use ironrdp_core::{MonotonicInstant, ReadCursor, decode_cursor};
 use ironrdp_graphics::image_processing::PixelFormat;
 use ironrdp_pdu::fast_path::{FastPathHeader, FastPathUpdatePdu, Fragmentation, UpdateCode};
 use ironrdp_pdu::surface_commands::{FrameAction, SurfaceCommand};
+use ironrdp_session::ActiveStageOutput;
 use ironrdp_session::image::DecodedImage;
 use ironrdp_tokio::{FramedRead, FramedWrite};
 use std::time::Instant;
@@ -31,7 +32,18 @@ impl SessionLoopRunner {
         {
             Ok(outputs) => {
                 self.consecutive_decode_errors = 0;
-                let action = dispatch_stage_outputs(writer, &self.senders.events, &outputs).await;
+                let server_error_info = outputs
+                    .iter()
+                    .any(|output| matches!(output, ActiveStageOutput::Terminate(_)))
+                    .then(|| self.active_stage.take_server_error_info())
+                    .flatten();
+                let action = dispatch_stage_outputs(
+                    writer,
+                    &self.senders.events,
+                    &outputs,
+                    server_error_info,
+                )
+                .await;
                 if !matches!(action, LoopAction::Continue) {
                     return action;
                 }
@@ -140,6 +152,18 @@ impl SessionLoopRunner {
             return false;
         };
 
+        // 重激活会重建绘图指令缓存，必须按协议要求重新启用。
+        self.active_stage.set_drawing_orders(self.drawing_orders);
+        if self.output_suppressed {
+            let desired = *self.output_active_rx.borrow();
+            self.output_suppressed = false;
+            if matches!(
+                self.apply_output_active(writer, desired).await,
+                LoopAction::Stop
+            ) {
+                return false;
+            }
+        }
         self.canvas = DecodedImage::new(PixelFormat::BgrX32, width, height);
         self.tile_extractor.reset();
         self.in_surface_frame_since = None;

@@ -69,16 +69,45 @@ fn session_config_debug_redacts_password() {
 }
 
 #[test]
+fn session_config_advertises_drawing_orders_and_audio_playback_mode() {
+    let conn = RdpConnection::new("10.0.0.1", "admin");
+    let config = SessionConfig::new(&conn, "password".to_string(), (1280, 720));
+    let ironrdp_config = config.to_ironrdp_config();
+
+    assert!(
+        ironrdp_config
+            .bitmap
+            .as_ref()
+            .is_some_and(|bitmap| bitmap.drawing_orders)
+    );
+    assert!(matches!(
+        ironrdp_config.audio_playback_mode,
+        Some(ironrdp_connector::AudioPlaybackMode::Client)
+    ));
+
+    let mut server_conn = RdpConnection::new("10.0.0.1", "admin");
+    server_conn.audio_mode = Some(transom_core::RdpAudioMode::Server);
+    let server_cfg = SessionConfig::new(&server_conn, "password".to_string(), (1280, 720));
+    assert!(!server_cfg.audio);
+    assert!(matches!(
+        server_cfg.to_ironrdp_config().audio_playback_mode,
+        Some(ironrdp_connector::AudioPlaybackMode::Server)
+    ));
+}
+
+#[test]
 fn session_channel_backpressure_distinction() {
     use crate::session::channel::INPUT_CHANNEL_CAPACITY;
     assert_eq!(INPUT_CHANNEL_CAPACITY, 128);
 
     let (input_tx, _input_rx) = tokio::sync::mpsc::channel(1);
     let (mouse_tx, _mouse_rx) = tokio::sync::watch::channel(None);
+    let (output_active_tx, output_active_rx) = tokio::sync::watch::channel(true);
     let (shutdown_tx, _shutdown_rx) = tokio::sync::watch::channel(false);
     let session = crate::RdpSession {
         input_tx,
         mouse_tx,
+        output_active_tx,
         shutdown_tx,
         worker: None,
     };
@@ -90,4 +119,7 @@ fn session_channel_backpressure_distinction() {
 
     let full_res = session.try_send_input(crate::RdpInput::ReleaseAllKeys);
     assert!(matches!(full_res, Err(crate::RdpError::ChannelFull { .. })));
+
+    session.set_output_active(false);
+    assert!(!*output_active_rx.borrow());
 }

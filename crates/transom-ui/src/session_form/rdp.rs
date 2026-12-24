@@ -14,7 +14,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::*;
-use transom_core::{RdpColorDepth, RdpPerformance, RdpSecurity};
+use transom_core::{RdpAudioMode, RdpColorDepth, RdpPerformance, RdpSecurity};
 
 /// 无必填标记的常规文本输入字段。
 fn optional_form_field(label: String, input: Entity<InputState>, p: &Palette) -> AnyElement {
@@ -106,6 +106,11 @@ pub(crate) fn render_rdp_basic_fields(
             pickers.security,
             p,
         ))
+        .child(serial_option_row(
+            rust_i18n::t!("form.rdp_audio").to_string(),
+            pickers.audio_mode,
+            p,
+        ))
         .child(optional_form_field(
             rust_i18n::t!("form.rdp_shared_dir").to_string(),
             form.rdp_shared_dir.clone(),
@@ -120,6 +125,7 @@ struct RdpPickers {
     color_depth: AnyElement,
     performance: AnyElement,
     security: AnyElement,
+    audio_mode: AnyElement,
 }
 
 impl RdpPickers {
@@ -172,11 +178,26 @@ impl RdpPickers {
             |form, value| form.rdp_security = value,
             cx,
         );
+        let audio_client = rust_i18n::t!("form.rdp_audio_client");
+        let audio_server = rust_i18n::t!("form.rdp_audio_server");
+        let audio_disabled = rust_i18n::t!("form.rdp_audio_disabled");
+        let audio_mode = render_segmented_picker(
+            "rdp-audio",
+            form.rdp_audio_mode,
+            &[
+                (RdpAudioMode::Client, &*audio_client),
+                (RdpAudioMode::Server, &*audio_server),
+                (RdpAudioMode::Disabled, &*audio_disabled),
+            ],
+            |form, value| form.rdp_audio_mode = value,
+            cx,
+        );
         Self {
             resolution,
             color_depth,
             performance,
             security,
+            audio_mode,
         }
     }
 }
@@ -250,17 +271,34 @@ fn render_rdp_switches(form: &SessionForm, cx: &mut Context<SessionFormView>) ->
     v_flex()
         .gap_3()
         .child(rdp_switch_row(
-            "toggle-rdp-audio",
-            rust_i18n::t!("form.rdp_audio").to_string(),
-            form.rdp_audio,
-            |form, value| form.rdp_audio = value,
-            cx,
-        ))
-        .child(rdp_switch_row(
             "toggle-rdp-clipboard",
             rust_i18n::t!("form.rdp_clipboard").to_string(),
             form.rdp_clipboard,
             |form, value| form.rdp_clipboard = value,
+            cx,
+        ))
+        .child(rdp_switch_row(
+            "toggle-rdp-restricted-admin",
+            rust_i18n::t!("form.rdp_restricted_admin").to_string(),
+            form.rdp_restricted_admin,
+            |form, value| {
+                form.rdp_restricted_admin = value;
+                if value {
+                    form.rdp_remote_guard = false;
+                }
+            },
+            cx,
+        ))
+        .child(rdp_switch_row(
+            "toggle-rdp-remote-guard",
+            rust_i18n::t!("form.rdp_remote_guard").to_string(),
+            form.rdp_remote_guard,
+            |form, value| {
+                form.rdp_remote_guard = value;
+                if value {
+                    form.rdp_restricted_admin = false;
+                }
+            },
             cx,
         ))
         .into_any_element()

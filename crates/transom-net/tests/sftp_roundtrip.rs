@@ -23,10 +23,8 @@ async fn sftp_list_upload_download_and_mutations() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    let mut server_config = server::Config {
-        inactivity_timeout: None,
-        ..Default::default()
-    };
+    let mut server_config = server::Config::default();
+    server_config.inactivity_timeout = None;
     server_config
         .keys
         .push(PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519).unwrap());
@@ -733,10 +731,8 @@ async fn upload_interrupted_does_not_corrupt_existing_remote_file() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
 
-    let mut server_config = server::Config {
-        inactivity_timeout: None,
-        ..Default::default()
-    };
+    let mut server_config = server::Config::default();
+    server_config.inactivity_timeout = None;
     server_config
         .keys
         .push(PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519).unwrap());

@@ -69,11 +69,52 @@ pub enum MouseBtn {
     X2,
 }
 
+/// 建连协商完成后的服务端版本与网络特征摘要（供 UI 工具栏提示展示）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RdpConnectionInfo {
+    /// 服务端在 Server Core Data 中通告的 RDP 版本号。
+    pub server_rdp_version: u32,
+    /// 建连自动探测得到的基础 RTT（毫秒）。
+    pub base_rtt_ms: Option<u32>,
+    /// 建连自动探测得到的平均 RTT（毫秒）。
+    pub average_rtt_ms: Option<u32>,
+    /// 建连自动探测得到的下行带宽估计（kbps）。
+    pub bandwidth_kbps: Option<u32>,
+}
+
+/// 远端会话上报的键盘指示灯状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RdpKeyboardIndicators {
+    pub scroll_lock: bool,
+    pub num_lock: bool,
+    pub caps_lock: bool,
+    pub kana_lock: bool,
+}
+
+/// 远端会话上报的输入法状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RdpImeStatus {
+    /// 输入法是否处于打开状态。
+    pub open: bool,
+    /// 原始转换模式标志位（`IME_CMODE_*`）。
+    pub conv_mode: u32,
+}
+
 /// 从 RDP 会话循环发往 UI 界面层的控制事件通知。
 #[derive(Debug)]
 pub enum RdpOutput {
-    /// 会话连接成功，协商完成的初始分辨率。
-    Connected { width: u16, height: u16 },
+    /// 会话连接成功，协商完成的初始分辨率与连接摘要。
+    Connected {
+        width: u16,
+        height: u16,
+        info: RdpConnectionInfo,
+    },
+    /// 服务端连接准备进度状态通知。
+    ServerStatus(String),
+    /// 远端键盘指示灯状态更新。
+    KeyboardIndicators(RdpKeyboardIndicators),
+    /// 远端输入法状态更新。
+    KeyboardImeStatus(RdpImeStatus),
     /// 远端桌面分辨率已通过重激活序列完成变更。
     Resized { width: u16, height: u16 },
     /// 实时网络质量遥测（每秒下行吞吐量与 TCP 往返延时）。
@@ -111,6 +152,8 @@ pub(crate) struct SessionChannels {
     pub(crate) input_rx: mpsc::Receiver<RdpInput>,
     pub(crate) mouse_tx: watch::Sender<Option<(u16, u16)>>,
     pub(crate) mouse_rx: watch::Receiver<Option<(u16, u16)>>,
+    pub(crate) output_active_tx: watch::Sender<bool>,
+    pub(crate) output_active_rx: watch::Receiver<bool>,
     pub(crate) senders: SessionSenders,
     pub(crate) receivers: RdpReceivers,
 }
@@ -119,6 +162,7 @@ pub(crate) struct SessionChannels {
 pub(crate) fn create_session_channels() -> SessionChannels {
     let (input_tx, input_rx) = mpsc::channel(INPUT_CHANNEL_CAPACITY);
     let (mouse_tx, mouse_rx) = watch::channel(None);
+    let (output_active_tx, output_active_rx) = watch::channel(true);
     let (events_tx, events_rx) = mpsc::channel(OUTPUT_CHANNEL_CAPACITY);
     let (frames_tx, frames_rx) = mpsc::channel(FRAME_CHANNEL_CAPACITY);
 
@@ -127,6 +171,8 @@ pub(crate) fn create_session_channels() -> SessionChannels {
         input_rx,
         mouse_tx,
         mouse_rx,
+        output_active_tx,
+        output_active_rx,
         senders: SessionSenders {
             events: events_tx,
             frames: frames_tx,

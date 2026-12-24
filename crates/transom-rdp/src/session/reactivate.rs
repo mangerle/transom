@@ -130,11 +130,12 @@ async fn notify_reactivation_failure(events_tx: &mpsc::Sender<RdpOutput>, detail
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ironrdp_connector::DesktopSize;
+    use crate::settings::SessionConfig;
     use std::io;
     use std::pin::Pin;
     use std::task::{Context, Poll};
     use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+    use transom_core::RdpConnection;
 
     struct EofStream;
 
@@ -167,57 +168,9 @@ mod tests {
     }
 
     fn build_test_stage() -> (ConnectionActivationFactory, ActiveStage) {
-        let mut config = ironrdp_connector::Config {
-            credentials: ironrdp_connector::Credentials::UsernamePassword {
-                username: "u".to_string(),
-                password: "p".to_string(),
-            },
-            domain: None,
-            enable_tls: false,
-            enable_credssp: false,
-            enable_standard_rdp_security: true,
-            keyboard_type: ironrdp_pdu::gcc::KeyboardType::IBM_ENHANCED,
-            keyboard_subtype: 0,
-            keyboard_layout: 0,
-            keyboard_functional_keys_count: 12,
-            ime_file_name: String::new(),
-            dig_product_id: String::new(),
-            desktop_size: DesktopSize {
-                width: 800,
-                height: 600,
-            },
-            desktop_scale_factor: 0,
-            monitor_layout: None,
-            desktop_physical_size: None,
-            desktop_orientation: None,
-            device_scale_factor: None,
-            monitor_extended_layout: None,
-            relative_mouse_input: false,
-            connection_type: ironrdp_pdu::gcc::ConnectionType::NotUsed,
-            bitmap: None,
-            client_build: 0,
-            client_name: String::new(),
-            client_dir: String::new(),
-            platform: ironrdp_pdu::rdp::capability_sets::MajorPlatformType::UNIX,
-            hardware_id: None,
-            request_data: None,
-            autologon: false,
-            enable_audio_playback: false,
-            enable_audio_capture: false,
-            performance_flags: ironrdp_pdu::rdp::client_info::PerformanceFlags::empty(),
-            license_cache: None,
-            timezone_info: ironrdp_pdu::rdp::client_info::TimezoneInfo::default(),
-            compression_type: None,
-            enable_server_pointer: false,
-            pointer_software_rendering: false,
-            multitransport_flags: None,
-            alternate_shell: String::new(),
-            work_dir: String::new(),
-            remote_application_mode: false,
-            rail_support_level: ironrdp_pdu::rdp::capability_sets::RailSupportLevel::empty(),
-            support_dyn_vc_gfx_protocol: false,
-        };
-        let _ = &mut config;
+        let connection = RdpConnection::new("127.0.0.1", "u");
+        let config =
+            SessionConfig::new(&connection, "p".to_string(), (800, 600)).to_ironrdp_config();
         let factory = ConnectionActivationFactory::new(config, 1002, 1001);
         let stage = ironrdp_session::ActiveStageBuilder {
             static_channels: ironrdp_svc::StaticChannelSet::new(),
