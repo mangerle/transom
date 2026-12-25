@@ -1,5 +1,6 @@
 //! 消息流视图渲染：按实测行高虚拟化展示块、装配流式尾块/占位行与导航滚底容器。
 
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
@@ -7,7 +8,7 @@ use gpui_kit::base::{ElementExt as _, v_flex};
 use gpui_kit::*;
 
 use super::MessageStreamView;
-use super::virtual_scroll::{block_key, record_measured_height, snapshot_from_window};
+use super::virtual_scroll::{block_key, record_measured_height};
 use std::rc::Rc;
 
 use crate::app::ai::empty_state::render_empty_state;
@@ -120,7 +121,7 @@ impl Render for MessageStreamView {
         let p = &p;
         let reduce_motion = cx.reduce_motion();
         let layout = self.resolve_virtual_window(self.scroll_handle.bounds().size.height);
-        self.last_layout = Some(snapshot_from_window(&layout));
+        let height_changed = Rc::new(Cell::new(false));
 
         let mut msg_list = v_flex()
             .id("ai-msg-stream")
@@ -179,7 +180,7 @@ impl Render for MessageStreamView {
             let has_active_terminal = self.has_active_terminal;
 
             if layout.top_spacer > px(0.5) {
-                msg_list = msg_list.child(div().w_full().h(layout.top_spacer));
+                msg_list = msg_list.child(div().w_full().h(layout.top_spacer).flex_shrink_0());
             }
             for block_idx in layout.start..layout.end {
                 let Some(block) = blocks.get(block_idx) else {
@@ -226,21 +227,29 @@ impl Render for MessageStreamView {
                 let measure_key = block_key(block, items).to_owned();
                 let height_cache = self.height_cache.clone();
                 let request_refresh = !is_streaming_tail;
-                msg_list =
-                    msg_list.child(div().w_full().pb(rems(space::MD)).child(el).on_prepaint(
-                        move |bounds, window, _| {
-                            record_measured_height(
+                let height_changed_flag = height_changed.clone();
+                msg_list = msg_list.child(
+                    div()
+                        .w_full()
+                        .flex_shrink_0()
+                        .pb(rems(space::MD))
+                        .child(el)
+                        .on_prepaint(move |bounds, window, _| {
+                            let changed = record_measured_height(
                                 &height_cache,
                                 &measure_key,
                                 bounds.size.height,
                                 request_refresh,
                                 window,
                             );
-                        },
-                    ));
+                            if changed && request_refresh {
+                                height_changed_flag.set(true);
+                            }
+                        }),
+                );
             }
             if layout.bottom_spacer > px(0.5) {
-                msg_list = msg_list.child(div().w_full().h(layout.bottom_spacer));
+                msg_list = msg_list.child(div().w_full().h(layout.bottom_spacer).flex_shrink_0());
             }
         }
 
@@ -255,19 +264,36 @@ impl Render for MessageStreamView {
             );
         }
 
-        wrap_stream_with_nav_and_scroll(
+        let mut wrapper = wrap_stream_with_nav_and_scroll(
             msg_list.into_any_element(),
             StreamScrollParams {
                 nav_entries: &nav_entries,
                 scroll_handle: &self.scroll_handle,
-                is_running: self.is_running,
-                auto_scroll_locked: self.auto_scroll_locked,
+                following_bottom: self.follows_bottom(),
+                show_new_progress: self.is_running
+                    && self.auto_scroll_locked
+                    && self.has_new_progress,
                 active_nav_dot: self.active_nav_dot,
-                has_new_progress: self.has_new_progress,
                 top_visible_block: layout.top_visible_block.unwrap_or(0),
                 p,
             },
             cx.entity(),
-        )
+        );
+        // 在容器末尾挂载预绘制钩子：此时 msg_list 已消费 scroll_to_bottom 且各块高度已测量。
+        // 若本帧高度已稳定，则在下一帧按请求序号消费标志，避免空闲态持续粘底。
+        if let Some(request_id) = self.scroll_to_bottom_request {
+            let view = cx.entity();
+            wrapper = wrapper.on_prepaint(move |_, window, _| {
+                if height_changed.get() {
+                    return;
+                }
+                window.on_next_frame(move |_, cx| {
+                    view.update(cx, |this, _| {
+                        this.complete_scroll_bottom_request(request_id);
+                    });
+                });
+            });
+        }
+        wrapper
     }
 }

@@ -3,17 +3,46 @@
 use gpui_kit::*;
 
 use super::MessageStreamView;
-use super::virtual_scroll::ScrollAnchor;
+use super::virtual_scroll::{LayoutSnapshot, ScrollAnchor, bottom_scroll_target};
 use crate::app::ai::state::{ConversationViewState, UiChatItem};
 
 impl MessageStreamView {
     /// 导出当前阅读状态，供会话切换暂存与 SQLite 防抖持久化。
     pub(in crate::app::ai) fn reading_state(&self) -> ConversationViewState {
-        let viewport_top = px((-f32::from(self.scroll_handle.offset().y)).max(0.0));
-        let anchor = self
-            .last_layout
-            .as_ref()
-            .and_then(|layout| layout.anchor_at(viewport_top));
+        let (viewport_top, anchor) = if self.scroll_to_bottom_request.is_some() {
+            let heights = self.height_cache.borrow();
+            let blocks = self
+                .block_cache
+                .as_ref()
+                .map(|cache| cache.blocks.as_slice())
+                .unwrap_or(&[]);
+            let handle_height = self.scroll_handle.bounds().size.height;
+            let viewport_height = if f32::from(handle_height) > 0.0 {
+                handle_height
+            } else {
+                self.last_layout
+                    .as_ref()
+                    .map(LayoutSnapshot::viewport_height)
+                    .unwrap_or(handle_height)
+            };
+            match bottom_scroll_target(
+                blocks,
+                self.model.items(),
+                &heights,
+                self.model.expanded_cards(),
+                viewport_height,
+            ) {
+                Some((anchor, bottom_top)) => (bottom_top, Some(anchor)),
+                None => (px(0.0), None),
+            }
+        } else {
+            let viewport_top = px((-f32::from(self.scroll_handle.offset().y)).max(0.0));
+            let anchor = self
+                .last_layout
+                .as_ref()
+                .and_then(|layout| layout.anchor_at(viewport_top));
+            (viewport_top, anchor)
+        };
         ConversationViewState {
             expanded_cards: self.model.expanded_cards().clone(),
             scroll_offset_y: f32::from(viewport_top),
@@ -70,6 +99,7 @@ impl MessageStreamView {
     /// 应用阅读状态：优先使用稳定块锚点，缺少锚点时回退到像素偏移。
     fn apply_reading_state(&mut self, state: ConversationViewState) {
         self.auto_scroll_locked = state.auto_scroll_locked;
+        self.scroll_to_bottom_request = None;
         self.active_nav_dot = None;
         self.last_follow_scroll = None;
         self.has_new_progress = false;

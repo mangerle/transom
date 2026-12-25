@@ -302,10 +302,9 @@ pub(in crate::app::ai) fn render_status_banner(
 pub(in crate::app::ai) struct StreamScrollParams<'a> {
     pub(in crate::app::ai) nav_entries: &'a [TurnNavEntry],
     pub(in crate::app::ai) scroll_handle: &'a ScrollHandle,
-    pub(in crate::app::ai) is_running: bool,
-    pub(in crate::app::ai) auto_scroll_locked: bool,
+    pub(in crate::app::ai) following_bottom: bool,
+    pub(in crate::app::ai) show_new_progress: bool,
     pub(in crate::app::ai) active_nav_dot: Option<usize>,
-    pub(in crate::app::ai) has_new_progress: bool,
     pub(in crate::app::ai) top_visible_block: usize,
     pub(in crate::app::ai) p: &'a Palette,
 }
@@ -319,14 +318,13 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
     let StreamScrollParams {
         nav_entries,
         scroll_handle,
-        is_running,
-        auto_scroll_locked,
+        following_bottom,
+        show_new_progress,
         active_nav_dot,
-        has_new_progress,
         top_visible_block,
         p,
     } = params;
-    let auto_following = is_running && !auto_scroll_locked;
+    let auto_following = following_bottom;
     if auto_following {
         scroll_handle.scroll_to_bottom();
     }
@@ -369,10 +367,9 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
         .overflow_hidden()
         .child(body_row);
     if show_scroll_bottom {
-        let show_progress = is_running && auto_scroll_locked && has_new_progress;
         wrapper = wrapper.child(render_scroll_bottom_button(
             p,
-            show_progress,
+            show_new_progress,
             move |_, cx| {
                 view.update(cx, |this, cx| {
                     this.reset_and_scroll_bottom(cx);

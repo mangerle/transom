@@ -61,13 +61,20 @@ impl ScrollAnchor {
 #[derive(Clone, Debug, Default)]
 pub(super) struct LayoutSnapshot {
     slots: Vec<LayoutSlot>,
+    viewport_height: Pixels,
 }
 
 impl LayoutSnapshot {
     fn from_window(window: &VirtualWindow) -> Self {
         Self {
             slots: window.slots.clone(),
+            viewport_height: window.viewport_height,
         }
+    }
+
+    /// 返回本次布局采用的视口高度，供尚未拿到真实容器边界时估算底部偏移。
+    pub(super) fn viewport_height(&self) -> Pixels {
+        self.viewport_height
     }
 
     /// 根据视口顶部内容坐标找到所在块并换算块内偏移。
@@ -112,6 +119,8 @@ pub(super) struct VirtualWindow {
     pub(super) bottom_spacer: Pixels,
     /// 本次布局采用的视口顶部内容坐标。
     pub(super) viewport_top: Pixels,
+    /// 本次布局采用的视口高度。
+    pub(super) viewport_height: Pixels,
     /// 当前视口顶部所在块下标（空列表为 `None`）。
     pub(super) top_visible_block: Option<usize>,
     /// 渲染范围内各块的布局槽位。
@@ -219,6 +228,34 @@ pub(super) fn viewport_top_for_anchor(
     None
 }
 
+/// 计算表示消息流最底端的稳定锚点与对应的视口顶部偏移。
+///
+/// 将视口顶部定位到最后一块末尾后，虚拟布局会再按最大偏移裁剪，因此无论末尾块
+/// 实际高度如何变化，恢复时都会稳定落在真正的底部；同步返回 `viewport_top`
+/// 供锚点缺失回退时使用，避免与 GPUI 尚未生效的旧 `scroll_handle.offset()` 不一致。
+pub(super) fn bottom_scroll_target(
+    blocks: &[DisplayBlock],
+    items: &[UiChatItem],
+    heights: &HashMap<String, Pixels>,
+    expanded_cards: &HashSet<String>,
+    viewport_height: Pixels,
+) -> Option<(ScrollAnchor, Pixels)> {
+    let block = blocks.last()?;
+    let mut total = 0.0f32;
+    let mut last_height = px(0.0);
+    for entry in blocks {
+        let height = block_height(entry, items, heights, expanded_cards);
+        total += f32::from(height);
+        last_height = height;
+    }
+    let anchor = ScrollAnchor {
+        block_id: block_key(block, items).to_owned(),
+        offset_y: last_height,
+    };
+    let viewport_top = px((total - visible_height(viewport_height)).max(0.0));
+    Some((anchor, viewport_top))
+}
+
 fn visible_height(viewport_height: Pixels) -> f32 {
     let raw = f32::from(viewport_height);
     if raw.is_finite() && raw > 0.0 {
@@ -308,22 +345,24 @@ pub(super) fn compute_virtual_window(params: VirtualLayoutParams<'_>) -> Virtual
         top_spacer: px(top_spacer),
         bottom_spacer: px(bottom_spacer),
         viewport_top: px(viewport_top),
+        viewport_height: px(viewport_height),
         top_visible_block: top_visible,
         slots,
     }
 }
 
 /// 记录 `on_prepaint` 测得的真实块高度；高度稳定后不重复刷新窗口。
+/// 返回本次是否更新了高度缓存。
 pub(super) fn record_measured_height(
     cache: &HeightCache,
     key: &str,
     height: Pixels,
     request_refresh: bool,
     window: &mut Window,
-) {
+) -> bool {
     let next = f32::from(height);
     if !next.is_finite() || next <= 0.5 || key.is_empty() {
-        return;
+        return false;
     }
     let changed = {
         let mut map = cache.borrow_mut();
@@ -338,6 +377,7 @@ pub(super) fn record_measured_height(
     if changed && request_refresh {
         window.refresh();
     }
+    changed
 }
 
 /// 从虚拟窗口生成布局快照供滚动锚点换算。

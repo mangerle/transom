@@ -57,6 +57,10 @@ pub(in crate::app::ai) struct MessageStreamView {
     pending_anchor: Option<ScrollAnchor>,
     last_layout: Option<LayoutSnapshot>,
     has_new_progress: bool,
+    /// 显式请求贴底的序号，确保虚拟窗口先于 GPUI 的延迟滚动切换到末尾块，
+    /// 并在预绘制稳定后按序号消费，避免空闲态持续粘底或旧帧误清更新请求。
+    scroll_to_bottom_request: Option<u64>,
+    next_scroll_bottom_id: u64,
     pub(in crate::app::ai) scroll_handle: ScrollHandle,
     pub(in crate::app::ai) auto_scroll_locked: bool,
     pub(in crate::app::ai) active_nav_dot: Option<usize>,
@@ -91,6 +95,8 @@ impl MessageStreamView {
             pending_anchor: None,
             last_layout: None,
             has_new_progress: false,
+            scroll_to_bottom_request: None,
+            next_scroll_bottom_id: 0,
             scroll_handle: ScrollHandle::new(),
             auto_scroll_locked: false,
             active_nav_dot: None,
@@ -273,7 +279,7 @@ impl MessageStreamView {
             return;
         }
         self.last_follow_scroll = Some(now);
-        self.scroll_handle.scroll_to_bottom();
+        self.request_scroll_bottom();
     }
 
     /// 若最后一个可见块是正在流式输出的独立条目，返回其 `(item_idx, after_work_group)`。
