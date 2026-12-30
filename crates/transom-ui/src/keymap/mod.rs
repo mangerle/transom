@@ -5,6 +5,10 @@
 //! Ctrl+字母控制码。用户覆盖以稳定的动作 ID 为键持久化，升级后新增动作
 //! 仍能自动获得默认键位。
 
+use gpui_kit::component::input::{
+    CopyLineDown, CopyLineUp, DeleteLine, MoveLineDown, MoveLineUp, SelectAllOccurrences,
+    SelectNextOccurrence, ToggleComments,
+};
 use gpui_kit::*;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -73,6 +77,8 @@ pub const OVERLAY_CONTEXT: &str = "Overlay";
 pub const SFTP_CONTEXT: &str = "SftpPanel";
 /// 内置编辑器悬浮面板的按键上下文。
 pub const EDITOR_PANEL_CONTEXT: &str = "EditorPanel";
+/// 代码编辑器控件自身的按键上下文（覆盖 SFTP 远程编辑、API 请求体/响应体等全部 `Editor` 实例）。
+pub const EDITOR_MODE_CONTEXT: &str = "Input && mode == editor";
 /// Git 工作区与差异视图的按键上下文。
 pub const GIT_WORKSPACE_CONTEXT: &str = "GitWorkspace";
 pub const DIFF_VIEW_CONTEXT: &str = "GitDiffView";
@@ -164,6 +170,48 @@ pub(crate) fn bindings(custom: &ShortcutSettings, cx: &App) -> Vec<KeyBinding> {
             "secondary-f",
             Box::new(DiffFindInView) as Box<dyn Action>,
             DIFF_VIEW_CONTEXT,
+        ),
+        // gpui-kit 1.2.0 新增的多选与行编辑动作默认不带键位绑定：统一挂在
+        // `Input && mode=editor` 上下文，覆盖全部代码编辑器实例且不影响终端与单行输入框。
+        (
+            "secondary-d",
+            Box::new(SelectNextOccurrence) as Box<dyn Action>,
+            EDITOR_MODE_CONTEXT,
+        ),
+        (
+            "secondary-shift-l",
+            Box::new(SelectAllOccurrences) as Box<dyn Action>,
+            EDITOR_MODE_CONTEXT,
+        ),
+        (
+            "secondary-/",
+            Box::new(ToggleComments) as Box<dyn Action>,
+            EDITOR_MODE_CONTEXT,
+        ),
+        (
+            "alt-up",
+            Box::new(MoveLineUp) as Box<dyn Action>,
+            EDITOR_MODE_CONTEXT,
+        ),
+        (
+            "alt-down",
+            Box::new(MoveLineDown) as Box<dyn Action>,
+            EDITOR_MODE_CONTEXT,
+        ),
+        (
+            "alt-shift-up",
+            Box::new(CopyLineUp) as Box<dyn Action>,
+            EDITOR_MODE_CONTEXT,
+        ),
+        (
+            "alt-shift-down",
+            Box::new(CopyLineDown) as Box<dyn Action>,
+            EDITOR_MODE_CONTEXT,
+        ),
+        (
+            "secondary-shift-k",
+            Box::new(DeleteLine) as Box<dyn Action>,
+            EDITOR_MODE_CONTEXT,
         ),
     ] {
         if let Some(binding) = load_boxed_key_binding(key, action, context, cx) {

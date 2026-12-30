@@ -6,7 +6,9 @@ use super::{
     load_key_binding, parse_terminal_key_bindings, reserved_keystrokes, spec_by_id,
     suppression_bindings,
 };
-use gpui_kit::{KeybindingKeystroke, Keystroke, OperatingSystem, TestAppContext};
+use gpui_kit::{
+    KeyBindingContextPredicate, KeybindingKeystroke, Keystroke, OperatingSystem, TestAppContext,
+};
 
 const OS: OperatingSystem = OperatingSystem::Linux;
 
@@ -167,4 +169,38 @@ fn rejects_plain_typing_override_and_duplicates() {
         ),
         "错误: {error}"
     );
+}
+
+#[test]
+fn editor_mode_bindings_load_cleanly_without_reserving_terminal_keys() {
+    let app = TestAppContext::single();
+    let settings = ShortcutSettings::default();
+    let loaded = app.update(|cx| super::bindings(&settings, cx));
+    let expected_keys = [
+        "secondary-d",
+        "secondary-shift-l",
+        "secondary-/",
+        "alt-up",
+        "alt-down",
+        "alt-shift-up",
+        "alt-shift-down",
+        "secondary-shift-k",
+    ];
+    let predicate = KeyBindingContextPredicate::parse(super::EDITOR_MODE_CONTEXT)
+        .expect("EDITOR_MODE_CONTEXT 上下文表达式应合法");
+    assert_eq!(predicate.to_string(), super::EDITOR_MODE_CONTEXT);
+    // 全部固定绑定（含 8 条编辑器模式绑定）均应成功加载而非被静默忽略。
+    assert!(
+        loaded.len() >= SPECS.len() + expected_keys.len(),
+        "实际加载绑定数量不足: {}",
+        loaded.len()
+    );
+    let reserved = reserved_keystrokes(&settings, OS);
+    for key in ["alt-up", "alt-down", "alt-shift-up", "alt-shift-down", "ctrl-/"] {
+        let parsed = KeybindingKeystroke::from_keystroke(Keystroke::parse(key).unwrap());
+        assert!(
+            !reserved.contains(&parsed),
+            "编辑器模式键位不应进入终端保留名单: {key}"
+        );
+    }
 }
