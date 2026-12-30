@@ -8,7 +8,7 @@ use gpui_kit::*;
 use transom_core::{AiCommand, AppCommand};
 use transom_store::AiStore;
 
-use super::AiPanelEvent;
+use super::{AiPanelEvent, chat_column};
 use super::attachments::should_convert_paste_to_doc;
 use super::choice_card::{ChoiceCardState, init_choice_input};
 use super::config_form::ConfigFormState;
@@ -87,6 +87,7 @@ impl AiAssistantView {
 
         let composer_input = cx.new(|cx| {
             TextareaState::new(window, cx)
+                .auto_grow(2, 8)
                 .submit_on_enter(true)
                 .placeholder(rust_i18n::t!("ai.composer_placeholder").to_string())
         });
@@ -347,22 +348,24 @@ impl AiAssistantView {
                 .is_some_and(|pl| !pl.steps.is_empty());
         if has_plan_steps && self.state.view.status_panel_expanded {
             let v_toggle = cx.entity();
-            container = container.child(div().px(rems(space::SM)).pb(rems(space::XS)).child(
-                render_plan_card(
-                    PlanCardParams {
-                        plan: self.state.run.active_plan.as_ref(),
-                        expanded: true,
-                        p,
-                    },
-                    move |_, cx| {
-                        v_toggle.update(cx, |this, cx| {
-                            this.state.view.status_panel_expanded =
-                                !this.state.view.status_panel_expanded;
-                            cx.notify();
-                        });
-                    },
+            container = container.child(
+                div().w_full().px(rems(space::SM)).pb(rems(space::XS)).child(
+                    chat_column(render_plan_card(
+                        PlanCardParams {
+                            plan: self.state.run.active_plan.as_ref(),
+                            expanded: true,
+                            p,
+                        },
+                        move |_, cx| {
+                            v_toggle.update(cx, |this, cx| {
+                                this.state.view.status_panel_expanded =
+                                    !this.state.view.status_panel_expanded;
+                                cx.notify();
+                            });
+                        },
+                    )),
                 ),
-            ));
+            );
         }
 
         if self.state.active_run_is_current()
@@ -370,15 +373,17 @@ impl AiAssistantView {
         {
             let v_cont = cx.entity();
             let v_canc = cx.entity();
-            container = container.child(div().px(rems(space::SM)).pb(rems(space::XS)).child(
-                super::handoff_render::render_handoff_banner(
-                    host,
-                    cmd,
-                    p,
-                    move |_, cx| v_cont.update(cx, |this, cx| this.resume_handoff(false, cx)),
-                    move |_, cx| v_canc.update(cx, |this, cx| this.resume_handoff(true, cx)),
+            container = container.child(
+                div().w_full().px(rems(space::SM)).pb(rems(space::XS)).child(
+                    chat_column(super::handoff_render::render_handoff_banner(
+                        host,
+                        cmd,
+                        p,
+                        move |_, cx| v_cont.update(cx, |this, cx| this.resume_handoff(false, cx)),
+                        move |_, cx| v_canc.update(cx, |this, cx| this.resume_handoff(true, cx)),
+                    )),
                 ),
-            ));
+            );
         }
 
         if self.state.active_run_is_current()

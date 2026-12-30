@@ -80,6 +80,30 @@ impl AiAssistantView {
                 .into_any_element()
         };
 
+        let mut actions = h_flex().gap(rems(space::XXS)).flex_shrink_0();
+        if has_active_conv || self.state.conversation.search_open {
+            let v_search = cx.entity();
+            let search_label = if self.state.conversation.search_open {
+                rust_i18n::t!("ai.chat_search_close").to_string()
+            } else {
+                rust_i18n::t!("ai.chat_search_open").to_string()
+            };
+            actions = actions.child(header_icon_btn(
+                "ai-chat-search-toggle",
+                AppIcon::Ui(if self.state.conversation.search_open {
+                    UiIcon::CLOSE
+                } else {
+                    UiIcon::SEARCH
+                }),
+                search_label,
+                self.state.conversation.search_open,
+                p,
+                move |window, cx| {
+                    v_search.update(cx, |this, cx| this.toggle_chat_search(window, cx));
+                },
+            ));
+        }
+
         h_flex()
             .w_full()
             .h(rems(size::TAB_BAR_HEIGHT))
@@ -106,9 +130,7 @@ impl AiAssistantView {
                     .child(title_el),
             )
             .child(
-                h_flex()
-                    .gap(rems(space::XXS))
-                    .flex_shrink_0()
+                actions
                     .child(header_icon_btn(
                         "ai-new-chat",
                         AppIcon::Ui(UiIcon::ADD),

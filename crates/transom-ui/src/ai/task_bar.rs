@@ -8,6 +8,7 @@ use gpui_kit::*;
 use transom_core::{AiAppEvent, AiCommand, AiManagedTaskDto, AiManagedTaskStatus};
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
+use super::chat_column;
 use super::state::AiPanelState;
 use super::view::AiAssistantView;
 use crate::palette::Palette;
@@ -201,9 +202,10 @@ impl AiAssistantView {
         }
         Some(
             div()
+                .w_full()
                 .px(rems(space::SM))
                 .pb(rems(space::XS))
-                .child(card)
+                .child(chat_column(card))
                 .into_any_element(),
         )
     }

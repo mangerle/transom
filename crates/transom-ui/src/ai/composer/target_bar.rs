@@ -133,11 +133,10 @@ pub(super) fn render_target_selector_bar(
     h_flex()
         .w_full()
         .px(rems(space::SM))
-        .py(rems(space::XS))
+        .pt(rems(space::XS))
+        .pb(rems(space::XXS))
         .items_center()
         .gap(rems(space::XS))
-        .border_b_1()
-        .border_color(p.divider(p.border))
         .child(left_group)
         .into_any_element()
 }

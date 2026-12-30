@@ -125,7 +125,7 @@ fn run_started_resets_prior_view_state_with_real_user_entry() {
         state.run.active_stage,
         Some(AiRunStage::PreparingContext)
     ));
-    assert!(state.view.status_panel_expanded);
+    assert!(!state.view.status_panel_expanded);
     assert_eq!(state.conversation.metrics.turns, 1);
     assert!(matches!(
         &stream.items()[0],

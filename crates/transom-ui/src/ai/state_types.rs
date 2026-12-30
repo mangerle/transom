@@ -220,7 +220,7 @@ impl Default for AiViewUiState {
             drawer: AiDrawerTab::Chat,
             config_section: AiConfigSection::Models,
             active_popup: AiActivePopup::None,
-            status_panel_expanded: true,
+            status_panel_expanded: false,
             status_error: None,
             status_paused: false,
             status_cancelled: false,

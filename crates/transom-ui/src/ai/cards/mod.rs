@@ -387,14 +387,9 @@ fn render_reasoning_block(
     let on_toggle = callbacks.on_toggle_expand;
     let mut box_el = v_flex()
         .w_full()
-        .rounded(p.radius.md)
-        .px(rems(space::SM))
-        .py(rems(space::XS))
-        .bg(if streaming {
-            p.tone.primary_subtle
-        } else {
-            p.surface.ghost
-        })
+        .rounded(p.radius.sm)
+        .px(rems(space::XS))
+        .py(rems(space::XXS))
         .gap(rems(space::XS))
         .child(
             h_flex()
@@ -404,7 +399,8 @@ fn render_reasoning_block(
                 .items_center()
                 .justify_between()
                 .cursor_pointer()
-                .hover(|s| s.opacity(0.85))
+                .rounded(p.radius.sm)
+                .hover(|s| s.bg(p.surface.faint))
                 .on_click(move |_, window, cx| on_toggle(window, cx))
                 .child(
                     h_flex()
@@ -413,16 +409,28 @@ fn render_reasoning_block(
                         .child(
                             div()
                                 .text_color(if streaming { p.primary } else { p.text.muted })
-                                .child(AppIconElement::new(AppIcon::Ui(UiIcon::LIGHTNING)).small()),
+                                .child(
+                                    AppIconElement::new(AppIcon::Ui(UiIcon::LIGHTNING))
+                                        .small()
+                                        .monochrome(if streaming {
+                                            p.primary
+                                        } else {
+                                            p.text.muted
+                                        }),
+                                ),
                         )
                         .child(
                             div()
                                 .text_size(rems(typography::CAPTION))
-                                .font_weight(FontWeight::MEDIUM)
+                                .font_weight(if streaming {
+                                    FontWeight::MEDIUM
+                                } else {
+                                    FontWeight::NORMAL
+                                })
                                 .text_color(if streaming {
                                     p.foreground
                                 } else {
-                                    p.text.subtle
+                                    p.text.muted
                                 })
                                 .child(label),
                         ),

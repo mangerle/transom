@@ -332,14 +332,25 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
     let off_y = -scroll_handle.offset().y;
     let show_scroll_bottom = !auto_following && max_y > px(40.0) && (max_y - off_y) > px(40.0);
 
-    let mut body_row = h_flex()
+    let body_row = h_flex()
         .flex_1()
         .w_full()
         .h_full()
         .min_w_0()
         .min_h_0()
-        .overflow_hidden();
-    if !nav_entries.is_empty() {
+        .overflow_hidden()
+        .child(msg_list);
+
+    let mut wrapper = v_flex()
+        .relative()
+        .flex_1()
+        .w_full()
+        .min_w_0()
+        .min_h_0()
+        .overflow_hidden()
+        .child(body_row);
+    // 轮次导航圆点改为绝对定位贴合左边缘，且仅在对话满两轮时展示，避免单轮孤立黑点。
+    if nav_entries.len() >= 2 {
         let computed_dot =
             resolve_active_nav_dot(nav_entries, top_visible_block, !show_scroll_bottom);
         let active_dot = active_nav_dot.or(computed_dot);
@@ -354,18 +365,8 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
                 });
             },
         );
-        body_row = body_row.child(rail);
+        wrapper = wrapper.child(div().absolute().left_0().top_0().bottom_0().child(rail));
     }
-    body_row = body_row.child(msg_list);
-
-    let mut wrapper = v_flex()
-        .relative()
-        .flex_1()
-        .w_full()
-        .min_w_0()
-        .min_h_0()
-        .overflow_hidden()
-        .child(body_row);
     if show_scroll_bottom {
         wrapper = wrapper.child(render_scroll_bottom_button(
             p,

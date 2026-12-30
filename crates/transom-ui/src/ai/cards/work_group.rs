@@ -110,23 +110,11 @@ pub(in crate::app::ai) fn render_work_group(
     let mut header = h_flex()
         .id(SharedString::from(format!("ai-wg-{}", params.id)))
         .w_full()
-        .px(rems(space::SM))
-        .py(rems(space::XS))
+        .py(rems(space::XXS))
         .gap(rems(space::XS))
         .justify_between()
         .items_center()
-        .rounded(p.radius.md)
-        .bg(if params.in_progress {
-            p.tone.primary_subtle
-        } else {
-            p.surface.ghost
-        })
-        .border_1()
-        .border_color(if params.in_progress {
-            p.primary.opacity(0.28)
-        } else {
-            p.stroke.faint
-        })
+        .rounded(p.radius.sm)
         .cursor_pointer()
         .hover(|s| s.bg(p.surface.faint))
         .on_click(move |_, w, cx| toggle_self(gid.clone(), w, cx));
@@ -143,19 +131,14 @@ pub(in crate::app::ai) fn render_work_group(
             true,
             p.primary,
         )));
-    } else {
-        let dot_color = if stats.failed > 0 {
-            p.danger
-        } else {
-            p.success
-        };
+    } else if stats.failed > 0 {
         left_head = left_head.child(
             div()
                 .flex_shrink_0()
                 .w(rems(space::COMPACT))
                 .h(rems(space::COMPACT))
                 .rounded_full()
-                .bg(dot_color),
+                .bg(p.danger),
         );
     }
     header = header.child(
@@ -179,7 +162,7 @@ pub(in crate::app::ai) fn render_work_group(
             ),
     );
 
-    if stats.total > 0 {
+    if stats.running > 0 || stats.failed > 0 {
         header = header.child(render_work_group_stats(&stats, params.reduce_motion, p));
     }
 
@@ -188,16 +171,9 @@ pub(in crate::app::ai) fn render_work_group(
     if expanded || reveal.is_some() {
         let mut details = v_flex()
             .w_full()
-            .ml(rems(space::SM))
-            .pl(rems(space::SM))
-            .py(rems(space::XS))
-            .gap(rems(space::XS))
-            .border_l_2()
-            .border_color(if params.in_progress {
-                p.primary.opacity(0.32)
-            } else {
-                p.stroke.subtle
-            });
+            .pl(rems(space::MD))
+            .py(rems(space::XXS))
+            .gap(rems(space::XXS));
         if let Some((wg_icon, wg_label)) = summarize_tool_activity(params.items) {
             details = details.child(
                 h_flex()

@@ -25,6 +25,7 @@ use transom_ai_contracts::ExecutionMode;
 use transom_core::{SessionId, TabId};
 use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, UiIcon};
 
+use crate::app::ai::CHAT_COLUMN_MAX_WIDTH;
 use crate::app::ai::acp_banner::{AcpBannerParams, render_acp_warning_banner};
 use crate::app::ai::attachments::{ComposerAttachment, render_attachment_chips};
 use crate::app::ai::composer_triggers::{
@@ -391,13 +392,12 @@ pub(in crate::app::ai) fn render_composer(
     let input_box = div()
         .w_full()
         .px(rems(space::SM))
-        .py(rems(space::XS))
-        .bg(p.background)
+        .pt(rems(space::XS))
+        .pb(rems(space::XXS))
         .child(
             Textarea::new(params.input)
                 .appearance(false)
                 .bordered(false)
-                .h(rems(9.5))
                 .token(move |token_ctx, _, _| render_inline_chip(token_ctx, &token_palette))
                 .on_paste(move |item, w, cx| on_paste_item(item, w, cx)),
         );
@@ -405,28 +405,32 @@ pub(in crate::app::ai) fn render_composer(
     card = card.child(input_box).child(
         h_flex()
             .w_full()
-            .px(rems(space::XS))
-            .py(rems(space::XS))
+            .px(rems(space::SM))
+            .pt(rems(space::XXS))
+            .pb(rems(space::XS))
             .gap(rems(space::XXS))
             .justify_between()
             .items_center()
-            .border_t_1()
-            .border_color(p.divider(p.border))
-            .bg(p.secondary)
             .child(left_controls)
             .child(div().flex_shrink_0().child(action_btn)),
     );
 
-    let mut wrapper = div()
+    let mut inner = div()
         .relative()
+        .w_full()
+        .max_w(px(CHAT_COLUMN_MAX_WIDTH))
+        .mx_auto()
+        .min_w_0()
+        .child(card);
+    if let Some((kind, pop)) = params.toolbar_popover {
+        inner = inner.child(anchor_toolbar_popover(kind, pop));
+    }
+    div()
         .w_full()
         .px(rems(space::SM))
         .pb(rems(space::SM))
-        .child(card);
-    if let Some((kind, pop)) = params.toolbar_popover {
-        wrapper = wrapper.child(anchor_toolbar_popover(kind, pop));
-    }
-    wrapper.into_any_element()
+        .child(inner)
+        .into_any_element()
 }
 
 /// 渲染输入框内的原子行内指令/主机标签（与文本行高、光标同一行对齐）。

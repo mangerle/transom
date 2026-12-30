@@ -107,9 +107,8 @@ pub(in crate::app::ai) fn render_status_pills_row(
 
     let mut row = h_flex()
         .w_full()
-        .bg(p.secondary)
         .border_b_1()
-        .border_color(p.divider(p.border))
+        .border_color(p.stroke.subtle)
         .items_center();
 
     if has_plan_pill {

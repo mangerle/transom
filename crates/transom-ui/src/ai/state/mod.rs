@@ -89,7 +89,7 @@ impl AiPanelState {
                     self.view.status_cancelled = false;
                     self.run.active_plan = None;
                     self.run.active_stage = Some(transom_core::AiRunStage::PreparingContext);
-                    self.view.status_panel_expanded = true;
+                    self.view.status_panel_expanded = false;
                     self.run.tasks_drawer_expanded = false;
                     self.conversation.metrics.turns =
                         self.conversation.metrics.turns.saturating_add(1);

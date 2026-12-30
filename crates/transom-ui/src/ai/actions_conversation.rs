@@ -30,7 +30,7 @@ impl AiAssistantView {
         self.state.sync_run_attachment(conv_id);
         self.state.run.tasks_drawer_expanded = false;
         self.state.run.selected_task_id = None;
-        self.state.view.status_panel_expanded = true;
+        self.state.view.status_panel_expanded = false;
         self.state.view.clear_status();
         self.choice_card.reset_selection();
         if self.try_restore_running_context(cx) {

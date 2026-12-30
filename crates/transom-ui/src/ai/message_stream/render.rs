@@ -11,6 +11,7 @@ use super::MessageStreamView;
 use super::virtual_scroll::{block_key, record_measured_height};
 use std::rc::Rc;
 
+use crate::app::ai::chat_column;
 use crate::app::ai::empty_state::render_empty_state;
 use crate::app::ai::markdown_blocks::CodeBlockCallbacks;
 use crate::app::ai::message_stream_render::{
@@ -233,7 +234,7 @@ impl Render for MessageStreamView {
                         .w_full()
                         .flex_shrink_0()
                         .pb(rems(space::MD))
-                        .child(el)
+                        .child(chat_column(el))
                         .on_prepaint(move |bounds, window, _| {
                             let changed = record_measured_height(
                                 &height_cache,
@@ -253,14 +254,14 @@ impl Render for MessageStreamView {
             }
         }
 
-        msg_list = msg_list.child(self.pending_reply.clone());
+        msg_list = msg_list.child(chat_column(self.pending_reply.clone()));
         if let Some(banner) = &self.status_banner {
             let view = matches!(banner, AiStatusBanner::Paused(_)).then(|| cx.entity());
             msg_list = msg_list.child(
                 div()
                     .w_full()
                     .pt(rems(space::MD))
-                    .child(render_status_banner(banner, view, p)),
+                    .child(chat_column(render_status_banner(banner, view, p))),
             );
         }
 

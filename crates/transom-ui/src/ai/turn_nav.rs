@@ -92,7 +92,11 @@ pub(super) fn render_turn_nav_rail(
         let jump = on_jump.clone();
         let tip = format!("{}\n{} / {}", entry.preview, entry.turn_no, total);
         let dot_size = if is_active { px(7.0) } else { px(5.5) };
-        let dot_color = if is_active { p.foreground } else { p.border };
+        let dot_color = if is_active {
+            p.text.muted
+        } else {
+            p.stroke.subtle
+        };
         let hover_color = p.foreground;
         rail = rail.child(
             h_flex()

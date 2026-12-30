@@ -8,6 +8,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
+use super::chat_column;
 use super::state::AiDrawerTab;
 use super::view::AiAssistantView;
 use crate::palette::Palette;
@@ -34,9 +35,10 @@ impl AiAssistantView {
                 let req_id = approval.request_id.clone();
                 let view_d = cx.entity();
                 div()
+                    .w_full()
                     .px(rems(space::SM))
                     .pb(rems(space::XS))
-                    .child(super::approval::render_approval_card(
+                    .child(chat_column(super::approval::render_approval_card(
                         approval,
                         &self.approval_feedback_input,
                         p,
@@ -46,7 +48,7 @@ impl AiAssistantView {
                                 .update(cx, |this, cx| this.respond_approval(&id, decision, w, cx));
                         },
                         cx,
-                    ))
+                    )))
                     .into_any_element()
             });
         let popover_el = self
@@ -56,9 +58,10 @@ impl AiAssistantView {
             .or_else(|| self.maybe_render_choice_card(p, cx))
             .map(|el| {
                 div()
+                    .w_full()
                     .px(rems(space::SM))
                     .pb(rems(space::XS))
-                    .child(el)
+                    .child(chat_column(el))
                     .into_any_element()
             });
         (approval_el, popover_el)

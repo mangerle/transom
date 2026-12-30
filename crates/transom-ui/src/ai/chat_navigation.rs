@@ -7,116 +7,98 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::*;
 use transom_ai_contracts::SessionSearchHitKind;
-use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
 use super::view::AiAssistantView;
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
 impl AiAssistantView {
-    /// 渲染会话导航栏；仅在存在活动对话或搜索面板展开时展示。
+    /// 渲染会话导航栏；仅在存在多分支、可加载更早历史或搜索面板展开时展示。
     pub(super) fn render_chat_navigation_bar(
         &self,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let has_conversation = self.state.conversation.active_conversation_id.is_some();
-        if !has_conversation && !self.state.conversation.search_open {
+        let has_meta = self.state.has_multiple_branches() || self.state.conversation.history_has_more;
+        if !has_meta && !self.state.conversation.search_open {
             return None;
         }
-        let mut row = h_flex()
-            .w_full()
-            .px(rems(space::SM))
-            .py(rems(space::XS))
-            .gap(rems(space::XS))
-            .items_center()
-            .justify_between();
-        let mut left = h_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(rems(space::XS))
-            .items_center()
-            .overflow_hidden();
-        if self.state.has_multiple_branches() {
-            left = left.child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(rems(typography::CAPTION))
-                    .text_color(p.text.muted)
-                    .child(rust_i18n::t!("ai.branch_label").to_string()),
-            );
-            for (index, branch) in self.state.conversation.branches.iter().enumerate() {
-                let view = cx.entity();
-                let leaf_id = branch.leaf_entry_id.clone();
-                let button = if branch.active {
-                    Button::new(("ai-branch-chip", index))
-                        .primary()
-                        .xsmall()
-                        .label(branch.label.clone())
-                } else {
-                    Button::new(("ai-branch-chip", index))
-                        .ghost()
-                        .xsmall()
-                        .label(branch.label.clone())
-                };
-                left = left.child(button.on_click(move |_, _, cx| {
-                    view.update(cx, |this, cx| {
-                        this.switch_conversation_branch(&leaf_id, cx);
-                    });
-                }));
-            }
-        }
-        if self.state.conversation.history_has_more {
-            let view = cx.entity();
-            left = left.child(
-                Button::new("ai-load-earlier-history")
-                    .ghost()
-                    .xsmall()
-                    .label(rust_i18n::t!("ai.load_earlier_history").to_string())
-                    .on_click(move |_, _, cx| {
-                        view.update(cx, |this, cx| this.load_earlier_history(cx));
-                    }),
-            );
-        }
-        row = row.child(left);
-        let search_label = if self.state.conversation.search_open {
-            rust_i18n::t!("ai.chat_search_close").to_string()
-        } else {
-            rust_i18n::t!("ai.chat_search_open").to_string()
-        };
-        let view = cx.entity();
-        row = row.child(
-            Button::new("ai-chat-search-toggle")
-                .ghost()
-                .xsmall()
-                .accessibility_label(search_label.clone())
-                .tooltip(search_label)
-                .child(
-                    AppIconElement::new(AppIcon::Ui(if self.state.conversation.search_open {
-                        UiIcon::CLOSE
-                    } else {
-                        UiIcon::SEARCH
-                    }))
-                    .small(),
-                )
-                .on_click(move |_, window, cx| {
-                    view.update(cx, |this, cx| this.toggle_chat_search(window, cx));
-                }),
-        );
         let mut container = v_flex()
             .w_full()
             .min_w_0()
             .border_b_1()
             .border_color(p.divider(p.border))
-            .bg(p.background)
-            .child(row);
+            .bg(p.background);
+        if has_meta {
+            let mut left = h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(rems(space::XS))
+                .items_center()
+                .overflow_hidden();
+            if self.state.has_multiple_branches() {
+                left = left.child(
+                    div()
+                        .flex_shrink_0()
+                        .text_size(rems(typography::CAPTION))
+                        .text_color(p.text.muted)
+                        .child(rust_i18n::t!("ai.branch_label").to_string()),
+                );
+                for (index, branch) in self.state.conversation.branches.iter().enumerate() {
+                    let view = cx.entity();
+                    let leaf_id = branch.leaf_entry_id.clone();
+                    let button = if branch.active {
+                        Button::new(("ai-branch-chip", index))
+                            .primary()
+                            .xsmall()
+                            .label(branch.label.clone())
+                    } else {
+                        Button::new(("ai-branch-chip", index))
+                            .ghost()
+                            .xsmall()
+                            .label(branch.label.clone())
+                    };
+                    left = left.child(button.on_click(move |_, _, cx| {
+                        view.update(cx, |this, cx| {
+                            this.switch_conversation_branch(&leaf_id, cx);
+                        });
+                    }));
+                }
+            }
+            if self.state.conversation.history_has_more {
+                let view = cx.entity();
+                left = left.child(
+                    Button::new("ai-load-earlier-history")
+                        .ghost()
+                        .xsmall()
+                        .label(rust_i18n::t!("ai.load_earlier_history").to_string())
+                        .on_click(move |_, _, cx| {
+                            view.update(cx, |this, cx| this.load_earlier_history(cx));
+                        }),
+                );
+            }
+            container = container.child(
+                h_flex()
+                    .w_full()
+                    .px(rems(space::SM))
+                    .py(rems(space::XS))
+                    .gap(rems(space::XS))
+                    .items_center()
+                    .child(left),
+            );
+        }
         if self.state.conversation.search_open {
-            container = container.child(self.render_search_panel(p, cx));
+            container = container.child(self.render_search_panel(p, !has_meta, cx));
         }
         Some(container.into_any_element())
     }
 
-    fn render_search_panel(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn render_search_panel(
+        &self,
+        p: &Palette,
+        add_top_padding: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let query = self.chat_search_input.read(cx).value().trim().to_owned();
         let include_tools = self.state.conversation.search_include_tools;
         let view_include = cx.entity();
@@ -136,8 +118,11 @@ impl AiAssistantView {
             .w_full()
             .px(rems(space::SM))
             .pb(rems(space::XS))
-            .gap(rems(space::XS))
-            .child(
+            .gap(rems(space::XS));
+        if add_top_padding {
+            panel = panel.pt(rems(space::XS));
+        }
+        panel = panel.child(
                 h_flex()
                     .w_full()
                     .gap(rems(space::XS))

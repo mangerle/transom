@@ -115,10 +115,6 @@ pub(in crate::app::ai) fn render_tool_card(
     if !trimmed_host.is_empty() && trimmed_host != rust_i18n::t!("ai.scope_global_label").as_ref() {
         right = right.child(
             div()
-                .px(rems(space::XS))
-                .py(rems(space::XXS))
-                .rounded(p.radius.sm)
-                .bg(p.secondary)
                 .text_size(rems(typography::CAPTION))
                 .text_color(p.text.muted)
                 .child(trimmed_host.to_owned()),

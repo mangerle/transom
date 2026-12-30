@@ -68,10 +68,23 @@ use markdown::{
 pub(crate) use state::ActiveAiSessionInfo;
 pub(crate) use view::AiAssistantView;
 
-use gpui_kit::{App, Window};
+use gpui_kit::{App, Div, IntoElement, ParentElement as _, Styled as _, Window, div, px};
 use transom_core::{AiAppEvent, AiCommand, AiTerminalContextKind, AppCommand};
 
 use crate::app::AppState;
+
+/// 对话主阅读列的最大宽度（px）：宽屏下居中留白，窄侧栏下自适应铺满。
+pub(in crate::app::ai) const CHAT_COLUMN_MAX_WIDTH: f32 = 840.0;
+
+/// 将元素包裹进居中且限宽的对话阅读列容器，保证消息流与底部卡片簇左右边缘严格对齐。
+pub(in crate::app::ai) fn chat_column(el: impl IntoElement) -> Div {
+    div()
+        .w_full()
+        .max_w(px(CHAT_COLUMN_MAX_WIDTH))
+        .mx_auto()
+        .min_w_0()
+        .child(el)
+}
 
 fn send_ai_response(state: &mut AppState, cx: &mut App, command: AiCommand, context: &str) {
     if let Err(err) = state

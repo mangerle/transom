@@ -13,6 +13,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::*;
 use transom_ui_icons::{AppIcon, AppIconElement, UiIcon};
 
+use crate::app::ai::chat_column;
 use crate::app::ai::queue::{PendingPromptDelivery, QueueItemStatus, QueuedPrompt};
 use crate::app::ai::view::AiAssistantView;
 use crate::palette::Palette;
@@ -127,9 +128,10 @@ pub(in crate::app::ai) fn render_queued_messages_card(
 
     Some(
         div()
+            .w_full()
             .px(rems(space::SM))
             .pb(rems(space::XS))
-            .child(card)
+            .child(chat_column(card))
             .into_any_element(),
     )
 }
