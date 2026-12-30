@@ -6,7 +6,7 @@ use crate::palette::Palette;
 use crate::theme::tokens::space;
 use crate::widgets::{IconButton, IconButtonSize, empty_state};
 use gpui_kit::base::{h_flex, v_flex};
-use gpui_kit::component::input::Textarea;
+use gpui_kit::component::input::{Editor, EditorState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use transom_api::{ApiProtocol, ApiResponseSnapshot};
@@ -193,7 +193,7 @@ fn render_body(
 
 fn text_content(
     id: &'static str,
-    state: Entity<gpui_kit::component::input::TextareaState>,
+    state: Entity<EditorState>,
     p: &Palette,
 ) -> AnyElement {
     div()
@@ -202,8 +202,20 @@ fn text_content(
         .min_h_0()
         .w_full()
         .p(rems(space::SM))
-        .border_color(p.divider(p.border))
-        .child(Textarea::new(&state).readonly(true).size_full())
+        .child(
+            div()
+                .size_full()
+                .rounded(p.radius.md)
+                .border_1()
+                .border_color(p.divider(p.border))
+                .overflow_hidden()
+                .child(
+                    Editor::new(&state)
+                        .appearance(false)
+                        .bordered(false)
+                        .size_full(),
+                ),
+        )
         .into_any_element()
 }
 

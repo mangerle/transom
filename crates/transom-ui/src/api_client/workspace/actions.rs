@@ -326,9 +326,11 @@ impl ApiWorkspace {
         self.ui.selected_history = Some(self.project.history.len().saturating_sub(1));
         if self.selected_request == Some(request.id) {
             let preview = truncate_response_preview(&response.body, MAX_RESPONSE_PREVIEW_BYTES);
-            self.editors
-                .response_body
-                .update(cx, |state, cx| state.set_value(preview, window, cx));
+            let language = super::editors::response_language_token(&response);
+            self.editors.response_body.update(cx, |state, cx| {
+                state.set_highlighter(language, cx);
+                state.set_value(preview, window, cx);
+            });
             self.exec.assertion_results = assertion_results;
             self.exec.response = Some(response);
             self.exec.error = None;

@@ -142,7 +142,7 @@ pub(crate) struct ApiWorkspaceEditors {
     pub(crate) cookies: Entity<crate::api_client::editors::cookie::CookieEditor>,
     pub(crate) form: Entity<crate::api_client::editors::form::FormEditor>,
     pub(crate) websocket_input: Entity<TextareaState>,
-    pub(crate) response_body: Entity<TextareaState>,
+    pub(crate) response_body: Entity<EditorState>,
     pub(crate) code_preview: Entity<TextareaState>,
     pub(crate) save_destination_search: Entity<InputState>,
 }

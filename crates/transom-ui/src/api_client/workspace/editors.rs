@@ -13,6 +13,7 @@ use crate::api_client::editors::form::FormEditor;
 use crate::api_client::editors::kv::{KvEditor, KvEditorKind};
 use gpui_kit::component::input::{EditorState, InputState, TextareaState};
 use gpui_kit::*;
+use transom_api::ApiResponseSnapshot;
 
 /// 为单个 API 项目工作区创建全部文本编辑器实体。
 pub(super) fn new_editors(
@@ -37,6 +38,8 @@ pub(super) fn new_editors(
             EditorState::new(window, cx)
                 .language("json")
                 .line_number(true)
+                .folding(true)
+                .searchable(true)
                 .soft_wrap(true)
         }),
         grpc_service: cx.new(|cx| {
@@ -66,11 +69,76 @@ pub(super) fn new_editors(
         cookies: cx.new(|cx| CookieEditor::new(window, cx)),
         form: cx.new(|cx| FormEditor::new(window, cx)),
         websocket_input: placeholder(window, cx, "api.request.websocket_input_placeholder"),
-        response_body: cx.new(|cx| TextareaState::new(window, cx)),
+        response_body: cx.new(|cx| {
+            let mut state = EditorState::new(window, cx)
+                .language("text")
+                .line_number(true)
+                .folding(true)
+                .searchable(true)
+                .soft_wrap(true);
+            state.set_readonly(true, cx);
+            state
+        }),
         code_preview: cx.new(|cx| TextareaState::new(window, cx)),
         save_destination_search: cx.new(|cx| {
             InputState::new(window, cx)
                 .placeholder(rust_i18n::t!("api.request.save_destination_placeholder").to_string())
         }),
+    }
+}
+
+/// 根据响应 `Content-Type` 头或正文首字符推断代码高亮语言标识。
+pub(super) fn response_language_token(response: &ApiResponseSnapshot) -> &'static str {
+    let content_type = response
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.to_ascii_lowercase())
+        .unwrap_or_default();
+    if content_type.contains("json") {
+        "json"
+    } else if content_type.contains("xml") {
+        "xml"
+    } else if content_type.contains("html") {
+        "html"
+    } else if content_type.contains("javascript") {
+        "javascript"
+    } else if matches!(
+        response.body.trim_start().as_bytes().first(),
+        Some(b'{' | b'[')
+    ) {
+        "json"
+    } else {
+        "text"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::response_language_token;
+    use transom_api::ApiResponseSnapshot;
+
+    #[test]
+    fn detects_response_syntax_from_content_type_or_body() {
+        let mk = |ct: &str, body: &str| ApiResponseSnapshot {
+            status: 200,
+            status_text: "OK".to_owned(),
+            headers: vec![("Content-Type".to_owned(), ct.to_owned())],
+            body: body.to_owned(),
+            body_size: body.len(),
+            elapsed_millis: 1,
+            set_cookies: Vec::new(),
+        };
+        assert_eq!(
+            response_language_token(&mk("application/json; charset=utf-8", "")),
+            "json"
+        );
+        assert_eq!(response_language_token(&mk("text/html", "<p/>")), "html");
+        assert_eq!(response_language_token(&mk("application/xml", "<r/>")), "xml");
+        assert_eq!(
+            response_language_token(&mk("text/plain", "{\"ok\":true}")),
+            "json"
+        );
+        assert_eq!(response_language_token(&mk("text/plain", "hello")), "text");
     }
 }
