@@ -614,7 +614,9 @@ mod tests {
         use rig_core::completion::OnUnsupported;
         use rig_core::wire::Body;
         use transom_ai_contracts::config::ProviderProtocol;
-        use transom_ai_contracts::thinking::{ThinkingEffort, ThinkingSwitch, build_request_params};
+        use transom_ai_contracts::thinking::{
+            ThinkingEffort, ThinkingSwitch, build_request_params,
+        };
 
         let base_url = "https://opencode.ai/zen/go/v1";
         let config = OpenAIConfig::with_key(&opencode_go_dialect(base_url), "test-key")
@@ -638,8 +640,7 @@ mod tests {
         let Body::Bytes(bytes) = encoded.request.body() else {
             panic!("预期 JSON Bytes 请求体");
         };
-        let body: serde_json::Value =
-            serde_json::from_slice(bytes).expect("请求体应为合法 JSON");
+        let body: serde_json::Value = serde_json::from_slice(bytes).expect("请求体应为合法 JSON");
 
         // 实证核对：rig-core 跳过 parallel_tool_calls，且 cache_key 仅进请求头不进 body。
         assert!(body.get("parallel_tool_calls").is_none(), "body: {body}");
@@ -677,8 +678,7 @@ mod tests {
         let Body::Bytes(bytes) = encoded.request.body() else {
             panic!("预期 JSON Bytes 请求体");
         };
-        let body: serde_json::Value =
-            serde_json::from_slice(bytes).expect("请求体应为合法 JSON");
+        let body: serde_json::Value = serde_json::from_slice(bytes).expect("请求体应为合法 JSON");
 
         assert!(body.get("parallel_tool_calls").is_none(), "body: {body}");
         assert!(body.get("prompt_cache_key").is_none(), "body: {body}");

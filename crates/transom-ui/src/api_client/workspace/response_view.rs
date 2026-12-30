@@ -191,11 +191,7 @@ fn render_body(
     centered_message(rust_i18n::t!("api.response.empty").to_string(), p)
 }
 
-fn text_content(
-    id: &'static str,
-    state: Entity<EditorState>,
-    p: &Palette,
-) -> AnyElement {
+fn text_content(id: &'static str, state: Entity<EditorState>, p: &Palette) -> AnyElement {
     div()
         .id(id)
         .flex_1()

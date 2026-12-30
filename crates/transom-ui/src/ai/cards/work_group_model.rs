@@ -94,7 +94,7 @@ pub(in crate::app::ai) fn has_subsequent_process_item(items: &[UiChatItem], inde
     items[index.saturating_add(1)..]
         .iter()
         .take_while(|item| !matches!(item, UiChatItem::UserText { .. }))
-        .any(|item| is_process_item(item))
+        .any(is_process_item)
 }
 
 fn is_process_item(item: &UiChatItem) -> bool {

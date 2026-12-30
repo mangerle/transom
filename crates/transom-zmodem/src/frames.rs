@@ -309,9 +309,7 @@ mod tests {
         );
         let header16 = build_bin16_header(ZFILE, [0, 0, 0, 0]);
         assert!(
-            header16
-                .as_slice()
-                .ends_with(&crc16(&[ZFILE, 0, 0, 0, 0]).to_be_bytes()),
+            header16.ends_with(&crc16(&[ZFILE, 0, 0, 0, 0]).to_be_bytes()),
             "CRC-16 帧头须高位先行"
         );
     }

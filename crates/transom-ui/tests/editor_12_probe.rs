@@ -20,7 +20,10 @@ use gpui_kit::{
 use std::cell::RefCell;
 use std::rc::Rc;
 
-gpui_kit::actions!(editor_12_probe, [WorkspaceSplitProbe, WorkspaceQuickOpenProbe]);
+gpui_kit::actions!(
+    editor_12_probe,
+    [WorkspaceSplitProbe, WorkspaceQuickOpenProbe]
+);
 
 const EDITOR_MODE_CONTEXT: &str = "Input && mode == editor";
 
@@ -50,7 +53,11 @@ fn setup_editor_window(
     cx: &mut TestAppContext,
     language: &'static str,
     initial: &str,
-) -> (Entity<EditorState>, Rc<RefCell<Vec<&'static str>>>, VisualTestContext) {
+) -> (
+    Entity<EditorState>,
+    Rc<RefCell<Vec<&'static str>>>,
+    VisualTestContext,
+) {
     let workspace_hits = Rc::new(RefCell::new(Vec::new()));
     let editor_slot: Rc<RefCell<Option<Entity<EditorState>>>> = Rc::new(RefCell::new(None));
     cx.update(|cx| {
@@ -111,10 +118,7 @@ fn setup_editor_window(
         height: px(600.),
     });
     visual_cx.update(|window, cx| window.draw(cx).clear(cx));
-    let editor = editor_slot
-        .borrow()
-        .clone()
-        .expect("编辑器实体应已初始化");
+    let editor = editor_slot.borrow().clone().expect("编辑器实体应已初始化");
     (editor, workspace_hits, visual_cx)
 }
 
@@ -227,9 +231,8 @@ fn editor_show_context_menu_succeeds_when_focused() {
     let mut app = TestAppContext::single();
     let (editor, _, mut cx) = setup_editor_window(&mut app, "text", "hello world");
 
-    let opened = cx.update(|window, cx| {
-        editor.update(cx, |state, cx| state.show_context_menu(window, cx))
-    });
+    let opened =
+        cx.update(|window, cx| editor.update(cx, |state, cx| state.show_context_menu(window, cx)));
     assert!(opened, "焦点在编辑器内时 show_context_menu 应返回 true");
     let _ = <WorkspaceQuickOpenProbe as Action>::name;
 }

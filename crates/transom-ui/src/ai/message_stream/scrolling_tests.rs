@@ -67,9 +67,13 @@ fn scroll_bottom_request_completion_ignores_stale_id() {
             view.auto_scroll_locked = false;
 
             view.request_scroll_bottom();
-            let first_id = view.scroll_to_bottom_request.expect("应生成首次贴底请求序号");
+            let first_id = view
+                .scroll_to_bottom_request
+                .expect("应生成首次贴底请求序号");
             view.request_scroll_bottom();
-            let second_id = view.scroll_to_bottom_request.expect("应生成更新贴底请求序号");
+            let second_id = view
+                .scroll_to_bottom_request
+                .expect("应生成更新贴底请求序号");
             assert_ne!(first_id, second_id);
 
             view.complete_scroll_bottom_request(first_id);
@@ -169,7 +173,10 @@ fn scrolling_up_from_bottom_preserves_top_spacer_and_does_not_jump_to_top() {
             let max_y = f32::from(view.scroll_handle.max_offset().y);
             let off_y = -f32::from(view.scroll_handle.offset().y);
             let bounds = view.scroll_handle.bounds();
-            let top_block = view.last_layout.as_ref().and_then(|l| l.anchor_at(px(off_y)));
+            let top_block = view
+                .last_layout
+                .as_ref()
+                .and_then(|l| l.anchor_at(px(off_y)));
             (
                 max_y,
                 off_y,

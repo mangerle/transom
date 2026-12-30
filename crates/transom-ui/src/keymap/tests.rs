@@ -196,7 +196,13 @@ fn editor_mode_bindings_load_cleanly_without_reserving_terminal_keys() {
         loaded.len()
     );
     let reserved = reserved_keystrokes(&settings, OS);
-    for key in ["alt-up", "alt-down", "alt-shift-up", "alt-shift-down", "ctrl-/"] {
+    for key in [
+        "alt-up",
+        "alt-down",
+        "alt-shift-up",
+        "alt-shift-down",
+        "ctrl-/",
+    ] {
         let parsed = KeybindingKeystroke::from_keystroke(Keystroke::parse(key).unwrap());
         assert!(
             !reserved.contains(&parsed),

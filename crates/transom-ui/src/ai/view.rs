@@ -8,7 +8,6 @@ use gpui_kit::*;
 use transom_core::{AiCommand, AppCommand};
 use transom_store::AiStore;
 
-use super::{AiPanelEvent, chat_column};
 use super::attachments::should_convert_paste_to_doc;
 use super::choice_card::{ChoiceCardState, init_choice_input};
 use super::config_form::ConfigFormState;
@@ -21,6 +20,7 @@ use super::skills_drawer::{SkillsDrawerEvent, SkillsDrawerView};
 use super::slash_menu::register_slash_key_interceptor;
 use super::state::{AiActivePopup, AiDrawerTab, AiPanelState, ConversationViewState};
 use super::view_events::AiPanelTasks;
+use super::{AiPanelEvent, chat_column};
 use crate::app::spawn_blocking_local;
 use crate::palette::Palette;
 use crate::theme::tokens::space;
@@ -349,8 +349,11 @@ impl AiAssistantView {
         if has_plan_steps && self.state.view.status_panel_expanded {
             let v_toggle = cx.entity();
             container = container.child(
-                div().w_full().px(rems(space::SM)).pb(rems(space::XS)).child(
-                    chat_column(render_plan_card(
+                div()
+                    .w_full()
+                    .px(rems(space::SM))
+                    .pb(rems(space::XS))
+                    .child(chat_column(render_plan_card(
                         PlanCardParams {
                             plan: self.state.run.active_plan.as_ref(),
                             expanded: true,
@@ -363,8 +366,7 @@ impl AiAssistantView {
                                 cx.notify();
                             });
                         },
-                    )),
-                ),
+                    ))),
             );
         }
 
@@ -374,15 +376,17 @@ impl AiAssistantView {
             let v_cont = cx.entity();
             let v_canc = cx.entity();
             container = container.child(
-                div().w_full().px(rems(space::SM)).pb(rems(space::XS)).child(
-                    chat_column(super::handoff_render::render_handoff_banner(
+                div()
+                    .w_full()
+                    .px(rems(space::SM))
+                    .pb(rems(space::XS))
+                    .child(chat_column(super::handoff_render::render_handoff_banner(
                         host,
                         cmd,
                         p,
                         move |_, cx| v_cont.update(cx, |this, cx| this.resume_handoff(false, cx)),
                         move |_, cx| v_canc.update(cx, |this, cx| this.resume_handoff(true, cx)),
-                    )),
-                ),
+                    ))),
             );
         }
 

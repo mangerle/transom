@@ -134,7 +134,10 @@ mod tests {
             "json"
         );
         assert_eq!(response_language_token(&mk("text/html", "<p/>")), "html");
-        assert_eq!(response_language_token(&mk("application/xml", "<r/>")), "xml");
+        assert_eq!(
+            response_language_token(&mk("application/xml", "<r/>")),
+            "xml"
+        );
         assert_eq!(
             response_language_token(&mk("text/plain", "{\"ok\":true}")),
             "json"

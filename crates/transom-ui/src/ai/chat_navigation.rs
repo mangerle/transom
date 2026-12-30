@@ -19,7 +19,8 @@ impl AiAssistantView {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let has_meta = self.state.has_multiple_branches() || self.state.conversation.history_has_more;
+        let has_meta =
+            self.state.has_multiple_branches() || self.state.conversation.history_has_more;
         if !has_meta && !self.state.conversation.search_open {
             return None;
         }
@@ -123,29 +124,29 @@ impl AiAssistantView {
             panel = panel.pt(rems(space::XS));
         }
         panel = panel.child(
-                h_flex()
-                    .w_full()
-                    .gap(rems(space::XS))
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.chat_search_input).small()),
-                    )
-                    .child(include_btn.on_click(move |_, _, cx| {
-                        view_include.update(cx, |this, cx| this.toggle_search_include_tools(cx));
-                    }))
-                    .child(
-                        Button::new("ai-search-submit")
-                            .ghost()
-                            .xsmall()
-                            .label(rust_i18n::t!("ai.chat_search_submit").to_string())
-                            .on_click(move |_, _, cx| {
-                                view_submit.update(cx, |this, cx| this.run_conversation_search(cx));
-                            }),
-                    ),
-            );
+            h_flex()
+                .w_full()
+                .gap(rems(space::XS))
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Input::new(&self.chat_search_input).small()),
+                )
+                .child(include_btn.on_click(move |_, _, cx| {
+                    view_include.update(cx, |this, cx| this.toggle_search_include_tools(cx));
+                }))
+                .child(
+                    Button::new("ai-search-submit")
+                        .ghost()
+                        .xsmall()
+                        .label(rust_i18n::t!("ai.chat_search_submit").to_string())
+                        .on_click(move |_, _, cx| {
+                            view_submit.update(cx, |this, cx| this.run_conversation_search(cx));
+                        }),
+                ),
+        );
         if query.is_empty() {
             return panel.into_any_element();
         }
