@@ -170,11 +170,18 @@ fn openai_config(target: &ModelTarget) -> OpenAIConfig {
 }
 
 /// 构造单次运行的通用生成选项；OpenCode Go 使用会话键稳定路由与提示缓存。
+///
+/// `rig-core` 对 `opencode-go` 方言（chat 与 responses）均未内置 `parallel_tool_calls` 映射，
+/// 继续设置只会触发无害但高频的跳过告警且不会进入请求体，因此在此显式跳过。
 fn generation_options(base_url: &str, session_cache_key: &str) -> GenerationOptions {
-    let mut options = GenerationOptions::new().parallel_tool_calls(true);
+    let mut options = GenerationOptions::new();
     let cache_key = session_cache_key.trim();
-    if is_opencode_go_base_url(base_url) && !cache_key.is_empty() {
-        options = options.cache_key(cache_key);
+    if is_opencode_go_base_url(base_url) {
+        if !cache_key.is_empty() {
+            options = options.cache_key(cache_key);
+        }
+    } else {
+        options = options.parallel_tool_calls(true);
     }
     options
 }
@@ -546,13 +553,15 @@ mod tests {
     fn opencode_go_generation_options_use_stable_cache_key() {
         let options = generation_options("https://opencode.ai/zen/go/v1", "conversation-1");
         assert_eq!(options.cache_key.as_deref(), Some("conversation-1"));
-        assert_eq!(options.parallel_tool_calls, Some(true));
+        assert_eq!(options.parallel_tool_calls, None);
 
         let options = generation_options("https://opencode.ai/inference/go", "conversation-2");
         assert_eq!(options.cache_key.as_deref(), Some("conversation-2"));
+        assert_eq!(options.parallel_tool_calls, None);
 
         let other = generation_options("https://api.openai.com/v1", "conversation-1");
         assert_eq!(other.cache_key, None);
+        assert_eq!(other.parallel_tool_calls, Some(true));
     }
 
     #[test]
@@ -590,6 +599,89 @@ mod tests {
             encoded.request.uri(),
             "https://opencode.ai/zen/go/v1/responses"
         );
+        assert_eq!(
+            encoded
+                .request
+                .headers()
+                .get("x-opencode-session")
+                .and_then(|value| value.to_str().ok()),
+            Some("conversation-1")
+        );
+    }
+
+    #[test]
+    fn opencode_go_responses_wire_body_reflects_actual_runner_options() {
+        use rig_core::completion::OnUnsupported;
+        use rig_core::wire::Body;
+        use transom_ai_contracts::config::ProviderProtocol;
+        use transom_ai_contracts::thinking::{ThinkingEffort, ThinkingSwitch, build_request_params};
+
+        let base_url = "https://opencode.ai/zen/go/v1";
+        let config = OpenAIConfig::with_key(&opencode_go_dialect(base_url), "test-key")
+            .with_base_url(base_url);
+        let model = config.client().responses("deepseek-v4.1-flash");
+
+        let mut request = CompletionRequest::new("hi")
+            .options(generation_options(base_url, "conversation-1"))
+            .on_unsupported(OnUnsupported::Ignore);
+        request.additional_params = build_request_params(
+            ProviderProtocol::OpenAiResponses,
+            ThinkingSwitch::None,
+            Some(ThinkingEffort::Medium),
+            true,
+        );
+
+        let encoded = model
+            .wire
+            .encode(request, Mode::Streaming)
+            .expect("OpenCode Go Responses 请求应编码成功");
+        let Body::Bytes(bytes) = encoded.request.body() else {
+            panic!("预期 JSON Bytes 请求体");
+        };
+        let body: serde_json::Value =
+            serde_json::from_slice(bytes).expect("请求体应为合法 JSON");
+
+        // 实证核对：rig-core 跳过 parallel_tool_calls，且 cache_key 仅进请求头不进 body。
+        assert!(body.get("parallel_tool_calls").is_none(), "body: {body}");
+        assert!(body.get("prompt_cache_key").is_none(), "body: {body}");
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["reasoning"]["effort"], "medium");
+        assert_eq!(body["reasoning"]["summary"], "auto");
+        assert_eq!(
+            encoded
+                .request
+                .headers()
+                .get("x-opencode-session")
+                .and_then(|value| value.to_str().ok()),
+            Some("conversation-1")
+        );
+    }
+
+    #[test]
+    fn opencode_go_chat_wire_body_reflects_actual_runner_options() {
+        use rig_core::completion::OnUnsupported;
+        use rig_core::wire::Body;
+
+        let base_url = "https://opencode.ai/zen/go/v1";
+        let config = OpenAIConfig::with_key(&opencode_go_dialect(base_url), "test-key")
+            .with_base_url(base_url);
+        let model = config.client().chat("deepseek-v4.1-flash");
+        let request = CompletionRequest::new("hi")
+            .options(generation_options(base_url, "conversation-1"))
+            .on_unsupported(OnUnsupported::Ignore);
+
+        let encoded = model
+            .wire
+            .encode(request, Mode::Streaming)
+            .expect("OpenCode Go Chat 请求应编码成功");
+        let Body::Bytes(bytes) = encoded.request.body() else {
+            panic!("预期 JSON Bytes 请求体");
+        };
+        let body: serde_json::Value =
+            serde_json::from_slice(bytes).expect("请求体应为合法 JSON");
+
+        assert!(body.get("parallel_tool_calls").is_none(), "body: {body}");
+        assert!(body.get("prompt_cache_key").is_none(), "body: {body}");
         assert_eq!(
             encoded
                 .request
