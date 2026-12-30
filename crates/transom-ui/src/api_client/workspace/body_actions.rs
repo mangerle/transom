@@ -130,10 +130,14 @@ impl ApiWorkspace {
         match serde_json::from_str::<serde_json::Value>(trimmed) {
             Ok(value) => {
                 if let Ok(formatted) = serde_json::to_string_pretty(&value) {
-                    self.editors.request_body.update(cx, |state, cx| {
-                        state.set_value(formatted, window, cx);
-                    });
-                    self.capture_editor(cx);
+                    if formatted != raw {
+                        let byte_len = raw.len();
+                        // 使用单步原子替换保留撤销栈，避免 set_value 清空用户编辑历史。
+                        self.editors.request_body.update(cx, |state, cx| {
+                            state.replace_ranges([(0..byte_len, formatted)], window, cx);
+                        });
+                        self.capture_editor(cx);
+                    }
                     self.exec.error = None;
                     cx.notify();
                 }
