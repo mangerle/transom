@@ -78,37 +78,30 @@ pub(crate) fn render_rdp_basic_fields(
     cx: &mut Context<SessionFormView>,
     p: &Palette,
 ) -> AnyElement {
-    let pickers = RdpPickers::new(form, cx);
+    let RdpPickers {
+        resolution,
+        color_depth,
+        performance,
+        security,
+        audio_mode,
+    } = RdpPickers::new(form, cx);
     let mut fields = v_flex()
         .gap_3()
         .child(render_rdp_identity_fields(form, p))
         .child(serial_option_row(
             rust_i18n::t!("form.rdp_resolution_mode").to_string(),
-            pickers.resolution,
+            resolution,
             p,
         ));
     if !form.rdp_dynamic_resolution {
         fields = fields.child(render_rdp_fixed_resolution(form, p));
     }
     fields
-        .child(serial_option_row(
-            rust_i18n::t!("form.rdp_color_depth").to_string(),
-            pickers.color_depth,
-            p,
-        ))
-        .child(serial_option_row(
-            rust_i18n::t!("form.rdp_performance").to_string(),
-            pickers.performance,
-            p,
-        ))
-        .child(serial_option_row(
-            rust_i18n::t!("form.rdp_security").to_string(),
-            pickers.security,
-            p,
-        ))
-        .child(serial_option_row(
-            rust_i18n::t!("form.rdp_audio").to_string(),
-            pickers.audio_mode,
+        .child(render_rdp_option_rows(
+            color_depth,
+            performance,
+            security,
+            audio_mode,
             p,
         ))
         .child(optional_form_field(
@@ -117,6 +110,38 @@ pub(crate) fn render_rdp_basic_fields(
             p,
         ))
         .child(render_rdp_switches(form, cx))
+        .into_any_element()
+}
+
+fn render_rdp_option_rows(
+    color_depth: AnyElement,
+    performance: AnyElement,
+    security: AnyElement,
+    audio_mode: AnyElement,
+    p: &Palette,
+) -> AnyElement {
+    v_flex()
+        .gap_3()
+        .child(serial_option_row(
+            rust_i18n::t!("form.rdp_color_depth").to_string(),
+            color_depth,
+            p,
+        ))
+        .child(serial_option_row(
+            rust_i18n::t!("form.rdp_performance").to_string(),
+            performance,
+            p,
+        ))
+        .child(serial_option_row(
+            rust_i18n::t!("form.rdp_security").to_string(),
+            security,
+            p,
+        ))
+        .child(serial_option_row(
+            rust_i18n::t!("form.rdp_audio").to_string(),
+            audio_mode,
+            p,
+        ))
         .into_any_element()
 }
 
