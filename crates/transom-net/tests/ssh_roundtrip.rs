@@ -61,6 +61,22 @@ impl server::Handler for TestServer {
         session.data(channel, data.to_vec())?;
         Ok(())
     }
+
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut server::Session,
+    ) -> Result<(), Self::Error> {
+        let _ = session.channel_success(channel);
+        let code = if data == b"fail" { 7 } else { 0 };
+        session.data(channel, b"ok\n".to_vec())?;
+        // 复现 OpenSSH 常见时序：先发 EOF，再发 ExitStatus，最后 Close。
+        session.eof(channel)?;
+        session.exit_status_request(channel, code)?;
+        session.close(channel)?;
+        Ok(())
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -179,6 +195,117 @@ async fn password_auth_pty_and_tofu_roundtrip() {
 
     drop(writer);
     let _ = control.close();
+    let _ = tokio::time::timeout(Duration::from_secs(3), join).await;
+    server_task.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exec_preserves_exit_status_when_eof_arrives_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let known_hosts = Arc::new(SqliteKnownHostsStore::new(
+        DbHandle::open(dir.path().join("known_hosts.db")).unwrap(),
+    ));
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let mut server_config = server::Config::default();
+    server_config.inactivity_timeout = None;
+    server_config
+        .keys
+        .push(PrivateKey::random(&mut safe_rng(), Algorithm::Ed25519).unwrap());
+    let server_config = Arc::new(server_config);
+
+    let server_task = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let handle = server::run_stream(server_config, socket, TestServer)
+            .await
+            .unwrap();
+        let _ = handle.await;
+    });
+
+    let connection = SshConnection {
+        host: "127.0.0.1".into(),
+        port,
+        username: "tester".into(),
+        auth: AuthMethod::Password { save: false },
+        options: SessionOptions {
+            connect_timeout_secs: 5,
+            keepalive_secs: 0,
+            allow_keyboard_interactive: true,
+            auto_reconnect: false,
+            agent_forward: false,
+            wol_mac: None,
+            ..Default::default()
+        },
+        proxy_jump: None,
+        protection: Default::default(),
+    };
+
+    let session = tokio::time::timeout(
+        Duration::from_secs(8),
+        connect_ssh(transom_net::SshConnectParams {
+            connection: &connection,
+            jumps: &[],
+            size: TerminalSize::new(80, 24),
+            credentials: ConnectionSecrets {
+                password: Some(zeroize::Zeroizing::new("secret".to_string())),
+                key_passphrase: None,
+            },
+            prompter: Arc::new(PasswordPrompter::new("secret")),
+            known_hosts,
+            proxy: transom_core::OutboundProxy::default(),
+            allow_sha1_publickey_auth: true,
+        }),
+    )
+    .await
+    .expect("connect timed out")
+    .expect("connect failed");
+
+    let transom_net::SshSession {
+        io, remote, join, ..
+    } = session;
+
+    let captured_ok = remote.exec_command_capture("ok").await.expect("capture ok");
+    assert_eq!(captured_ok.stdout, "ok\n");
+    assert_eq!(captured_ok.exit_status, Some(0));
+
+    let captured_fail = remote
+        .exec_command_capture("fail")
+        .await
+        .expect("capture fail");
+    assert_eq!(captured_fail.stdout, "ok\n");
+    assert_eq!(captured_fail.exit_status, Some(7));
+
+    let mut streamed = String::new();
+    let stream_ok = remote
+        .exec_command_stream(
+            "ok",
+            Duration::from_secs(5),
+            tokio_util::sync::CancellationToken::new(),
+            |chunk, is_err| {
+                if !is_err {
+                    streamed.push_str(chunk);
+                }
+            },
+        )
+        .await
+        .expect("stream ok");
+    assert_eq!(streamed, "ok\n");
+    assert_eq!(stream_ok.exit_status, Some(0));
+
+    let stream_fail = remote
+        .exec_command_stream(
+            "fail",
+            Duration::from_secs(5),
+            tokio_util::sync::CancellationToken::new(),
+            |_, _| {},
+        )
+        .await
+        .expect("stream fail");
+    assert_eq!(stream_fail.exit_status, Some(7));
+
+    let _ = io.control.close();
     let _ = tokio::time::timeout(Duration::from_secs(3), join).await;
     server_task.abort();
 }

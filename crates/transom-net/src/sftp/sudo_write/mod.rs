@@ -355,7 +355,9 @@ async fn exec_piped(
                 ChannelMsg::ExitStatus { exit_status } => {
                     outcome.exit_status = Some(exit_status);
                 }
-                ChannelMsg::Close | ChannelMsg::Eof => break,
+                // OpenSSH 常见时序会先发 EOF 再发 ExitStatus，提前 break 会丢失退出码。
+                ChannelMsg::Eof => {}
+                ChannelMsg::Close => break,
                 _ => {}
             }
         }

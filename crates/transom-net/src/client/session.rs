@@ -228,7 +228,9 @@ impl SshRemote {
                             ChannelMsg::ExitStatus { exit_status: status } => {
                                 exit_status = Some(status);
                             }
-                            ChannelMsg::Eof | ChannelMsg::Close => break,
+                            // OpenSSH 常见时序会先发 EOF 再发 ExitStatus，提前 break 会丢失退出码。
+                            ChannelMsg::Eof => {}
+                            ChannelMsg::Close => break,
                             _ => {}
                         }
                     }
@@ -283,7 +285,9 @@ impl SshRemote {
                 ChannelMsg::ExitStatus {
                     exit_status: status,
                 } => exit_status = Some(status),
-                ChannelMsg::Eof | ChannelMsg::Close => break,
+                // OpenSSH 常见时序会先发 EOF 再发 ExitStatus，提前 break 会丢失退出码。
+                ChannelMsg::Eof => {}
+                ChannelMsg::Close => break,
                 _ => {}
             }
         }
