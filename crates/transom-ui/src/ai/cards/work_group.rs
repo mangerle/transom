@@ -20,7 +20,7 @@ use crate::theme::tokens::{space, typography};
 
 pub(in crate::app::ai) use super::work_group_model::{
     DisplayBlock, MessageBlockCache, chat_item_id, find_subagent_task, format_running_focus,
-    group_chat_items,
+    group_chat_items, has_subsequent_process_item,
 };
 
 /// 工作组展开/折叠过渡参数（由消息流渲染时按 Presence 采样进度）。

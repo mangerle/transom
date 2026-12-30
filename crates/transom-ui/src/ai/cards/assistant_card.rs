@@ -63,9 +63,10 @@ pub(super) fn render_assistant_message(
         .py(rems(space::XS))
         .gap(rems(space::XS))
         .child(content);
-    {
+    // 仅在最终回复（`show_model_meta == true`）展示模型元数据与操作栏，避免中间播报被按钮打断。
+    if show_model_meta {
         let mut meta_bar = h_flex().gap(rems(space::SM)).items_center();
-        if show_model_meta && let Some(m) = model {
+        if let Some(m) = model {
             meta_bar = meta_bar.child(
                 div()
                     .px(rems(space::COMPACT))
@@ -77,7 +78,7 @@ pub(super) fn render_assistant_message(
                     .child(m.to_owned()),
             );
         }
-        if show_model_meta && let Some(tps) = tokens_per_sec {
+        if let Some(tps) = tokens_per_sec {
             meta_bar = meta_bar.child(
                 div()
                     .font_family(p.mono_font_family.clone())

@@ -17,7 +17,9 @@ use super::plan_card::render_scroll_bottom_button;
 use super::state::UiChatItem;
 use super::task_bar::UiManagedTask;
 use super::turn_nav::{TurnNavEntry, render_turn_nav_rail, resolve_active_nav_dot};
-use super::work_group::{DisplayBlock, chat_item_id, find_subagent_task};
+use super::work_group::{
+    DisplayBlock, chat_item_id, find_subagent_task, has_subsequent_process_item,
+};
 use crate::palette::Palette;
 use crate::theme::tokens::{space, typography};
 
@@ -79,6 +81,8 @@ pub(in crate::app::ai) fn render_single_stream_block(
     let v_regen = view.clone();
     let v_fork = view;
     let subagent_task = find_subagent_task(managed_tasks, item);
+    let is_intermediate_narration = matches!(item, UiChatItem::AssistantText { .. })
+        && has_subsequent_process_item(items, item_index);
     let item_el = render_chat_item(
         ChatItemRenderParams {
             item,
@@ -89,7 +93,7 @@ pub(in crate::app::ai) fn render_single_stream_block(
             now,
             subagent_task,
             show_streaming_hint: true,
-            show_model_meta: true,
+            show_model_meta: !is_intermediate_narration,
             p,
             tool_outputs,
             reduce_motion,
