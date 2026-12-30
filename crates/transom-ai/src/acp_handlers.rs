@@ -446,7 +446,7 @@ pub(crate) async fn finalize_acp_turn(
         .first_delta
         .map(|f| f.elapsed().as_secs_f32())
         .unwrap_or_else(|| (model_duration_ms as f32) / 1000.0);
-    let tokens_per_sec = (stream_secs > 0.05).then(|| (output_tokens as f32) / stream_secs);
+    let tokens_per_sec = (stream_secs > 0.05).then_some((output_tokens as f32) / stream_secs);
 
     input
         .events
