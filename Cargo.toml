@@ -50,7 +50,7 @@ publish = false
 # 无需注册资产）；编辑远程配置文件需要它，未开启时 EditorState 只会退化为纯文本着色。
 # profiler 供标题栏轻量 FPS HUD 读取 GPUI 实际绘制帧耗时；不启用 inspector，
 # 避免把调试器整套界面依赖带进正式构建。
-gpui-kit = { version = "1.1.0", features = ["syntect", "profiler"] }
+gpui-kit = { version = "1.2.0", features = ["syntect", "profiler"] }
 rust-embed = "8.13.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
