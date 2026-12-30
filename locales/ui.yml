@@ -1572,7 +1572,7 @@ form:
     en: Remote
     zh-CN: 远端播放
   rdp_audio_disabled:
-    en: Off
+    en: "Off"
     zh-CN: 禁用
   rdp_restricted_admin:
     en: Restricted Admin Mode (no credential delegation)
