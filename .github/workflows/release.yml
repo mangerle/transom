@@ -3,7 +3,7 @@ name: Release
 # Transom 全平台发布流水线：
 # - Linux: .deb（shipup 安装器更新通道）+ .AppImage（免安装分发）
 # - Windows: NSIS 安装包（shipup 安装器更新通道）+ 绿色便携 zip
-# - macOS: .dmg（手动分发）+ 自更新 zip（shipup archive 通道，内含主程序）
+# - macOS: 暂缓构建（恢复时移除 build-macos 的 if: false 并取消 publish-release 中 macOS 注释即可）
 #
 # 自更新清单 latest.json 由 shipup-cli 生成并做 Ed25519 签名；Windows 与
 # macOS 产物当前不做操作系统级代码签名，仅依赖更新清单的 Ed25519 校验。
@@ -296,6 +296,8 @@ jobs:
 
   build-macos:
     name: 构建 macOS 产物 (${{ matrix.arch }})
+    # 暂缓 macOS 发版构建，恢复时删除此行并同步恢复 publish-release 中的 macOS 依赖与步骤。
+    if: false
     needs: prepare
     runs-on: macos-latest
     timeout-minutes: 90
@@ -361,7 +363,8 @@ jobs:
 
   publish-release:
     name: 汇总产物、签名更新清单并发布 GitHub Release
-    needs: [prepare, changelog, build-linux, build-windows, build-macos]
+    # 暂缓 macOS 构建期间移除 build-macos 依赖，避免 skipped 传播导致发布作业被跳过。
+    needs: [prepare, changelog, build-linux, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: 检出标签对应代码
@@ -398,17 +401,18 @@ jobs:
           name: windows-arm64-artifacts
           path: release-files
 
-      - name: 下载 macOS arm64 产物
-        uses: actions/download-artifact@v4
-        with:
-          name: macos-arm64-artifacts
-          path: release-files
-
-      - name: 下载 macOS x64 产物
-        uses: actions/download-artifact@v4
-        with:
-          name: macos-x64-artifacts
-          path: release-files
+      # 暂缓 macOS 构建期间跳过下载对应产物。
+      # - name: 下载 macOS arm64 产物
+      #   uses: actions/download-artifact@v4
+      #   with:
+      #     name: macos-arm64-artifacts
+      #     path: release-files
+      #
+      # - name: 下载 macOS x64 产物
+      #   uses: actions/download-artifact@v4
+      #   with:
+      #     name: macos-x64-artifacts
+      #     path: release-files
 
       - name: 安装 shipup-cli
         run: cargo install shipup-cli --locked
@@ -457,8 +461,9 @@ jobs:
           sign_package "release-files/transom_${VERSION}_linux_arm64.deb" "aarch64-unknown-linux-gnu" installer --require-elevation --wait-for-exit
           sign_package "release-files/transom_${VERSION}_windows_x64_setup.exe" "x86_64-pc-windows-msvc" installer --wait-for-exit
           sign_package "release-files/transom_${VERSION}_windows_arm64_setup.exe" "aarch64-pc-windows-msvc" installer --wait-for-exit
-          sign_package "release-files/transom_${VERSION}_macos_arm64.zip" "aarch64-apple-darwin" archive --executable-path transom
-          sign_package "release-files/transom_${VERSION}_macos_x64.zip" "x86_64-apple-darwin" archive --executable-path transom
+          # 暂缓 macOS 构建期间跳过 macOS 产物签名。
+          # sign_package "release-files/transom_${VERSION}_macos_arm64.zip" "aarch64-apple-darwin" archive --executable-path transom
+          # sign_package "release-files/transom_${VERSION}_macos_x64.zip" "x86_64-apple-darwin" archive --executable-path transom
 
           ls -lh release-files
           python3 -m json.tool release-files/latest.json > /dev/null
@@ -488,8 +493,9 @@ jobs:
           verify_package "release-files/transom_${VERSION}_linux_arm64.deb" "aarch64-unknown-linux-gnu"
           verify_package "release-files/transom_${VERSION}_windows_x64_setup.exe" "x86_64-pc-windows-msvc"
           verify_package "release-files/transom_${VERSION}_windows_arm64_setup.exe" "aarch64-pc-windows-msvc"
-          verify_package "release-files/transom_${VERSION}_macos_arm64.zip" "aarch64-apple-darwin"
-          verify_package "release-files/transom_${VERSION}_macos_x64.zip" "x86_64-apple-darwin"
+          # 暂缓 macOS 构建期间跳过 macOS 产物复验。
+          # verify_package "release-files/transom_${VERSION}_macos_arm64.zip" "aarch64-apple-darwin"
+          # verify_package "release-files/transom_${VERSION}_macos_x64.zip" "x86_64-apple-darwin"
 
       - name: 发布 GitHub Release 并挂载全部产物
         uses: softprops/action-gh-release@v2

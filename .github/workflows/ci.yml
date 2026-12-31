@@ -88,8 +88,9 @@ jobs:
         include:
           - label: Windows
             os: windows-latest
-          - label: macOS
-            os: macos-latest
+          # 暂缓 macOS 门禁（runner 易排队取消），恢复时取消下方注释即可。
+          # - label: macOS
+          #   os: macos-latest
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
