@@ -64,8 +64,7 @@ pub(in crate::app::ai) struct MessageStreamView {
     pub(in crate::app::ai) scroll_handle: ScrollHandle,
     pub(in crate::app::ai) auto_scroll_locked: bool,
     pub(in crate::app::ai) active_nav_dot: Option<usize>,
-    pub(in crate::app::ai) hovered_nav_dot: Option<usize>,
-    pub(in crate::app::ai) nav_overview_open: bool,
+    pub(in crate::app::ai) hovered_nav_slot: Option<usize>,
     pub(in crate::app::ai) conversation_title: Option<String>,
 }
 
@@ -103,8 +102,7 @@ impl MessageStreamView {
             scroll_handle: ScrollHandle::new(),
             auto_scroll_locked: false,
             active_nav_dot: None,
-            hovered_nav_dot: None,
-            nav_overview_open: false,
+            hovered_nav_slot: None,
             conversation_title: None,
         }
     }

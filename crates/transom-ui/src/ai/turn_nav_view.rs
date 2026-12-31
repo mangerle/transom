@@ -1,10 +1,17 @@
-//! AI 对话侧边轮次导航导轨与双形态预览浮层（总览清单 + 单轮详情卡）。
+//! AI 对话侧边轮次导航导轨与悬停预览浮层。
+//!
+//! 设计原理（Why）：
+//! - 短对话每轮严格渲染一个圆点，保持克制且语义直观；
+//! - 长对话前部超出窗口的旧轮次才自然聚合成竖胶囊；悬停单圆点显示单轮详情卡，
+//!   悬停聚合竖胶囊才显示该组内的时间轴清单，不再额外摆放独立的“总览按钮”。
 
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::turn_nav::{TurnNavEntry, format_overview_subtitle, format_turn_time};
+use super::turn_nav::{
+    TurnNavEntry, TurnNavSlot, build_turn_nav_slots, format_group_subtitle, format_turn_time,
+};
 use crate::palette::Palette;
 use crate::theme::tokens::space;
 
@@ -12,62 +19,67 @@ use crate::theme::tokens::space;
 pub(super) struct TurnNavRenderParams<'a> {
     pub(super) entries: &'a [TurnNavEntry],
     pub(super) active_idx: Option<usize>,
-    pub(super) hovered_idx: Option<usize>,
-    pub(super) overview_open: bool,
+    pub(super) hovered_slot: Option<usize>,
     pub(super) conversation_title: Option<&'a str>,
     pub(super) p: &'a Palette,
 }
 
 /// 轮次导航交互回调集合。
 #[derive(Clone)]
-pub(super) struct TurnNavCallbacks<Jump, Hover, Overview> {
+pub(super) struct TurnNavCallbacks<Jump, Hover> {
     pub(super) on_jump: Jump,
-    pub(super) on_hover_dot: Hover,
-    pub(super) on_toggle_overview: Overview,
+    pub(super) on_hover_slot: Hover,
 }
 
-/// 渲染消息流左侧的纵向圆点/竖胶囊轨道及悬停浮层。
-pub(super) fn render_turn_nav_rail<Jump, Hover, Overview>(
+/// 渲染消息流左侧的纵向圆点（或长对话前部聚合竖胶囊）轨道及悬停浮层。
+pub(super) fn render_turn_nav_rail<Jump, Hover>(
     params: TurnNavRenderParams<'_>,
-    callbacks: TurnNavCallbacks<Jump, Hover, Overview>,
+    callbacks: TurnNavCallbacks<Jump, Hover>,
 ) -> AnyElement
 where
     Jump: Fn(usize, usize, &mut Window, &mut App) + Clone + 'static,
     Hover: Fn(Option<usize>, &mut Window, &mut App) + Clone + 'static,
-    Overview: Fn(bool, &mut Window, &mut App) + Clone + 'static,
 {
     let TurnNavRenderParams {
         entries,
         active_idx,
-        hovered_idx,
-        overview_open,
+        hovered_slot,
         conversation_title,
         p,
     } = params;
     let total = entries.len();
     let active = active_idx.unwrap_or_else(|| total.saturating_sub(1));
+    let slots = build_turn_nav_slots(total);
 
-    let overview_trigger =
-        render_overview_trigger(overview_open, p, callbacks.on_toggle_overview.clone());
-    let mut dots = v_flex().items_center().gap(px(5.0));
+    let mut track = v_flex()
+        .w(px(20.0))
+        .py(rems(space::SM))
+        .gap(px(5.0))
+        .items_center()
+        .justify_center()
+        .flex_shrink_0();
 
-    for (idx, entry) in entries.iter().enumerate() {
-        let is_active = idx == active;
-        let is_hovered = hovered_idx == Some(idx);
-        let is_latest = idx + 1 == total;
-        let is_tall = entry.weight >= 3;
-        let block_idx = entry.block_idx;
+    for (slot_idx, slot) in slots.iter().copied().enumerate() {
+        let is_active = slot.contains(active);
+        let is_hovered = hovered_slot == Some(slot_idx);
+        let is_latest = slot.contains(total.saturating_sub(1));
+        let is_group = matches!(slot, TurnNavSlot::Group { .. });
+        let target_idx = slot.primary_entry_idx();
+        let target_block = entries
+            .get(target_idx)
+            .map(|e| e.block_idx)
+            .unwrap_or_default();
         let jump = callbacks.on_jump.clone();
-        let hover = callbacks.on_hover_dot.clone();
+        let hover = callbacks.on_hover_slot.clone();
 
-        let (dot_w, dot_h) = if is_tall {
+        let (dot_w, dot_h) = if is_group {
             (
                 if is_hovered || is_active {
                     px(5.5)
                 } else {
                     px(4.5)
                 },
-                px(12.0),
+                px(14.0),
             )
         } else if is_hovered {
             (px(8.0), px(8.0))
@@ -85,26 +97,25 @@ where
             p.stroke.subtle
         };
 
-        dots = dots.child(
+        track = track.child(
             h_flex()
-                .id(("ai-turn-dot", idx))
+                .id(("ai-turn-slot", slot_idx))
                 .w(px(18.0))
-                .h(if is_tall { px(16.0) } else { px(11.0) })
+                .h(if is_group { px(18.0) } else { px(11.0) })
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
                 .on_hover(move |&entered, w, cx| {
                     if entered {
-                        hover(Some(idx), w, cx);
+                        hover(Some(slot_idx), w, cx);
                     }
                 })
-                .on_click(move |_, w, cx| jump(idx, block_idx, w, cx))
+                .on_click(move |_, w, cx| jump(target_idx, target_block, w, cx))
                 .child(div().w(dot_w).h(dot_h).rounded_full().bg(dot_color)),
         );
     }
 
-    let hover_leave = callbacks.on_hover_dot.clone();
-    let overview_leave = callbacks.on_toggle_overview.clone();
+    let hover_leave = callbacks.on_hover_slot.clone();
     let mut rail_root = h_flex()
         .id("ai-turn-nav-root")
         .relative()
@@ -114,78 +125,38 @@ where
         .on_hover(move |&entered, w, cx| {
             if !entered {
                 hover_leave(None, w, cx);
-                overview_leave(false, w, cx);
             }
         })
-        .child(
-            v_flex()
-                .w(px(20.0))
-                .py(rems(space::SM))
-                .gap(px(6.0))
-                .items_center()
-                .justify_center()
-                .flex_shrink_0()
-                .child(overview_trigger)
-                .child(dots),
-        );
+        .child(track);
 
-    if overview_open {
-        let card = render_overview_card(
-            entries,
-            active,
-            conversation_title,
-            p,
-            callbacks.on_jump.clone(),
-            callbacks.on_toggle_overview,
-        );
-        rail_root = rail_root.child(div().pl(px(6.0)).child(card));
-    } else if let Some(h_idx) = hovered_idx
-        && let Some(entry) = entries.get(h_idx)
+    if let Some(slot_idx) = hovered_slot
+        && let Some(slot) = slots.get(slot_idx).copied()
     {
-        let card = render_single_turn_card(entry, total, p);
-        rail_root = rail_root.child(div().pl(px(6.0)).child(card));
+        let card = match slot {
+            TurnNavSlot::Single(entry_idx) => entries
+                .get(entry_idx)
+                .map(|entry| render_single_turn_card(entry, total, p)),
+            TurnNavSlot::Group { start, end } => entries.get(start..end).map(|slice| {
+                render_group_card(
+                    slice,
+                    start,
+                    active,
+                    conversation_title,
+                    p,
+                    callbacks.on_jump,
+                    callbacks.on_hover_slot,
+                )
+            }),
+        };
+        if let Some(card) = card {
+            rail_root = rail_root.child(div().pl(px(6.0)).child(card));
+        }
     }
 
     rail_root.into_any_element()
 }
 
-fn render_overview_trigger(
-    overview_open: bool,
-    p: &Palette,
-    on_toggle_overview: impl Fn(bool, &mut Window, &mut App) + Clone + 'static,
-) -> AnyElement {
-    let hover_cb = on_toggle_overview.clone();
-    let click_cb = on_toggle_overview;
-    h_flex()
-        .id("ai-turn-nav-overview-trigger")
-        .w(px(18.0))
-        .h(px(18.0))
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .on_hover(move |&entered, w, cx| {
-            if entered {
-                hover_cb(true, w, cx);
-            }
-        })
-        .on_click(move |_, w, cx| {
-            click_cb(!overview_open, w, cx);
-        })
-        .child(
-            div()
-                .w(px(5.5))
-                .h(px(14.0))
-                .rounded_full()
-                .bg(if overview_open {
-                    p.foreground
-                } else {
-                    p.text.muted
-                }),
-        )
-        .into_any_element()
-}
-
-/// 图二风格：悬停单个圆点时展示用户提问标题、助手回复摘要与底部页码/时间。
+/// 悬停单个圆点时展示用户提问标题、助手回复摘要与底部页码/时间。
 fn render_single_turn_card(entry: &TurnNavEntry, total: usize, p: &Palette) -> AnyElement {
     let time_text = format_turn_time(entry.timestamp);
     v_flex()
@@ -228,38 +199,40 @@ fn render_single_turn_card(entry: &TurnNavEntry, total: usize, p: &Palette) -> A
         .into_any_element()
 }
 
-/// 图一风格：悬停/点击顶部总览竖条时展示整场对话的轮次时间轴目录。
-fn render_overview_card(
-    entries: &[TurnNavEntry],
+/// 悬停长对话聚合竖胶囊时展示该组轮次的时间轴清单。
+fn render_group_card(
+    group_entries: &[TurnNavEntry],
+    start_idx: usize,
     active: usize,
     conversation_title: Option<&str>,
     p: &Palette,
     on_jump: impl Fn(usize, usize, &mut Window, &mut App) + Clone + 'static,
-    on_close: impl Fn(bool, &mut Window, &mut App) + Clone + 'static,
+    on_hover_slot: impl Fn(Option<usize>, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     let title = conversation_title
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| rust_i18n::t!("ai.untitled_conversation").to_string());
-    let subtitle = format_overview_subtitle(entries);
+    let subtitle = format_group_subtitle(group_entries);
 
     let mut list = v_flex()
-        .id("ai-turn-nav-overview-list")
+        .id("ai-turn-nav-group-list")
         .w_full()
         .max_h(px(300.0))
         .overflow_y_scroll()
         .gap(px(1.0));
 
-    for (idx, entry) in entries.iter().enumerate() {
-        let is_active = idx == active;
+    for (offset, entry) in group_entries.iter().enumerate() {
+        let entry_idx = start_idx.saturating_add(offset);
+        let is_active = entry_idx == active;
         let block_idx = entry.block_idx;
         let time_text = format_turn_time(entry.timestamp);
         let jump = on_jump.clone();
-        let close = on_close.clone();
+        let clear_hover = on_hover_slot.clone();
         list = list.child(
             h_flex()
-                .id(("ai-turn-overview-row", idx))
+                .id(("ai-turn-group-row", entry_idx))
                 .w_full()
                 .items_center()
                 .gap_2()
@@ -270,8 +243,8 @@ fn render_overview_card(
                 .when(is_active, |row| row.bg(p.surface.subtle))
                 .hover(|style| style.bg(p.surface.hover))
                 .on_click(move |_, w, cx| {
-                    close(false, w, cx);
-                    jump(idx, block_idx, w, cx);
+                    clear_hover(None, w, cx);
+                    jump(entry_idx, block_idx, w, cx);
                 })
                 .when(!time_text.is_empty(), |row| {
                     row.child(
