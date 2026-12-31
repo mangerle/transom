@@ -53,7 +53,7 @@ pub struct EstablishedConnection {
     pub connection_info: RdpConnectionInfo,
 }
 
-/// 执行完整的 RDP 连接与认证序列（支持最多 [`MAX_REDIRECTIONS`] 次服务端重定向与 RDSTLS）。
+/// 执行完整的 RDP 连接与认证序列（支持最多 `MAX_REDIRECTIONS` 次服务端重定向与 RDSTLS）。
 ///
 /// # Errors
 /// 拨号失败、握手超时、TLS 升级异常、NLA 认证失败或收到取消停机信号时返回对应 [`RdpError`]。

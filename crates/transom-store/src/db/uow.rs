@@ -86,7 +86,7 @@ impl<'conn> UnitOfWork<'conn> {
 
     /// 登记一条增量同步变更日志（须传入当次写入分配的 `revision` 与序列化载荷）。
     ///
-    /// 仅对已启用同步通道（[`is_sync_channel_enabled`]）的实体写入 `change_log`。
+    /// 仅对已启用同步通道（`is_sync_channel_enabled`）的实体写入 `change_log`。
     pub fn record_change(
         &self,
         entity_type: &str,

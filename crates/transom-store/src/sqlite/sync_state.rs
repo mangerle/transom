@@ -8,7 +8,7 @@ use crate::db::{DbHandle, SYNC_ENABLED_ENTITY_TYPES, map_sql_err};
 /// 默认软删除墓碑与已推送变更日志保留期（30 天，毫秒）。
 pub const DEFAULT_TOMBSTONE_RETENTION_MS: i64 = 30 * 24 * 3600 * 1000;
 
-/// 当前云同步目录通道覆盖的实体类型集合（与 [`SYNC_ENABLED_ENTITY_TYPES`] 一致）。
+/// 当前云同步目录通道覆盖的实体类型集合（与 `SYNC_ENABLED_ENTITY_TYPES` 一致）。
 pub const CATALOG_SYNC_ENTITY_TYPES: &[&str] = SYNC_ENABLED_ENTITY_TYPES;
 
 /// 增量日志与过期软删除墓碑垃圾回收报告。
