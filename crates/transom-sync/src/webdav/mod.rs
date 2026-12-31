@@ -21,7 +21,16 @@ use reqwest::header::AUTHORIZATION;
 use transom_core::{AppError, CloudSyncTarget, ErrorCode, SYNC_OBJECT_NAME};
 use zeroize::Zeroizing;
 
-use super::download_limited;
+use super::{download_limited, is_url_transport_allowed};
+
+/// 构造 WebDAV 目标所需的连接与协议选项。
+pub struct WebDavTargetOptions<'a> {
+    pub base_url: &'a str,
+    pub username: &'a str,
+    pub password: Option<&'a str>,
+    pub directory: &'a str,
+    pub allow_insecure_http: bool,
+}
 
 /// WebDAV 远端目标：固定对象地址、认证信息与按需目录创建能力。
 pub struct WebDavTarget {
@@ -41,14 +50,15 @@ impl WebDavTarget {
     /// 构造 WebDAV 目标。
     ///
     /// # Errors
-    /// 根地址不是合法的 https URL，或目录段无法拼接时返回 `AppError`。
-    pub fn new(
-        http: reqwest::Client,
-        base_url: &str,
-        username: &str,
-        password: Option<&str>,
-        directory: &str,
-    ) -> Result<Self, AppError> {
+    /// 根地址不满足协议安全策略、无法解析或目录段无法拼接时返回 `AppError`。
+    pub fn new(http: reqwest::Client, options: WebDavTargetOptions<'_>) -> Result<Self, AppError> {
+        let WebDavTargetOptions {
+            base_url,
+            username,
+            password,
+            directory,
+            allow_insecure_http,
+        } = options;
         let mut base = reqwest::Url::parse(base_url).map_err(|error| {
             AppError::from(SyncError::InvalidConfiguration {
                 field: "WebDAV 地址".to_string(),
@@ -58,11 +68,11 @@ impl WebDavTarget {
         // 丢弃 base 上可能携带的查询与片段，仅保留 scheme://host/path 前缀。
         base.set_query(None);
         base.set_fragment(None);
-        if base.scheme() != "https" {
+        if !is_url_transport_allowed(&base, allow_insecure_http) {
             return Err(SyncError::InvalidConfiguration {
                 field: "WebDAV 协议".to_string(),
                 reason: format!(
-                    "必须使用 https，避免明文传输同步口令与备份内容，当前为「{base_url}」"
+                    "默认要求 https（避免明文传输同步口令与备份内容）；如需使用 http，请先在同步设置中开启「允许 HTTP」，当前为「{base_url}」"
                 ),
             }
             .into());

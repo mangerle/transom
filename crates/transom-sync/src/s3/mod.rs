@@ -13,9 +13,9 @@ use sha2::{Digest, Sha256};
 use transom_core::{AppError, CloudSyncTarget, ErrorCode, SYNC_OBJECT_NAME};
 use zeroize::Zeroizing;
 
-use super::download_limited;
 use super::sigv4;
 use super::webdav::http_error;
+use super::{download_limited, is_url_transport_allowed};
 
 /// 构造 S3 目标所需的拓扑与凭据参数。
 pub struct S3TargetOptions<'a> {
@@ -27,6 +27,7 @@ pub struct S3TargetOptions<'a> {
     pub session_token: Option<Zeroizing<String>>,
     pub directory: &'a str,
     pub virtual_host_style: bool,
+    pub allow_insecure_http: bool,
 }
 
 /// S3 远端目标：端点、寻址信息与签名凭据。
@@ -63,6 +64,7 @@ impl S3Target {
             session_token,
             directory,
             virtual_host_style,
+            allow_insecure_http,
         } = options;
         let mut url = reqwest::Url::parse(endpoint).map_err(|error| {
             AppError::with_detail(
@@ -72,11 +74,11 @@ impl S3Target {
         })?;
         url.set_query(None);
         url.set_fragment(None);
-        if url.scheme() != "https" {
+        if !is_url_transport_allowed(&url, allow_insecure_http) {
             return Err(AppError::with_detail(
                 ErrorCode::Configuration,
                 format!(
-                    "S3 端点必须使用 https（http 会明文传输 Secret Key 与备份内容），当前为「{endpoint}」"
+                    "S3 端点默认要求 https（避免明文传输 Secret Key 与备份内容）；如需使用 http，请先在同步设置中开启「允许 HTTP」，当前为「{endpoint}」"
                 ),
             ));
         }

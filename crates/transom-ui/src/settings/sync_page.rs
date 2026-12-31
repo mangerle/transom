@@ -161,6 +161,18 @@ impl SettingsView {
                         form.webdav_password.clone(),
                         p,
                     ))
+                    .child(crate::widgets::setting_row(
+                        "sync.allow_insecure_http",
+                        Some("sync.allow_insecure_http_desc"),
+                        Switch::new("toggle-sync-webdav-insecure-http")
+                            .small()
+                            .checked(app_settings(cx).sync.webdav.allow_insecure_http)
+                            .on_click(cx.listener(|this, &checked, _, cx| {
+                                this.set_webdav_allow_insecure_http(checked, cx);
+                            }))
+                            .into_any_element(),
+                        p,
+                    ))
                     .child(sync_form_row("sync.directory", form.directory.clone(), p));
             }
             "s3" => {
@@ -191,6 +203,18 @@ impl SettingsView {
                             .checked(app_settings(cx).sync.s3.virtual_host_style)
                             .on_click(cx.listener(|this, &checked, _, cx| {
                                 this.set_s3_virtual_host_style(checked, cx);
+                            }))
+                            .into_any_element(),
+                        p,
+                    ))
+                    .child(crate::widgets::setting_row(
+                        "sync.allow_insecure_http",
+                        Some("sync.allow_insecure_http_desc"),
+                        Switch::new("toggle-sync-s3-insecure-http")
+                            .small()
+                            .checked(app_settings(cx).sync.s3.allow_insecure_http)
+                            .on_click(cx.listener(|this, &checked, _, cx| {
+                                this.set_s3_allow_insecure_http(checked, cx);
                             }))
                             .into_any_element(),
                         p,

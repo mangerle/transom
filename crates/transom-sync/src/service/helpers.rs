@@ -25,6 +25,7 @@ pub(super) fn build_target(
             url,
             username,
             directory,
+            allow_insecure_http,
         } => {
             let password = read_secret_with_legacy(
                 secrets,
@@ -33,10 +34,13 @@ pub(super) fn build_target(
             )?;
             Ok(Box::new(WebDavTarget::new(
                 http.clone(),
-                url,
-                username,
-                password.as_deref().map(String::as_str),
-                directory,
+                crate::webdav::WebDavTargetOptions {
+                    base_url: url,
+                    username,
+                    password: password.as_deref().map(String::as_str),
+                    directory,
+                    allow_insecure_http: *allow_insecure_http,
+                },
             )?))
         }
         SyncEndpoint::S3 {
@@ -46,6 +50,7 @@ pub(super) fn build_target(
             access_key,
             directory,
             virtual_host_style,
+            allow_insecure_http,
         } => {
             let secret_key = read_secret_with_legacy(
                 secrets,
@@ -70,6 +75,7 @@ pub(super) fn build_target(
                     session_token,
                     directory,
                     virtual_host_style: *virtual_host_style,
+                    allow_insecure_http: *allow_insecure_http,
                 },
             )?))
         }

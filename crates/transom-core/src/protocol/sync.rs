@@ -378,6 +378,7 @@ mod tests {
                 url: "https://dav.example.com".into(),
                 username: "user".into(),
                 directory: "webdav-root".into(),
+                allow_insecure_http: false,
             },
             s3: crate::S3SyncSettings {
                 endpoint: "https://s3.example.com".into(),
@@ -386,6 +387,7 @@ mod tests {
                 access_key: "AKID".into(),
                 directory: "s3-root".into(),
                 virtual_host_style: true,
+                allow_insecure_http: false,
             },
             ..Default::default()
         };
@@ -413,6 +415,7 @@ mod tests {
             url: "https://dav.jianguoyun.com/dav".into(),
             username: "user".into(),
             directory: "transom".into(),
+            allow_insecure_http: false,
         };
         let json = serde_json::to_string(&endpoint).unwrap();
         assert!(json.contains("\"kind\":\"webdav\""));
@@ -426,11 +429,13 @@ mod tests {
             url: "  https://dav.example.com/dav/  ".into(),
             username: " user ".into(),
             directory: "a/./b/c".into(),
+            allow_insecure_http: false,
         };
         let SyncEndpoint::Webdav {
             url,
             username,
             directory,
+            ..
         } = endpoint.sanitized().unwrap()
         else {
             unreachable!()
@@ -443,6 +448,7 @@ mod tests {
             url: "dav.example.com".into(),
             username: "u".into(),
             directory: "t".into(),
+            allow_insecure_http: false,
         };
         assert!(missing_scheme.sanitized().is_none());
 
@@ -453,6 +459,7 @@ mod tests {
             access_key: "AKID".into(),
             directory: "t".into(),
             virtual_host_style: false,
+            allow_insecure_http: false,
         };
         assert!(no_bucket.sanitized().is_none());
     }
@@ -463,6 +470,7 @@ mod tests {
             url: "https://dav.example.com".into(),
             username: "u".into(),
             directory: "../etc".into(),
+            allow_insecure_http: false,
         };
         assert!(endpoint.sanitized().is_none());
         // 中间的 ".." 同样拒绝：只拦开头会留下 "a/../../b" 这类越界路径。
@@ -470,6 +478,7 @@ mod tests {
             url: "https://dav.example.com".into(),
             username: "u".into(),
             directory: "a/b/../../c".into(),
+            allow_insecure_http: false,
         };
         assert!(nested.sanitized().is_none());
     }
@@ -484,6 +493,7 @@ mod tests {
                 access_key: "AKID".into(),
                 directory: raw.into(),
                 virtual_host_style: false,
+                allow_insecure_http: false,
             };
             let cleaned = s3.sanitized().expect("空或根目录前缀不应导致 S3 端点失效");
             assert_eq!(cleaned.directory, "");
@@ -492,6 +502,7 @@ mod tests {
                 url: "https://dav.example.com/dav".into(),
                 username: "user".into(),
                 directory: raw.into(),
+                allow_insecure_http: false,
             };
             let cleaned_dav = webdav
                 .sanitized()

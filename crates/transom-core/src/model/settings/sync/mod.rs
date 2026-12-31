@@ -46,6 +46,8 @@ pub enum SyncEndpoint {
         url: String,
         username: String,
         directory: String,
+        #[serde(default)]
+        allow_insecure_http: bool,
     },
     /// S3 兼容端点（AWS S3、MinIO、Cloudflare R2 等）。
     S3 {
@@ -56,6 +58,8 @@ pub enum SyncEndpoint {
         directory: String,
         #[serde(default)]
         virtual_host_style: bool,
+        #[serde(default)]
+        allow_insecure_http: bool,
     },
 }
 
@@ -84,10 +88,12 @@ impl SyncEndpoint {
                 url,
                 username,
                 directory,
+                allow_insecure_http,
             } => WebdavSyncSettings {
                 url,
                 username,
                 directory,
+                allow_insecure_http,
             }
             .sanitized()
             .map(|settings| settings.to_endpoint()),
@@ -98,6 +104,7 @@ impl SyncEndpoint {
                 access_key,
                 directory,
                 virtual_host_style,
+                allow_insecure_http,
             } => S3SyncSettings {
                 endpoint,
                 region,
@@ -105,6 +112,7 @@ impl SyncEndpoint {
                 access_key,
                 directory,
                 virtual_host_style,
+                allow_insecure_http,
             }
             .sanitized()
             .map(|settings| settings.to_endpoint()),
@@ -121,6 +129,9 @@ pub struct WebdavSyncSettings {
     pub username: String,
     #[serde(default)]
     pub directory: String,
+    /// 允许对非回环地址使用明文 HTTP 连接（默认关闭；回环地址始终允许 HTTP）。
+    #[serde(default)]
+    pub allow_insecure_http: bool,
 }
 
 impl WebdavSyncSettings {
@@ -133,6 +144,7 @@ impl WebdavSyncSettings {
             url,
             username,
             directory,
+            allow_insecure_http: self.allow_insecure_http,
         })
     }
 
@@ -142,6 +154,7 @@ impl WebdavSyncSettings {
             url: self.url.clone(),
             username: self.username.clone(),
             directory: self.directory.clone(),
+            allow_insecure_http: self.allow_insecure_http,
         }
     }
 }
@@ -161,6 +174,9 @@ pub struct S3SyncSettings {
     pub directory: String,
     #[serde(default)]
     pub virtual_host_style: bool,
+    /// 允许对非回环地址使用明文 HTTP 连接（默认关闭；回环地址始终允许 HTTP）。
+    #[serde(default)]
+    pub allow_insecure_http: bool,
 }
 
 impl S3SyncSettings {
@@ -182,6 +198,7 @@ impl S3SyncSettings {
             access_key,
             directory,
             virtual_host_style: self.virtual_host_style,
+            allow_insecure_http: self.allow_insecure_http,
         })
     }
 
@@ -194,6 +211,7 @@ impl S3SyncSettings {
             access_key: self.access_key.clone(),
             directory: self.directory.clone(),
             virtual_host_style: self.virtual_host_style,
+            allow_insecure_http: self.allow_insecure_http,
         }
     }
 }
@@ -328,12 +346,14 @@ impl SyncSettings {
                     url,
                     username,
                     directory,
+                    allow_insecure_http,
                 } => {
                     if self.webdav.url.trim().is_empty() {
                         self.webdav = WebdavSyncSettings {
                             url,
                             username,
                             directory,
+                            allow_insecure_http,
                         };
                     }
                     if self.active_channel == SyncChannel::Off {
@@ -347,6 +367,7 @@ impl SyncSettings {
                     access_key,
                     directory,
                     virtual_host_style,
+                    allow_insecure_http,
                 } => {
                     if self.s3.endpoint.trim().is_empty() {
                         self.s3 = S3SyncSettings {
@@ -356,6 +377,7 @@ impl SyncSettings {
                             access_key,
                             directory,
                             virtual_host_style,
+                            allow_insecure_http,
                         };
                     }
                     if self.active_channel == SyncChannel::Off {

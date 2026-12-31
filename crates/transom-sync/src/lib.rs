@@ -12,8 +12,35 @@ pub use error::SyncError;
 pub use git::{GIT_SYNC_FILE, GitAuth, sync_git_blocking};
 pub use service::CloudSyncService;
 
+use std::net::IpAddr;
 use transom_core::{AppError, SYNC_MAX_DOCUMENT_BYTES};
 use webdav::http_error;
+
+/// 判断同步端点 URL 是否满足传输协议安全策略。
+///
+/// `https://` 始终允许；`http://` 仅在目标为本机回环地址（`localhost` / `127.0.0.1` / `::1`）
+/// 或用户显式开启 `allow_insecure_http` 时允许，其余协议一律拒绝。
+pub(crate) fn is_url_transport_allowed(url: &reqwest::Url, allow_insecure_http: bool) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => allow_insecure_http || is_loopback_host(url.host_str()),
+        _ => false,
+    }
+}
+
+fn is_loopback_host(host: Option<&str>) -> bool {
+    let Some(host) = host else {
+        return false;
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    bare.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
 
 /// 流式读取响应体并强制大小上限，杜绝把不可信端点的超大响应整体读入内存。
 ///

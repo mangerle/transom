@@ -5571,6 +5571,12 @@ sync:
   virtual_host_style_desc:
     en: Use bucket-name subdomains. Enable only when the provider and certificate support it.
     zh-CN: 使用存储桶子域名寻址，仅在提供商与证书支持时启用。
+  allow_insecure_http:
+    en: Allow insecure HTTP
+    zh-CN: 允许 HTTP 连接（不安全）
+  allow_insecure_http_desc:
+    en: Allow plain HTTP for non-loopback endpoints (localhost/127.0.0.1/::1 are always allowed).
+    zh-CN: 允许非回环地址使用明文 HTTP 协议（localhost、127.0.0.1、::1 始终允许）。
   auto_strategy_hint:
     en: Automatic checks compare local and remote state before uploading or downloading.
     zh-CN: 自动检查会先比较本机与远端状态，再决定是否上传或下载。

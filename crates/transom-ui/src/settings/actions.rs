@@ -387,6 +387,18 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// 切换 WebDAV 是否允许非回环明文 HTTP 连接；下次保存时生效。
+    pub(crate) fn set_webdav_allow_insecure_http(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        app_settings_mut(cx).sync.webdav.allow_insecure_http = enabled;
+        cx.notify();
+    }
+
+    /// 切换 S3 是否允许非回环明文 HTTP 连接；下次保存时生效。
+    pub(crate) fn set_s3_allow_insecure_http(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        app_settings_mut(cx).sync.s3.allow_insecure_http = enabled;
+        cx.notify();
+    }
+
     /// 切换界面语言：写全局、换 locale 并立即落盘。
     ///
     /// 语言是少数不需要“保存”按钮的设置：切换后界面文案立刻变化，若等保存

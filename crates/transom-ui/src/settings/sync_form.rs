@@ -66,6 +66,7 @@ pub(crate) fn collect_sync_settings(state: &SettingsModalState, cx: &App) -> Syn
                 url: read(&form.webdav_url),
                 username: read(&form.webdav_username),
                 directory,
+                allow_insecure_http: sync.webdav.allow_insecure_http,
             };
         }
         SyncChannel::S3 => {
@@ -76,6 +77,7 @@ pub(crate) fn collect_sync_settings(state: &SettingsModalState, cx: &App) -> Syn
                 access_key: read(&form.s3_access_key),
                 directory,
                 virtual_host_style: sync.s3.virtual_host_style,
+                allow_insecure_http: sync.s3.allow_insecure_http,
             };
         }
         SyncChannel::Off | SyncChannel::Git => {}

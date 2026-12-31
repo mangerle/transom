@@ -77,12 +77,14 @@ fn settings(endpoint: Option<SyncEndpoint>) -> SyncSettings {
             url,
             username,
             directory,
+            allow_insecure_http,
         }) => {
             settings.active_channel = SyncChannel::Webdav;
             settings.webdav = WebdavSyncSettings {
                 url,
                 username,
                 directory,
+                allow_insecure_http,
             };
         }
         Some(SyncEndpoint::S3 {
@@ -92,6 +94,7 @@ fn settings(endpoint: Option<SyncEndpoint>) -> SyncSettings {
             access_key,
             directory,
             virtual_host_style,
+            allow_insecure_http,
         }) => {
             settings.active_channel = SyncChannel::S3;
             settings.s3 = S3SyncSettings {
@@ -101,6 +104,7 @@ fn settings(endpoint: Option<SyncEndpoint>) -> SyncSettings {
                 access_key,
                 directory,
                 virtual_host_style,
+                allow_insecure_http,
             };
         }
         None => {}
@@ -113,6 +117,7 @@ fn webdav_endpoint() -> SyncEndpoint {
         url: "https://dav.example.com/dav".into(),
         username: "user".into(),
         directory: "transom".into(),
+        allow_insecure_http: false,
     }
 }
 

@@ -4,10 +4,13 @@ use super::*;
 fn target(base: &str, directory: &str) -> Result<WebDavTarget, AppError> {
     WebDavTarget::new(
         reqwest::Client::new(),
-        base,
-        "user@example.com",
-        Some("app-password"),
-        directory,
+        WebDavTargetOptions {
+            base_url: base,
+            username: "user@example.com",
+            password: Some("app-password"),
+            directory,
+            allow_insecure_http: false,
+        },
     )
 }
 
@@ -45,9 +48,40 @@ fn base_query_and_fragment_are_dropped() {
 
 #[test]
 fn insecure_and_non_https_schemes_are_rejected() {
-    for base in ["http://dav.example.com", "ftp://dav.example.com"] {
+    for base in [
+        "http://dav.example.com",
+        "http://192.168.1.10/dav",
+        "ftp://dav.example.com",
+    ] {
         assert!(target(base, "t").is_err());
     }
+    assert!(target("http://127.0.0.1:8080/dav", "t").is_ok());
+    assert!(
+        WebDavTarget::new(
+            reqwest::Client::new(),
+            WebDavTargetOptions {
+                base_url: "http://192.168.1.10/dav",
+                username: "user",
+                password: Some("pw"),
+                directory: "",
+                allow_insecure_http: true,
+            },
+        )
+        .is_ok()
+    );
+    assert!(
+        WebDavTarget::new(
+            reqwest::Client::new(),
+            WebDavTargetOptions {
+                base_url: "ftp://192.168.1.10/dav",
+                username: "user",
+                password: Some("pw"),
+                directory: "",
+                allow_insecure_http: true,
+            },
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -69,10 +103,13 @@ fn basic_authorization_carries_encoded_credentials() {
 fn anonymous_endpoints_skip_authorization() {
     let target = WebDavTarget::new(
         reqwest::Client::new(),
-        "https://dav.example.com",
-        "",
-        None,
-        "t",
+        WebDavTargetOptions {
+            base_url: "https://dav.example.com",
+            username: "",
+            password: None,
+            directory: "t",
+            allow_insecure_http: false,
+        },
     )
     .unwrap();
     assert!(
