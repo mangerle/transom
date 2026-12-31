@@ -475,6 +475,32 @@ mod tests {
     }
 
     #[test]
+    fn sanitize_accepts_empty_and_dot_directory_as_root() {
+        for raw in ["", "   ", ".", "././"] {
+            let s3 = crate::S3SyncSettings {
+                endpoint: "https://s3.example.com".into(),
+                region: "us-east-1".into(),
+                bucket: "transom-sync".into(),
+                access_key: "AKID".into(),
+                directory: raw.into(),
+                virtual_host_style: false,
+            };
+            let cleaned = s3.sanitized().expect("空或根目录前缀不应导致 S3 端点失效");
+            assert_eq!(cleaned.directory, "");
+
+            let webdav = crate::WebdavSyncSettings {
+                url: "https://dav.example.com/dav".into(),
+                username: "user".into(),
+                directory: raw.into(),
+            };
+            let cleaned_dav = webdav
+                .sanitized()
+                .expect("空或根目录前缀不应导致 WebDAV 端点失效");
+            assert_eq!(cleaned_dav.directory, "");
+        }
+    }
+
+    #[test]
     fn sync_conflict_is_decided_by_error_code() {
         assert!(is_sync_conflict(&AppError::new(
             ErrorCode::CloudSyncConflict

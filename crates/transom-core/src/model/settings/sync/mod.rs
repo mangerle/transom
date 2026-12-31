@@ -210,7 +210,7 @@ fn clean_directory(directory: &str) -> Option<String> {
     if segments.contains(&"..") || segments.len() > MAX_DIRECTORY_SEGMENTS {
         return None;
     }
-    (!segments.is_empty()).then(|| segments.join("/"))
+    Some(segments.join("/"))
 }
 
 /// 单个提供商的最近同步基线与时间。
