@@ -57,12 +57,8 @@ impl TiledFrameCache {
     /// 接收后台会话的增量瓦片补丁，在纯 CPU 待上传缓冲中按瓦片槽位就地合并。
     pub(crate) fn apply_update(&mut self, update: FrameUpdate) {
         let total = (update.cols as usize).saturating_mul(update.rows as usize);
-        let size_changed = self.pending_size.map_or_else(
-            || {
-                self.width != update.width
-                    || self.height != update.height
-                    || self.tiles.len() != total
-            },
+        let size_changed = self.pending_size.map_or(
+            self.width != update.width || self.height != update.height || self.tiles.len() != total,
             |(pw, ph, pc, pr)| {
                 pw != update.width || ph != update.height || pc != update.cols || pr != update.rows
             },
