@@ -8,8 +8,10 @@ use transom_ai::{
     HostMonitorAction, PortForwardKind, PortForwardOpsAction, ToolError, WorkspaceControlAction,
     parse_app_action,
 };
-use transom_core::{AiUiActionRequest, ForwardId};
+use transom_core::{AiUiActionRequest, AiWorkspaceAction, ForwardId, SessionId, TabId};
+use uuid::Uuid;
 
+use super::AppBridgeTarget;
 use super::forward_ops;
 use super::{ControllerAppActionBridge, port_or, sync_ui_after_persist};
 use crate::controller::Internal;
@@ -25,87 +27,31 @@ pub(super) async fn handle_workspace(
         .await
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct LiveTabSnapshot {
+    tab_id: TabId,
+    session_id: Option<SessionId>,
+    active: bool,
+}
+
 pub(super) async fn handle_forward(
     bridge: &ControllerAppActionBridge,
     action: &str,
     args: &Value,
 ) -> Result<String, ToolError> {
     let action: PortForwardOpsAction = parse_app_action("port_forward_ops", action, args)?;
-    let tab_id = bridge
-        .deps
-        .target
-        .active_tab_id
-        .ok_or_else(|| ToolError::ExecutionFailed {
-            tool: "port_forward_ops",
-            reason: "当前没有活动标签页".to_owned(),
-        })?;
-    let connection_id =
-        bridge
-            .deps
-            .target
-            .active_connection_id
-            .ok_or_else(|| ToolError::ExecutionFailed {
-                tool: "port_forward_ops",
-                reason: "当前标签页未建立连接".to_owned(),
-            })?;
-    let session_id =
-        bridge
-            .deps
-            .target
-            .active_session_id
-            .ok_or_else(|| ToolError::ExecutionFailed {
-                tool: "port_forward_ops",
-                reason: "当前标签页未绑定已保存会话".to_owned(),
-            })?;
+    let explicit_session_id = optional_session_id(args, "port_forward_ops")?;
+    let live_tabs = query_live_tabs(bridge).await;
+
     let request = match action {
-        PortForwardOpsAction::List => forward_ops::ForwardOpsRequest::List { session_id },
-        PortForwardOpsAction::Create {
-            listen_host,
-            listen_port,
-            target_host,
-            target_port,
-            kind,
-            name,
-        } => forward_ops::ForwardOpsRequest::Create {
-            tab_id,
-            connection_id,
-            session_id,
-            rule: forward_ops::build_rule(
-                listen_host,
-                listen_port,
-                target_host,
-                target_port,
-                kind.unwrap_or(PortForwardKind::Local),
-                name,
-            )
-            .map_err(|reason| ToolError::InvalidArguments {
-                tool: "port_forward_ops",
-                reason,
-            })?,
-        },
-        PortForwardOpsAction::Start { forward_id } => forward_ops::ForwardOpsRequest::Start {
-            tab_id,
-            connection_id,
-            session_id,
-            rule_id: parse_forward_id(&forward_id)?,
-        },
-        PortForwardOpsAction::Stop { forward_id } => forward_ops::ForwardOpsRequest::Stop {
-            tab_id,
-            connection_id,
-            rule_id: parse_forward_id(&forward_id)?,
-        },
-        PortForwardOpsAction::Delete { forward_id } => forward_ops::ForwardOpsRequest::Delete {
-            tab_id,
-            connection_id,
-            session_id,
-            rule_id: parse_forward_id(&forward_id)?,
-        },
-        PortForwardOpsAction::Probe { forward_id } => forward_ops::ForwardOpsRequest::Probe {
-            tab_id,
-            connection_id,
-            session_id,
-            rule_id: parse_forward_id(&forward_id)?,
-        },
+        PortForwardOpsAction::List => {
+            let session_id =
+                resolve_list_session_id(&live_tabs, explicit_session_id, &bridge.deps.target)?;
+            forward_ops::ForwardOpsRequest::List { session_id }
+        }
+        other => {
+            build_live_forward_request(other, &live_tabs, explicit_session_id, &bridge.deps.target)?
+        }
     };
 
     let (tx, rx) = oneshot::channel();
@@ -147,12 +93,194 @@ pub(super) async fn handle_forward(
 }
 
 fn parse_forward_id(raw: &str) -> Result<ForwardId, ToolError> {
-    uuid::Uuid::parse_str(raw.trim())
+    Uuid::parse_str(raw.trim())
         .map(ForwardId::from)
         .map_err(|error| ToolError::InvalidArguments {
             tool: "port_forward_ops",
             reason: format!("forward_id 非法: {error}"),
         })
+}
+
+fn optional_session_id(args: &Value, tool: &'static str) -> Result<Option<SessionId>, ToolError> {
+    let Some(raw) = args.get("session_id").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    Uuid::parse_str(trimmed)
+        .map(|id| Some(SessionId::from(id)))
+        .map_err(|error| ToolError::InvalidArguments {
+            tool,
+            reason: format!("session_id 非法: {error}"),
+        })
+}
+
+async fn query_live_tabs(bridge: &ControllerAppActionBridge) -> Vec<LiveTabSnapshot> {
+    match bridge
+        .request_ui_action(AiUiActionRequest::Workspace(AiWorkspaceAction::ListTabs))
+        .await
+    {
+        Ok(raw) => parse_live_tabs(&raw),
+        Err(error) => {
+            log::debug!("实时查询活动标签页失败，回退至运行启动快照: {error}");
+            Vec::new()
+        }
+    }
+}
+
+fn parse_live_tabs(raw: &str) -> Vec<LiveTabSnapshot> {
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return Vec::new();
+    };
+    let mut tabs = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(tab_id) = item
+            .get("tab_id")
+            .and_then(Value::as_str)
+            .and_then(|s| Uuid::parse_str(s.trim()).ok())
+            .map(TabId::from)
+        else {
+            continue;
+        };
+        let session_id = item
+            .get("session_id")
+            .and_then(Value::as_str)
+            .and_then(|s| Uuid::parse_str(s.trim()).ok())
+            .map(SessionId::from);
+        let active = item.get("active").and_then(Value::as_bool).unwrap_or(false);
+        tabs.push(LiveTabSnapshot {
+            tab_id,
+            session_id,
+            active,
+        });
+    }
+    tabs
+}
+
+fn resolve_list_session_id(
+    live_tabs: &[LiveTabSnapshot],
+    explicit_session_id: Option<SessionId>,
+    fallback: &AppBridgeTarget,
+) -> Result<SessionId, ToolError> {
+    if let Some(session_id) = explicit_session_id {
+        return Ok(session_id);
+    }
+    if let Some(session_id) = live_tabs
+        .iter()
+        .find(|tab| tab.active)
+        .and_then(|tab| tab.session_id)
+    {
+        return Ok(session_id);
+    }
+    fallback
+        .active_session_id
+        .ok_or_else(|| ToolError::ExecutionFailed {
+            tool: "port_forward_ops",
+            reason: "当前没有活动标签页或已指定会话".to_owned(),
+        })
+}
+
+fn resolve_live_forward_target(
+    live_tabs: &[LiveTabSnapshot],
+    explicit_session_id: Option<SessionId>,
+    fallback: &AppBridgeTarget,
+) -> Result<(TabId, SessionId), ToolError> {
+    if let Some(session_id) = explicit_session_id {
+        let matched = live_tabs
+            .iter()
+            .find(|tab| tab.session_id == Some(session_id) && tab.active)
+            .or_else(|| {
+                live_tabs
+                    .iter()
+                    .find(|tab| tab.session_id == Some(session_id))
+            });
+        if let Some(tab) = matched {
+            return Ok((tab.tab_id, session_id));
+        }
+        return Err(ToolError::ExecutionFailed {
+            tool: "port_forward_ops",
+            reason: format!("会话 {session_id} 当前未打开连接标签页"),
+        });
+    }
+    if let Some(active) = live_tabs.iter().find(|tab| tab.active) {
+        let session_id = active
+            .session_id
+            .ok_or_else(|| ToolError::ExecutionFailed {
+                tool: "port_forward_ops",
+                reason: "当前活动标签页未绑定已保存会话".to_owned(),
+            })?;
+        return Ok((active.tab_id, session_id));
+    }
+    let tab_id = fallback
+        .active_tab_id
+        .ok_or_else(|| ToolError::ExecutionFailed {
+            tool: "port_forward_ops",
+            reason: "当前没有活动标签页".to_owned(),
+        })?;
+    let session_id = fallback
+        .active_session_id
+        .ok_or_else(|| ToolError::ExecutionFailed {
+            tool: "port_forward_ops",
+            reason: "当前标签页未绑定已保存会话".to_owned(),
+        })?;
+    Ok((tab_id, session_id))
+}
+
+fn build_live_forward_request(
+    action: PortForwardOpsAction,
+    live_tabs: &[LiveTabSnapshot],
+    explicit_session_id: Option<SessionId>,
+    fallback: &AppBridgeTarget,
+) -> Result<forward_ops::ForwardOpsRequest, ToolError> {
+    let (tab_id, session_id) =
+        resolve_live_forward_target(live_tabs, explicit_session_id, fallback)?;
+    match action {
+        PortForwardOpsAction::List => Ok(forward_ops::ForwardOpsRequest::List { session_id }),
+        PortForwardOpsAction::Create {
+            listen_host,
+            listen_port,
+            target_host,
+            target_port,
+            kind,
+            name,
+        } => Ok(forward_ops::ForwardOpsRequest::Create {
+            tab_id,
+            session_id,
+            rule: forward_ops::build_rule(
+                listen_host,
+                listen_port,
+                target_host,
+                target_port,
+                kind.unwrap_or(PortForwardKind::Local),
+                name,
+            )
+            .map_err(|reason| ToolError::InvalidArguments {
+                tool: "port_forward_ops",
+                reason,
+            })?,
+        }),
+        PortForwardOpsAction::Start { forward_id } => Ok(forward_ops::ForwardOpsRequest::Start {
+            tab_id,
+            session_id,
+            rule_id: parse_forward_id(&forward_id)?,
+        }),
+        PortForwardOpsAction::Stop { forward_id } => Ok(forward_ops::ForwardOpsRequest::Stop {
+            tab_id,
+            rule_id: parse_forward_id(&forward_id)?,
+        }),
+        PortForwardOpsAction::Delete { forward_id } => Ok(forward_ops::ForwardOpsRequest::Delete {
+            tab_id,
+            session_id,
+            rule_id: parse_forward_id(&forward_id)?,
+        }),
+        PortForwardOpsAction::Probe { forward_id } => Ok(forward_ops::ForwardOpsRequest::Probe {
+            tab_id,
+            session_id,
+            rule_id: parse_forward_id(&forward_id)?,
+        }),
+    }
 }
 
 pub(super) async fn handle_monitor(
@@ -335,5 +463,109 @@ async fn probe_host(args: &Value) -> Result<String, ToolError> {
         )),
         Ok(Err(e)) => Ok(format!("TCP 拨测失败: {addr}（{e}）")),
         Err(_) => Ok(format!("TCP 拨测超时（5s）: {addr}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use transom_ai::SessionScope;
+
+    fn target(
+        active_tab_id: Option<TabId>,
+        active_session_id: Option<SessionId>,
+    ) -> AppBridgeTarget {
+        AppBridgeTarget {
+            scope: SessionScope::Global,
+            active_tab_id,
+            active_connection_id: None,
+            active_session_id,
+            active_remote: None,
+            active_sftp: None,
+            conversation_id: None,
+            allowed_capabilities: None,
+            allowed_skills: None,
+            current_turn_entry_id: Arc::new(parking_lot::RwLock::new(None)),
+            headless_remotes: Default::default(),
+        }
+    }
+
+    #[test]
+    fn parse_live_tabs_reads_active_and_session_ids() {
+        let tab_id = Uuid::new_v4();
+        let session_id = Uuid::new_v4();
+        let raw = serde_json::json!([
+            {
+                "tab_id": tab_id.to_string(),
+                "title": "arm-free-2",
+                "active": true,
+                "session_id": session_id.to_string()
+            }
+        ])
+        .to_string();
+        let tabs = parse_live_tabs(&raw);
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs[0].tab_id, TabId::from(tab_id));
+        assert_eq!(tabs[0].session_id, Some(SessionId::from(session_id)));
+        assert!(tabs[0].active);
+    }
+
+    #[test]
+    fn list_resolves_session_id_without_active_tab_snapshot() {
+        let explicit = SessionId::from(Uuid::new_v4());
+        let stale_fallback = target(None, None);
+        assert_eq!(
+            resolve_list_session_id(&[], Some(explicit), &stale_fallback).unwrap(),
+            explicit
+        );
+
+        let live_tab = LiveTabSnapshot {
+            tab_id: TabId::from(Uuid::new_v4()),
+            session_id: Some(SessionId::from(Uuid::new_v4())),
+            active: true,
+        };
+        assert_eq!(
+            resolve_list_session_id(&[live_tab], None, &stale_fallback).unwrap(),
+            live_tab.session_id.unwrap()
+        );
+    }
+
+    #[test]
+    fn live_target_prefers_matching_session_tab_over_stale_snapshot() {
+        let s1 = SessionId::from(Uuid::new_v4());
+        let t1 = TabId::from(Uuid::new_v4());
+        let s2 = SessionId::from(Uuid::new_v4());
+        let t2 = TabId::from(Uuid::new_v4());
+        let tabs = [
+            LiveTabSnapshot {
+                tab_id: t1,
+                session_id: Some(s1),
+                active: false,
+            },
+            LiveTabSnapshot {
+                tab_id: t2,
+                session_id: Some(s2),
+                active: true,
+            },
+        ];
+        let fallback = target(None, None);
+        assert_eq!(
+            resolve_live_forward_target(&tabs, None, &fallback).unwrap(),
+            (t2, s2)
+        );
+        assert_eq!(
+            resolve_live_forward_target(&tabs, Some(s1), &fallback).unwrap(),
+            (t1, s1)
+        );
+    }
+
+    #[test]
+    fn optional_session_id_rejects_invalid_uuid() {
+        let args = serde_json::json!({ "session_id": "not-a-uuid" });
+        assert!(matches!(
+            optional_session_id(&args, "port_forward_ops"),
+            Err(ToolError::InvalidArguments { .. })
+        ));
     }
 }

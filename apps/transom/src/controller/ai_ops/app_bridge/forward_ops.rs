@@ -20,33 +20,36 @@ pub(in crate::controller) enum ForwardOpsRequest {
     },
     Create {
         tab_id: TabId,
-        connection_id: ConnectionId,
         session_id: SessionId,
         rule: ForwardRule,
     },
     Start {
         tab_id: TabId,
-        connection_id: ConnectionId,
         session_id: SessionId,
         rule_id: ForwardId,
     },
     Stop {
         tab_id: TabId,
-        connection_id: ConnectionId,
         rule_id: ForwardId,
     },
     Delete {
         tab_id: TabId,
-        connection_id: ConnectionId,
         session_id: SessionId,
         rule_id: ForwardId,
     },
     Probe {
         tab_id: TabId,
-        connection_id: ConnectionId,
         session_id: SessionId,
         rule_id: ForwardId,
     },
+}
+
+fn resolve_connection_id(state: &ControllerState, tab_id: TabId) -> Result<ConnectionId, String> {
+    state
+        .sessions
+        .get(&tab_id)
+        .map(|session| session.connection_id)
+        .ok_or_else(|| "当前标签页未建立连接".to_owned())
 }
 
 /// 控制平面动作结果；目录变更时携带最新快照供 UI 无重读刷新。
@@ -68,10 +71,10 @@ pub(in crate::controller) async fn execute(
         ForwardOpsRequest::List { session_id, .. } => list_forwards(ctx, session_id).await,
         ForwardOpsRequest::Create {
             tab_id,
-            connection_id,
             session_id,
             rule,
         } => {
+            let connection_id = resolve_connection_id(state, tab_id)?;
             let rule_id = rule.id;
             let catalog = mutate_catalog(ctx, move |catalog| {
                 let session = catalog
@@ -108,10 +111,10 @@ pub(in crate::controller) async fn execute(
         }
         ForwardOpsRequest::Start {
             tab_id,
-            connection_id,
             session_id,
             rule_id,
         } => {
+            let connection_id = resolve_connection_id(state, tab_id)?;
             let rule = load_rule(ctx, session_id, rule_id).await?;
             handle_forward_command(
                 state,
@@ -128,11 +131,8 @@ pub(in crate::controller) async fn execute(
                 catalog: None,
             })
         }
-        ForwardOpsRequest::Stop {
-            tab_id,
-            connection_id,
-            rule_id,
-        } => {
+        ForwardOpsRequest::Stop { tab_id, rule_id } => {
+            let connection_id = resolve_connection_id(state, tab_id)?;
             handle_forward_command(
                 state,
                 ctx,
@@ -150,10 +150,13 @@ pub(in crate::controller) async fn execute(
         }
         ForwardOpsRequest::Delete {
             tab_id,
-            connection_id,
             session_id,
             rule_id,
         } => {
+            let connection_id = state
+                .sessions
+                .get(&tab_id)
+                .map(|session| session.connection_id);
             let catalog = mutate_catalog(ctx, move |catalog| {
                 let session = catalog
                     .sessions
@@ -169,16 +172,18 @@ pub(in crate::controller) async fn execute(
                 Ok(())
             })
             .await?;
-            handle_forward_command(
-                state,
-                ctx,
-                ForwardCommand::ForwardStop {
-                    tab_id,
-                    connection_id,
-                    rule_id,
-                },
-            )
-            .await;
+            if let Some(connection_id) = connection_id {
+                handle_forward_command(
+                    state,
+                    ctx,
+                    ForwardCommand::ForwardStop {
+                        tab_id,
+                        connection_id,
+                        rule_id,
+                    },
+                )
+                .await;
+            }
             Ok(ForwardOpsResponse {
                 message: format!("已删除端口转发规则 {rule_id}"),
                 catalog: Some(catalog),
@@ -186,10 +191,10 @@ pub(in crate::controller) async fn execute(
         }
         ForwardOpsRequest::Probe {
             tab_id,
-            connection_id,
             session_id,
             rule_id,
         } => {
+            let connection_id = resolve_connection_id(state, tab_id)?;
             let rule = load_rule(ctx, session_id, rule_id).await?;
             handle_forward_command(
                 state,
