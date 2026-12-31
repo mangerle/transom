@@ -5721,6 +5721,18 @@ sync:
   history_more:
     en: Show More
     zh-CN: 显示更多
+  history_clear:
+    en: Clear
+    zh-CN: 清空
+  open_settings:
+    en: Sync Settings
+    zh-CN: 云同步设置
+  last_success_label:
+    en: Last success
+    zh-CN: 上次成功
+  device_label:
+    en: Device
+    zh-CN: 当前设备
   state_disabled:
     en: Paused
     zh-CN: 已暂停

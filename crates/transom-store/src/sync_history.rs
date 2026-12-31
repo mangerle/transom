@@ -39,6 +39,8 @@ pub trait SyncHistoryRepository: Send + Sync {
     fn load(&self) -> Vec<SyncHistoryEntry>;
     /// 异步入队追加一条历史记录。
     fn append(&self, entry: SyncHistoryEntry);
+    /// 清空全部云同步历史记录。
+    fn clear(&self);
     /// 排空后台写队列并等待写线程安全退出。
     fn shutdown(&self);
 }

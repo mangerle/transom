@@ -124,6 +124,16 @@ impl SyncHistoryRepository for SqliteSyncHistoryStore {
         }
     }
 
+    fn clear(&self) {
+        if let Err(err) = self.db.write(|uow| {
+            uow.execute("DELETE FROM sync_history", [])
+                .map_err(|e| map_sql_err("清空云同步历史", e))?;
+            Ok(())
+        }) {
+            log::warn!("清空 SQLite 云同步历史失败: {err}");
+        }
+    }
+
     fn shutdown(&self) {
         // 同步写入，无需额外后台线程收尾；WAL checkpoint 由 DbHandle::shutdown 统一负责。
     }
@@ -160,5 +170,8 @@ mod tests {
         let loaded = store.load();
         assert_eq!(loaded.len(), MAX_SYNC_HISTORY_ENTRIES);
         assert_eq!(loaded[0].at_ms, (MAX_SYNC_HISTORY_ENTRIES + 4) as i64);
+
+        store.clear();
+        assert!(store.load().is_empty());
     }
 }

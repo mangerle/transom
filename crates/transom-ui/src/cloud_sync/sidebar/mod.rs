@@ -1,26 +1,25 @@
 //! 云同步侧边栏：状态、手动操作、冲突处理与活动历史。
 
 mod history;
-use history::{
-    history_filter_key, render_history_row, short_hash, sync_state_color, sync_state_label,
-};
+mod sections;
 
-use super::entity::{CloudSyncEvent, CloudSyncSidebarAction, CloudSyncView};
-use super::history::SyncHistoryEntry;
+use history::{history_filter_key, render_history_row, sync_state_color, sync_state_label};
+use sections::{icon_label, render_cloud_sync_actions, render_conflict_card};
+
+use super::entity::{CloudSyncEvent, CloudSyncView};
+use super::history::{SyncHistoryEntry, SyncHistoryStatus};
 use super::state::SyncHistoryFilter;
 use crate::app::app_settings;
 use crate::palette::Palette;
 use gpui_kit::base::{h_flex, v_flex};
-use gpui_kit::component::Disableable;
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use transom_core::{SyncCheckReport, SyncRelation};
 use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, UiIcon};
 
-/// 渲染云同步侧边栏实体；配置入口经事件回到外壳打开设置页。
+/// 渲染云同步侧边栏实体；配置入口经事件回到外壳直达云同步设置页。
 pub(super) fn render_cloud_sync_sidebar_view(
     view: &mut CloudSyncView,
     _window: &mut Window,
@@ -41,20 +40,15 @@ pub(super) fn render_cloud_sync_sidebar_view(
     let expanded = state.expanded_history.clone();
     let filter = state.history_filter;
     let limit = state.history_visible_limit;
-    let state_label = sync_state_label(
-        activated,
-        configured,
-        conflict.is_some(),
-        running,
-        state.status,
-    );
+    let status = state.status;
+    let state_label = sync_state_label(activated, configured, conflict.is_some(), running, status);
     let state_color = sync_state_color(
         p,
         activated,
         configured,
         conflict.is_some(),
         running,
-        state.status,
+        status,
     );
     let provider = if git_active {
         "GIT".to_string()
@@ -86,10 +80,11 @@ pub(super) fn render_cloud_sync_sidebar_view(
             provider,
             last_success: &last_success,
             device_name: &settings.device_name,
+            status,
             message,
         },
     );
-    let actions = render_cloud_sync_actions(p, git_active, running, enabled, cx);
+    let actions = render_cloud_sync_actions(git_active, running, enabled, cx, p);
     let conflict_card = conflict.map(|conflict| render_conflict_card(p, &conflict, running, cx));
     let (filters, rows) =
         render_cloud_sync_history_section(p, history, &expanded, filter, limit, cx);
@@ -104,10 +99,15 @@ pub(super) fn render_cloud_sync_sidebar_view(
         .when_some(conflict_card, |this, card| this.child(card))
         .when(!enabled, |this| {
             this.child(
-                div().p_3().child(
+                div().px_3().pt_2().child(
                     Button::new("cloud-sync-open-settings-disabled")
                         .small()
-                        .label(rust_i18n::t!("sync.configure_now").to_string())
+                        .primary()
+                        .w_full()
+                        .child(icon_label(
+                            AppIcon::Ui(UiIcon::SETTINGS),
+                            rust_i18n::t!("sync.configure_now").to_string(),
+                        ))
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(CloudSyncEvent::OpenSettings);
                         })),
@@ -132,6 +132,7 @@ struct CloudSyncHeaderProps<'a> {
     provider: String,
     last_success: &'a str,
     device_name: &'a str,
+    status: SyncHistoryStatus,
     message: Option<String>,
 }
 
@@ -142,8 +143,10 @@ fn render_cloud_sync_header(p: &Palette, props: CloudSyncHeaderProps<'_>) -> Any
         provider,
         last_success,
         device_name,
+        status,
         message,
     } = props;
+    let is_failed = status == SyncHistoryStatus::Failed;
     v_flex()
         .w_full()
         .gap_2()
@@ -164,127 +167,98 @@ fn render_cloud_sync_header(p: &Palette, props: CloudSyncHeaderProps<'_>) -> Any
                         .child(
                             div()
                                 .text_sm()
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.sidebar_foreground)
                                 .child(state_label),
                         ),
                 )
                 .child(
                     div()
+                        .px_1p5()
+                        .py_0p5()
+                        .rounded(p.radius.sm)
+                        .bg(p.surface.subtle)
+                        .border_1()
+                        .border_color(p.stroke.subtle)
                         .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(p.muted_foreground)
                         .child(provider),
                 ),
         )
         .child(
-            div()
-                .text_xs()
-                .text_color(p.muted_foreground)
-                .child(rust_i18n::t!("sync.last_success", value = last_success)),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(p.muted_foreground)
-                .child(rust_i18n::t!("sync.device_value", name = device_name)),
+            v_flex()
+                .w_full()
+                .gap_1()
+                .child(meta_kv_row(
+                    rust_i18n::t!("sync.last_success_label").to_string(),
+                    last_success.to_string(),
+                    p,
+                ))
+                .child(meta_kv_row(
+                    rust_i18n::t!("sync.device_label").to_string(),
+                    device_name.to_string(),
+                    p,
+                )),
         )
         .when_some(
             message.filter(|message| !message.trim().is_empty()),
-            |this, message| {
-                this.child(
-                    div()
-                        .text_xs()
-                        .line_height(px(17.0))
-                        .text_color(p.muted_foreground)
-                        .child(message),
-                )
-            },
+            |this, message| this.child(render_status_banner(message, is_failed, p)),
         )
         .into_any_element()
 }
 
-fn render_cloud_sync_actions(
-    p: &Palette,
-    git_active: bool,
-    running: bool,
-    enabled: bool,
-    cx: &mut Context<CloudSyncView>,
-) -> AnyElement {
-    let mut actions = h_flex()
+fn meta_kv_row(label: String, value: String, p: &Palette) -> AnyElement {
+    h_flex()
         .w_full()
-        .flex_wrap()
-        .gap_1()
-        .p_3()
-        .border_color(p.divider(p.sidebar_border))
-        .border_b_1();
-    if git_active {
-        actions = actions.child(
-            Button::new("cloud-sync-git-now")
-                .small()
-                .child(AppIconElement::new(AppIcon::Ui(UiIcon::VCS)).small())
-                .label(rust_i18n::t!("sync.git_sync_now").to_string())
-                .disabled(running || !enabled)
-                .on_click(cx.listener(|_, _, _, cx| {
-                    cx.emit(CloudSyncEvent::TriggerAction(
-                        CloudSyncSidebarAction::GitSyncNow,
-                    ));
-                })),
-        );
-    } else {
-        actions = actions
-            .child(
-                Button::new("cloud-sync-check")
-                    .small()
-                    .child(AppIconElement::new(AppIcon::Ui(UiIcon::REFRESH)).small())
-                    .label(rust_i18n::t!("sync.check").to_string())
-                    .disabled(running || !enabled)
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(CloudSyncEvent::TriggerAction(CloudSyncSidebarAction::Check));
-                    })),
-            )
-            .child(
-                Button::new("cloud-sync-test")
-                    .small()
-                    .child(
-                        AppIconElement::new(AppIcon::Custom(CustomIcon::CONNECTION_TEST)).small(),
-                    )
-                    .label(rust_i18n::t!("sync.test").to_string())
-                    .disabled(running || !enabled)
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(CloudSyncEvent::TriggerAction(CloudSyncSidebarAction::Test));
-                    })),
-            )
-            .child(
-                Button::new("cloud-sync-push")
-                    .small()
-                    .child(AppIconElement::new(AppIcon::Ui(UiIcon::UPLOAD)).small())
-                    .label(rust_i18n::t!("sync.push").to_string())
-                    .disabled(running || !enabled)
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(CloudSyncEvent::TriggerAction(CloudSyncSidebarAction::Push));
-                    })),
-            )
-            .child(
-                Button::new("cloud-sync-pull")
-                    .small()
-                    .child(AppIconElement::new(AppIcon::Ui(UiIcon::DOWNLOAD)).small())
-                    .label(rust_i18n::t!("sync.pull").to_string())
-                    .disabled(running || !enabled)
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(CloudSyncEvent::TriggerAction(CloudSyncSidebarAction::Pull));
-                    })),
-            );
-    }
-    actions
+        .justify_between()
+        .items_center()
+        .gap_2()
+        .text_xs()
+        .child(div().text_color(p.muted_foreground).child(label))
         .child(
-            Button::new("cloud-sync-settings")
-                .small()
-                .ghost()
-                .child(AppIconElement::new(AppIcon::Ui(UiIcon::SETTINGS)).small())
-                .label(rust_i18n::t!("settings.title").to_string())
-                .on_click(cx.listener(|_, _, _, cx| {
-                    cx.emit(CloudSyncEvent::OpenSettings);
-                })),
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(p.foreground)
+                .child(value),
+        )
+        .into_any_element()
+}
+
+fn render_status_banner(message: String, is_failed: bool, p: &Palette) -> AnyElement {
+    let (bg, border, fg) = if is_failed {
+        (p.tone.danger_subtle, p.danger.opacity(0.35), p.danger)
+    } else {
+        (p.surface.subtle, p.stroke.subtle, p.muted_foreground)
+    };
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap_1p5()
+        .px_2p5()
+        .py_2()
+        .rounded(p.radius.sm)
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .when(is_failed, |this| {
+            this.child(
+                div().mt(px(2.0)).flex_none().child(
+                    AppIconElement::new(AppIcon::Ui(UiIcon::ERROR))
+                        .xsmall()
+                        .text_color(fg),
+                ),
+            )
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_xs()
+                .line_height(px(17.0))
+                .text_color(fg)
+                .child(message),
         )
         .into_any_element()
 }
@@ -297,6 +271,7 @@ fn render_cloud_sync_history_section(
     limit: usize,
     cx: &mut Context<CloudSyncView>,
 ) -> (AnyElement, AnyElement) {
+    let has_any_history = !history.is_empty();
     let filter_options = [
         (SyncHistoryFilter::All, rust_i18n::t!("sync.history_all")),
         (
@@ -354,125 +329,58 @@ fn render_cloud_sync_history_section(
         }
     }
 
-    let filters = h_flex()
+    let filters = v_flex()
         .w_full()
-        .flex_wrap()
-        .gap_1()
+        .gap_1p5()
         .px_3()
         .py_2()
+        .border_color(p.divider(p.sidebar_border))
+        .border_b_1()
         .child(
-            div()
-                .flex_1()
-                .text_xs()
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .text_color(p.sidebar_foreground)
-                .child(rust_i18n::t!("sync.history_title").to_string()),
-        )
-        .children(filter_options.into_iter().map(|(value, label)| {
-            Button::new(format!("cloud-sync-filter-{}", history_filter_key(value)))
-                .xsmall()
-                .when(value == filter, |button| button.secondary())
-                .when(value != filter, |button| button.ghost())
-                .label(label.to_string())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.set_history_filter(value, cx);
-                }))
-                .into_any_element()
-        }))
-        .into_any_element();
-
-    (filters, rows.into_any_element())
-}
-
-fn render_conflict_card(
-    p: &Palette,
-    conflict: &SyncCheckReport,
-    running: bool,
-    cx: &mut Context<CloudSyncView>,
-) -> AnyElement {
-    let remote = conflict.remote_summary.as_ref().map_or_else(
-        || rust_i18n::t!("sync.remote_absent").to_string(),
-        |summary| {
-            rust_i18n::t!(
-                "sync.remote_summary",
-                sessions = summary.sessions,
-                folders = summary.folders
-            )
-            .to_string()
-        },
-    );
-    let title = if conflict.relation == SyncRelation::RemoteMissing {
-        rust_i18n::t!("sync.conflict_remote_missing").to_string()
-    } else {
-        rust_i18n::t!("sync.conflict_diverged").to_string()
-    };
-    v_flex()
-        .m_2()
-        .rounded_md()
-        .border_1()
-        .border_color(p.warning)
-        .bg(p.background)
-        .p_3()
-        .gap_2()
-        .child(
-            div()
-                .text_sm()
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .text_color(p.warning)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(p.muted_foreground)
-                .child(rust_i18n::t!(
-                    "sync.conflict_local_summary",
-                    sessions = conflict.local_summary.sessions,
-                    folders = conflict.local_summary.folders
-                )),
-        )
-        .child(div().text_xs().text_color(p.muted_foreground).child(remote))
-        .child(
-            div()
-                .font_family("monospace")
-                .text_xs()
-                .text_color(p.muted_foreground)
-                .child(format!(
-                    "{} / {}",
-                    short_hash(&conflict.local_hash),
-                    conflict
-                        .remote_hash
-                        .as_deref()
-                        .map(short_hash)
-                        .unwrap_or_else(|| "--".to_string())
-                )),
+            h_flex()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.sidebar_foreground)
+                        .child(rust_i18n::t!("sync.history_title").to_string()),
+                )
+                .when(has_any_history, |this| {
+                    this.child(
+                        Button::new("cloud-sync-history-clear")
+                            .xsmall()
+                            .ghost()
+                            .child(icon_label(
+                                AppIcon::Ui(UiIcon::DELETE),
+                                rust_i18n::t!("sync.history_clear").to_string(),
+                            ))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.clear_history(cx);
+                            })),
+                    )
+                }),
         )
         .child(
             h_flex()
+                .w_full()
                 .gap_1()
-                .child(
-                    Button::new("cloud-sync-force-pull")
-                        .small()
-                        .label(rust_i18n::t!("sync.download_remote_version").to_string())
-                        .disabled(running)
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(CloudSyncEvent::TriggerAction(
-                                CloudSyncSidebarAction::ForcePull,
-                            ));
-                        })),
-                )
-                .child(
-                    Button::new("cloud-sync-force-push")
-                        .small()
-                        .primary()
-                        .label(rust_i18n::t!("sync.upload_local_version").to_string())
-                        .disabled(running)
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(CloudSyncEvent::TriggerAction(
-                                CloudSyncSidebarAction::ForcePush,
-                            ));
-                        })),
-                ),
+                .flex_wrap()
+                .children(filter_options.into_iter().map(|(value, label)| {
+                    Button::new(format!("cloud-sync-filter-{}", history_filter_key(value)))
+                        .xsmall()
+                        .when(value == filter, |button| button.secondary())
+                        .when(value != filter, |button| button.ghost())
+                        .label(label.to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.set_history_filter(value, cx);
+                        }))
+                        .into_any_element()
+                })),
         )
-        .into_any_element()
+        .into_any_element();
+
+    (filters, rows.into_any_element())
 }

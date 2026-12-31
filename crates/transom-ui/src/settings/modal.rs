@@ -265,6 +265,15 @@ static SETTINGS_PAGES: &[PageSpec] = &[
     },
 ];
 
+/// 返回包含「云同步」分组的设置页序号（动态查询，避免硬编码页签下标）。
+pub(crate) fn cloud_sync_page_index() -> Option<usize> {
+    SETTINGS_PAGES.iter().position(|page| {
+        page.groups
+            .iter()
+            .any(|group| matches!(group.search, GroupSearch::Sync))
+    })
+}
+
 /// 通用页分组：桌面集成只在 Linux 下出现，其余分组固定。
 static GENERAL_PAGE_GROUPS: &[GroupSpec] = &[
     plain(

@@ -102,6 +102,13 @@ impl CloudSyncView {
         cx.notify();
     }
 
+    /// 清空持久化与内存中的全部同步历史，并清除非在途的错误提示。
+    pub(crate) fn clear_history(&mut self, cx: &mut Context<Self>) {
+        self.sync_history.clear();
+        self.state.clear_history();
+        cx.notify();
+    }
+
     pub(crate) fn begin_operation(
         &mut self,
         operation: SyncOperation,

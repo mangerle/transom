@@ -349,7 +349,7 @@ impl AppShell {
                 if let Some(CloudSyncRequest::OpenSettings) =
                     crate::cloud_sync::on_cloud_sync_event(&mut shell.state, event, window, cx)
                 {
-                    shell.open_settings_modal(None, window, cx);
+                    shell.open_settings_modal(crate::settings::cloud_sync_page_index(), window, cx);
                 }
             },
         ));

@@ -92,6 +92,19 @@ impl CloudSyncViewState {
         self.history_visible_limit = self.history_visible_limit.max(Self::INITIAL_HISTORY_LIMIT);
     }
 
+    /// 清空历史记录并复位非在途的错误状态与提示文案。
+    pub(crate) fn clear_history(&mut self) {
+        self.history.clear();
+        self.expanded_history.clear();
+        self.history_visible_limit = Self::INITIAL_HISTORY_LIMIT;
+        if !self.is_running() {
+            self.message = None;
+            if self.status == SyncHistoryStatus::Failed {
+                self.status = SyncHistoryStatus::Idle;
+            }
+        }
+    }
+
     /// 装载已持久化历史，按时间倒序保留固定上限。
     pub(crate) fn replace_history(&mut self, mut history: Vec<SyncHistoryEntry>) {
         history.sort_by_key(|entry| std::cmp::Reverse(entry.at_ms));

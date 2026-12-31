@@ -37,6 +37,7 @@ mod theme_editor;
 mod window_page;
 
 pub(crate) use font_field::FontFieldSpec;
+pub(crate) use modal::cloud_sync_page_index;
 pub(crate) use modal_state::{ProxyProtocol, SettingsModalState, WindowAppearanceSnapshot};
 
 /// Git 设置页在偏好设置中心的分页序号。

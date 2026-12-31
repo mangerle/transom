@@ -4,8 +4,6 @@ use super::super::history::{SyncHistoryEntry, SyncHistoryStatus};
 use super::super::state::SyncHistoryFilter;
 use crate::palette::Palette;
 use gpui_kit::base::{h_flex, v_flex};
-use gpui_kit::component::Sizable;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use transom_core::SyncOperation;
@@ -38,13 +36,23 @@ pub(super) fn render_history_row(
                 .to_string()
         })
         .unwrap_or_else(|| "--".to_string());
+    let toggle_label = if expanded {
+        rust_i18n::t!("sync.history_collapse").to_string()
+    } else {
+        rust_i18n::t!("sync.history_expand").to_string()
+    };
+    let toggle_icon = if expanded {
+        AppIcon::Ui(UiIcon::CHEVRON_DOWN)
+    } else {
+        AppIcon::Ui(UiIcon::CHEVRON_RIGHT)
+    };
     v_flex()
         .w_full()
-        .gap_1()
         .px_3()
         .py_2()
         .border_color(p.divider(p.sidebar_border))
         .border_b_1()
+        .hover(|style| style.bg(p.surface.hover))
         .child(
             h_flex()
                 .w_full()
@@ -65,13 +73,15 @@ pub(super) fn render_history_row(
                             h_flex()
                                 .w_full()
                                 .justify_between()
+                                .items_center()
                                 .gap_2()
                                 .child(
                                     div()
                                         .min_w_0()
                                         .truncate()
                                         .text_xs()
-                                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.foreground)
                                         .child(history_title(&entry)),
                                 )
                                 .child(
@@ -85,6 +95,7 @@ pub(super) fn render_history_row(
                         .child(
                             div()
                                 .text_xs()
+                                .line_height(px(16.0))
                                 .text_color(p.muted_foreground)
                                 .child(entry.message.clone()),
                         )
@@ -92,7 +103,7 @@ pub(super) fn render_history_row(
                             this.child(div().text_xs().text_color(p.muted_foreground).child(
                                 format!(
                                     "{} · {} · {}ms · {}",
-                                    entry.provider,
+                                    entry.provider.to_uppercase(),
                                     entry.trigger.key(),
                                     entry.duration_ms,
                                     format_bytes(entry.bytes)
@@ -100,14 +111,19 @@ pub(super) fn render_history_row(
                             ))
                         })
                         .child(
-                            Button::new(format!("cloud-sync-history-toggle-{}", entry.id))
-                                .xsmall()
-                                .ghost()
-                                .label(if expanded {
-                                    rust_i18n::t!("sync.history_collapse").to_string()
-                                } else {
-                                    rust_i18n::t!("sync.history_expand").to_string()
-                                })
+                            h_flex()
+                                .id(ElementId::Name(
+                                    format!("cloud-sync-history-toggle-{}", entry.id).into(),
+                                ))
+                                .items_center()
+                                .gap_1()
+                                .pt_0p5()
+                                .cursor_pointer()
+                                .text_xs()
+                                .text_color(p.muted_foreground)
+                                .hover(|style| style.text_color(p.foreground))
+                                .child(AppIconElement::new(toggle_icon).xsmall())
+                                .child(toggle_label)
                                 .on_click(on_toggle),
                         ),
                 ),
@@ -169,7 +185,7 @@ pub(super) fn sync_state_color(
     has_conflict: bool,
     running: bool,
     last_status: SyncHistoryStatus,
-) -> gpui::Hsla {
+) -> Hsla {
     if !configured || !activated {
         return p.muted_foreground;
     }
