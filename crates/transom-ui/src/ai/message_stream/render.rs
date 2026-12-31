@@ -275,6 +275,9 @@ impl Render for MessageStreamView {
                     && self.auto_scroll_locked
                     && self.has_new_progress,
                 active_nav_dot: self.active_nav_dot,
+                hovered_nav_dot: self.hovered_nav_dot,
+                nav_overview_open: self.nav_overview_open,
+                conversation_title: self.conversation_title.as_deref(),
                 top_visible_block: layout.top_visible_block.unwrap_or(0),
                 p,
             },

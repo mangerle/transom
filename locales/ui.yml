@@ -11558,6 +11558,36 @@ ai:
   delete_conversation:
     en: Delete conversation
     zh-CN: 删除会话
+  turns_count:
+    en: "%{count} turns"
+    zh-CN: "%{count} 轮"
+  untitled_conversation:
+    en: Current conversation
+    zh-CN: 当前对话
+  overview_day:
+    en: "%{month}/%{day} %{weekday}"
+    zh-CN: "%{month}月%{day}日%{weekday}"
+  weekday_mon:
+    en: Mon
+    zh-CN: 周一
+  weekday_tue:
+    en: Tue
+    zh-CN: 周二
+  weekday_wed:
+    en: Wed
+    zh-CN: 周三
+  weekday_thu:
+    en: Thu
+    zh-CN: 周四
+  weekday_fri:
+    en: Fri
+    zh-CN: 周五
+  weekday_sat:
+    en: Sat
+    zh-CN: 周六
+  weekday_sun:
+    en: Sun
+    zh-CN: 周日
   delete_provider:
     en: Delete provider
     zh-CN: 删除配置

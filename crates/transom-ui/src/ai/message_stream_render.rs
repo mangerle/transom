@@ -16,7 +16,8 @@ use super::message_stream::MessageStreamView;
 use super::plan_card::render_scroll_bottom_button;
 use super::state::UiChatItem;
 use super::task_bar::UiManagedTask;
-use super::turn_nav::{TurnNavEntry, render_turn_nav_rail, resolve_active_nav_dot};
+use super::turn_nav::{TurnNavEntry, resolve_active_nav_dot};
+use super::turn_nav_view::{TurnNavCallbacks, TurnNavRenderParams, render_turn_nav_rail};
 use super::work_group::{
     DisplayBlock, chat_item_id, find_subagent_task, has_subsequent_process_item,
 };
@@ -309,6 +310,9 @@ pub(in crate::app::ai) struct StreamScrollParams<'a> {
     pub(in crate::app::ai) following_bottom: bool,
     pub(in crate::app::ai) show_new_progress: bool,
     pub(in crate::app::ai) active_nav_dot: Option<usize>,
+    pub(in crate::app::ai) hovered_nav_dot: Option<usize>,
+    pub(in crate::app::ai) nav_overview_open: bool,
+    pub(in crate::app::ai) conversation_title: Option<&'a str>,
     pub(in crate::app::ai) top_visible_block: usize,
     pub(in crate::app::ai) p: &'a Palette,
 }
@@ -325,6 +329,9 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
         following_bottom,
         show_new_progress,
         active_nav_dot,
+        hovered_nav_dot,
+        nav_overview_open,
+        conversation_title,
         top_visible_block,
         p,
     } = params;
@@ -359,14 +366,47 @@ pub(in crate::app::ai) fn wrap_stream_with_nav_and_scroll(
             resolve_active_nav_dot(nav_entries, top_visible_block, !show_scroll_bottom);
         let active_dot = active_nav_dot.or(computed_dot);
         let v_nav = view.clone();
+        let v_hover = view.clone();
+        let v_overview = view.clone();
         let rail = render_turn_nav_rail(
-            nav_entries,
-            active_dot,
-            p,
-            move |dot_idx, block_idx, _, cx| {
-                v_nav.update(cx, |this, cx| {
-                    this.jump_to_nav_dot(dot_idx, block_idx, cx);
-                });
+            TurnNavRenderParams {
+                entries: nav_entries,
+                active_idx: active_dot,
+                hovered_idx: hovered_nav_dot,
+                overview_open: nav_overview_open,
+                conversation_title,
+                p,
+            },
+            TurnNavCallbacks {
+                on_jump: move |dot_idx: usize, block_idx: usize, _: &mut Window, cx: &mut App| {
+                    v_nav.update(cx, |this, cx| {
+                        this.hovered_nav_dot = None;
+                        this.nav_overview_open = false;
+                        this.jump_to_nav_dot(dot_idx, block_idx, cx);
+                    });
+                },
+                on_hover_dot: move |idx: Option<usize>, _: &mut Window, cx: &mut App| {
+                    v_hover.update(cx, |this, cx| {
+                        if this.hovered_nav_dot != idx {
+                            this.hovered_nav_dot = idx;
+                            if idx.is_some() {
+                                this.nav_overview_open = false;
+                            }
+                            cx.notify();
+                        }
+                    });
+                },
+                on_toggle_overview: move |open: bool, _: &mut Window, cx: &mut App| {
+                    v_overview.update(cx, |this, cx| {
+                        if this.nav_overview_open != open {
+                            this.nav_overview_open = open;
+                            if open {
+                                this.hovered_nav_dot = None;
+                            }
+                            cx.notify();
+                        }
+                    });
+                },
             },
         );
         wrapper = wrapper.child(div().absolute().left_0().top_0().bottom_0().child(rail));

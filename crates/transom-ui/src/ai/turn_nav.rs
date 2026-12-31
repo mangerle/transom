@@ -1,20 +1,20 @@
-//! 对话消息流右侧的用户提问圆点导航条：支持悬停预览当时提问内容，点击快速跳转到对应位置。
+//! 对话消息流左侧轮次导航的数据模型：提取用户提问、助手回复摘要、时间戳与轮次跨度。
 
-use gpui_kit::base::{h_flex, v_flex};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::*;
+use chrono::{DateTime, Datelike, Local, Utc, Weekday};
 
 use super::state::UiChatItem;
 use super::work_group::DisplayBlock;
-use crate::palette::Palette;
-use crate::theme::tokens::space;
 
-/// 导航条中的单条用户提问锚点。
+/// 导航条中的单条用户轮次锚点。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TurnNavEntry {
     pub(super) block_idx: usize,
     pub(super) turn_no: usize,
     pub(super) preview: String,
+    pub(super) reply_preview: String,
+    pub(super) timestamp: Option<DateTime<Utc>>,
+    /// 该轮涵盖的展示块数量，用于区分简单对话圆点与多步骤竖胶囊。
+    pub(super) weight: usize,
 }
 
 fn compact_preview(raw: &str, max_chars: usize) -> String {
@@ -28,21 +28,49 @@ fn compact_preview(raw: &str, max_chars: usize) -> String {
     }
 }
 
-/// 从已分组的展示块中提取所有用户提问锚点。
+fn find_turn_reply_preview(blocks: &[DisplayBlock], items: &[UiChatItem], start: usize) -> String {
+    let mut latest_reply: Option<&str> = None;
+    for block in blocks.iter().skip(start.saturating_add(1)) {
+        if let DisplayBlock::Single(item_index) = block
+            && let Some(item) = items.get(*item_index)
+        {
+            match item {
+                UiChatItem::UserText { .. } => break,
+                UiChatItem::AssistantText { text, .. } if !text.trim().is_empty() => {
+                    latest_reply = Some(text.as_str());
+                }
+                _ => {}
+            }
+        }
+    }
+    latest_reply
+        .map(|text| compact_preview(text, 110))
+        .unwrap_or_default()
+}
+
+/// 从已分组的展示块中提取所有用户提问锚点及对应助手回复摘要。
 pub(super) fn collect_turn_nav_entries(
     items: &[UiChatItem],
     blocks: &[DisplayBlock],
 ) -> Vec<TurnNavEntry> {
-    let mut entries = Vec::new();
+    let mut entries: Vec<TurnNavEntry> = Vec::new();
     for (block_idx, block) in blocks.iter().enumerate() {
         if let DisplayBlock::Single(item_index) = block
-            && let Some(UiChatItem::UserText { text, .. }) = items.get(*item_index)
+            && let Some(UiChatItem::UserText {
+                text, timestamp, ..
+            }) = items.get(*item_index)
         {
+            if let Some(prev) = entries.last_mut() {
+                prev.weight = block_idx.saturating_sub(prev.block_idx).max(1);
+            }
             let turn_no = entries.len() + 1;
             entries.push(TurnNavEntry {
                 block_idx,
                 turn_no,
                 preview: compact_preview(text, 60),
+                reply_preview: find_turn_reply_preview(blocks, items, block_idx),
+                timestamp: *timestamp,
+                weight: blocks.len().saturating_sub(block_idx).max(1),
             });
         }
     }
@@ -68,78 +96,92 @@ pub(super) fn resolve_active_nav_dot(
     Some(idx)
 }
 
-/// 渲染消息流右侧的纵向圆点快捷导航栏。
-pub(super) fn render_turn_nav_rail(
-    entries: &[TurnNavEntry],
-    active_idx: Option<usize>,
-    p: &Palette,
-    on_jump: impl Fn(usize, usize, &mut Window, &mut App) + Clone + 'static,
-) -> AnyElement {
-    let total = entries.len();
-    let active = active_idx.unwrap_or_else(|| total.saturating_sub(1));
-    let mut rail = v_flex()
-        .w(px(20.0))
-        .h_full()
-        .py(rems(space::SM))
-        .gap(px(6.0))
-        .items_center()
-        .justify_center()
-        .flex_shrink_0();
+/// 将单轮时间戳格式化为本地 `HH:MM`。
+pub(super) fn format_turn_time(ts: Option<DateTime<Utc>>) -> String {
+    ts.map(|time| time.with_timezone(&Local).format("%H:%M").to_string())
+        .unwrap_or_default()
+}
 
-    for (idx, entry) in entries.iter().enumerate() {
-        let is_active = idx == active;
-        let block_idx = entry.block_idx;
-        let jump = on_jump.clone();
-        let tip = format!("{}\n{} / {}", entry.preview, entry.turn_no, total);
-        let dot_size = if is_active { px(7.0) } else { px(5.5) };
-        let dot_color = if is_active {
-            p.text.muted
-        } else {
-            p.stroke.subtle
-        };
-        let hover_color = p.foreground;
-        rail = rail.child(
-            h_flex()
-                .id(("ai-turn-dot", idx))
-                .w(px(16.0))
-                .h(px(12.0))
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                .on_click(move |_, w, cx| jump(idx, block_idx, w, cx))
-                .child(
-                    div()
-                        .w(dot_size)
-                        .h(dot_size)
-                        .rounded_full()
-                        .bg(dot_color)
-                        .hover(move |s| s.bg(hover_color)),
-                ),
-        );
+fn localized_weekday(weekday: Weekday) -> String {
+    match weekday {
+        Weekday::Mon => rust_i18n::t!("ai.weekday_mon").to_string(),
+        Weekday::Tue => rust_i18n::t!("ai.weekday_tue").to_string(),
+        Weekday::Wed => rust_i18n::t!("ai.weekday_wed").to_string(),
+        Weekday::Thu => rust_i18n::t!("ai.weekday_thu").to_string(),
+        Weekday::Fri => rust_i18n::t!("ai.weekday_fri").to_string(),
+        Weekday::Sat => rust_i18n::t!("ai.weekday_sat").to_string(),
+        Weekday::Sun => rust_i18n::t!("ai.weekday_sun").to_string(),
     }
+}
 
-    rail.into_any_element()
+/// 生成总览浮层的副标题（日期时间范围 + 轮数）。
+pub(super) fn format_overview_subtitle(entries: &[TurnNavEntry]) -> String {
+    let turns_text = rust_i18n::t!("ai.turns_count", count = entries.len()).to_string();
+    let first = entries.iter().find_map(|e| e.timestamp);
+    let last = entries.iter().rev().find_map(|e| e.timestamp);
+    let (Some(first), Some(last)) = (first, last) else {
+        return turns_text;
+    };
+    let start = first.with_timezone(&Local);
+    let end = last.with_timezone(&Local);
+    let day = rust_i18n::t!(
+        "ai.overview_day",
+        month = start.month(),
+        day = start.day(),
+        weekday = localized_weekday(start.weekday())
+    )
+    .to_string();
+    let range = if start.date_naive() == end.date_naive() {
+        format!("{} - {}", start.format("%H:%M"), end.format("%H:%M"))
+    } else {
+        format!(
+            "{} - {}/{} {}",
+            start.format("%H:%M"),
+            end.month(),
+            end.day(),
+            end.format("%H:%M")
+        )
+    };
+    format!("{day}, {range} · {turns_text}")
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{TurnNavEntry, collect_turn_nav_entries, resolve_active_nav_dot};
+    use super::{
+        TurnNavEntry, collect_turn_nav_entries, format_overview_subtitle, format_turn_time,
+        resolve_active_nav_dot,
+    };
     use crate::ai::state::{UiChatItem, UserMessageDelivery};
     use crate::ai::work_group::DisplayBlock;
+    use chrono::TimeZone;
+
+    fn user_item(id: &str, text: &str, ts: Option<chrono::DateTime<chrono::Utc>>) -> UiChatItem {
+        UiChatItem::UserText {
+            id: id.to_owned(),
+            text: text.to_owned(),
+            images: Vec::new(),
+            timestamp: ts,
+            delivery: UserMessageDelivery::None,
+        }
+    }
 
     #[test]
-    fn collects_user_turns_and_truncates_preview() {
-        let u1 = UiChatItem::UserText {
-            id: "u1".to_owned(),
-            text: "检查磁盘\n并分析大文件".to_owned(),
-            images: Vec::new(),
-            timestamp: None,
-            delivery: UserMessageDelivery::None,
+    fn collects_user_turns_with_reply_preview_and_weight() {
+        let t1 = chrono::Utc
+            .with_ymd_and_hms(2026, 12, 30, 8, 47, 0)
+            .unwrap();
+        let t2 = chrono::Utc
+            .with_ymd_and_hms(2026, 12, 30, 9, 41, 0)
+            .unwrap();
+        let u1 = user_item("u1", "检查磁盘\n并分析大文件", Some(t1));
+        let r1 = UiChatItem::Reasoning {
+            id: "r1".to_owned(),
+            text: "思考中".to_owned(),
+            streaming: false,
         };
         let a1 = UiChatItem::AssistantText {
             id: "a1".to_owned(),
-            text: "好的".to_owned(),
+            text: "已完成磁盘分析。\n根分区使用 42%。".to_owned(),
             model: None,
             tokens_per_sec: None,
             streaming: false,
@@ -148,27 +190,33 @@ mod tests {
         let long_text =
             "请帮我排查线上服务器内存泄漏和数据库连接池耗尽的根本原因并给出完整方案，谢谢！"
                 .repeat(2);
-        let u2 = UiChatItem::UserText {
-            id: "u2".to_owned(),
-            text: long_text,
-            images: Vec::new(),
-            timestamp: None,
-            delivery: UserMessageDelivery::None,
-        };
-        let items = vec![u1, a1, u2];
+        let u2 = user_item("u2", &long_text, Some(t2));
+        let items = vec![u1, r1, a1, u2];
         let blocks = vec![
             DisplayBlock::Single(0),
-            DisplayBlock::Single(1),
+            DisplayBlock::WorkGroup {
+                id: "wg1".to_owned(),
+                start: 1,
+                end: 2,
+                in_progress: false,
+            },
             DisplayBlock::Single(2),
+            DisplayBlock::Single(3),
         ];
         let nav = collect_turn_nav_entries(&items, &blocks);
         assert_eq!(nav.len(), 2);
         assert_eq!(nav[0].block_idx, 0);
         assert_eq!(nav[0].turn_no, 1);
         assert_eq!(nav[0].preview, "检查磁盘 并分析大文件");
-        assert_eq!(nav[1].block_idx, 2);
+        assert_eq!(nav[0].reply_preview, "已完成磁盘分析。 根分区使用 42%。");
+        assert_eq!(nav[0].weight, 3);
+        assert_eq!(nav[1].block_idx, 3);
         assert_eq!(nav[1].turn_no, 2);
+        assert_eq!(nav[1].reply_preview, "");
+        assert_eq!(nav[1].weight, 1);
         assert!(nav[1].preview.ends_with('…'));
+        assert!(!format_turn_time(nav[0].timestamp).is_empty());
+        assert!(format_overview_subtitle(&nav).contains('·'));
     }
 
     #[test]
@@ -178,16 +226,25 @@ mod tests {
                 block_idx: 0,
                 turn_no: 1,
                 preview: "q1".to_owned(),
+                reply_preview: String::new(),
+                timestamp: None,
+                weight: 1,
             },
             TurnNavEntry {
                 block_idx: 3,
                 turn_no: 2,
                 preview: "q2".to_owned(),
+                reply_preview: String::new(),
+                timestamp: None,
+                weight: 2,
             },
             TurnNavEntry {
                 block_idx: 7,
                 turn_no: 3,
                 preview: "q3".to_owned(),
+                reply_preview: String::new(),
+                timestamp: None,
+                weight: 1,
             },
         ];
         assert_eq!(resolve_active_nav_dot(&[], 0, false), None);

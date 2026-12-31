@@ -23,9 +23,12 @@ impl MessageStreamView {
         self.has_active_terminal = snap.has_active_terminal;
         self.active_acp = snap.active_acp;
         self.managed_tasks = snap.managed_tasks;
+        self.conversation_title = snap.conversation_title;
         if reset_scroll_lock {
             self.auto_scroll_locked = false;
             self.active_nav_dot = None;
+            self.hovered_nav_dot = None;
+            self.nav_overview_open = false;
             self.last_follow_scroll = None;
             self.pending_anchor = None;
             self.has_new_progress = false;

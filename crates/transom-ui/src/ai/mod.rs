@@ -43,6 +43,7 @@ mod streaming_markdown;
 mod streaming_tail;
 mod task_bar;
 mod turn_nav;
+mod turn_nav_view;
 mod view;
 mod view_events;
 mod view_overlays;

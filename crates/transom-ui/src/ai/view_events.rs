@@ -151,6 +151,7 @@ impl AiAssistantView {
             has_active_terminal: self.state.conversation.active_session.is_some(),
             active_acp,
             managed_tasks: self.state.run.managed_tasks.clone(),
+            conversation_title: self.state.conversation.active_conversation_title.clone(),
         };
         self.message_stream.update(cx, |stream, cx| {
             stream.sync_snapshot(snap, reset_scroll_lock, scroll_to_bottom, cx);

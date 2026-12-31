@@ -104,6 +104,7 @@ fn sync_snapshot_scroll_to_bottom_and_empty_reading_state_stay_consistent() {
                 has_active_terminal: false,
                 active_acp: None,
                 managed_tasks: Vec::new(),
+                conversation_title: None,
             };
             view.sync_snapshot(snap, false, true, cx);
             assert!(view.scroll_to_bottom_request.is_some());

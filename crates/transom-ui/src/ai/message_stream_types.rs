@@ -91,6 +91,7 @@ pub(in crate::app::ai) struct MessageStreamSnapshot {
     pub(in crate::app::ai) has_active_terminal: bool,
     pub(in crate::app::ai) active_acp: Option<(String, String)>,
     pub(in crate::app::ai) managed_tasks: Vec<UiManagedTask>,
+    pub(in crate::app::ai) conversation_title: Option<String>,
 }
 
 #[cfg(test)]
