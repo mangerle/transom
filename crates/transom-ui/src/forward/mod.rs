@@ -51,6 +51,7 @@ mod actions;
 mod confirm;
 mod entity;
 mod form;
+mod form_fields;
 mod inspect;
 mod lifecycle;
 mod row;
@@ -86,6 +87,8 @@ pub(crate) struct ForwardPanelState {
     pub(crate) error: Option<String>,
     /// 正在编辑的规则 id；`None` 表示表单处于新增模式。
     pub(crate) editing_id: Option<ForwardId>,
+    /// 底部新增/编辑表单是否展开；收起后为列表留出完整空间。
+    pub(crate) form_expanded: bool,
     /// 表单输入框的回车提交订阅；随面板状态一同销毁。
     pub(crate) _subscriptions: Vec<Subscription>,
 }

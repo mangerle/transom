@@ -93,6 +93,7 @@ impl ForwardView {
             .id(ElementId::Name("forward-rules".into()))
             .w_full()
             .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .p_2()
             .gap_2()

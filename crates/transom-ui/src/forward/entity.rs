@@ -103,7 +103,13 @@ impl ForwardView {
         &self.probe_results
     }
 
-    /// 进入编辑模式：把规则填入表单并记住目标 id。
+    /// 切换底部新增/编辑表单的展开状态。
+    pub(crate) fn toggle_form_expanded(&mut self, cx: &mut Context<Self>) {
+        self.state.form_expanded = !self.state.form_expanded;
+        cx.notify();
+    }
+
+    /// 进入编辑模式：把规则填入表单并记住目标 id，同时自动展开表单。
     pub(crate) fn begin_edit(
         &mut self,
         rule: &ForwardRule,
@@ -111,6 +117,7 @@ impl ForwardView {
         cx: &mut Context<Self>,
     ) {
         self.state.editing_id = Some(rule.id);
+        self.state.form_expanded = true;
         self.state.kind = match &rule.kind {
             transom_core::ForwardKind::Local { .. } => ForwardKindChoice::Local,
             transom_core::ForwardKind::Remote { .. } => ForwardKindChoice::Remote,

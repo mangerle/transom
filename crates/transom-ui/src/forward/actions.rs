@@ -195,6 +195,17 @@ pub(crate) fn toggle_forward_panel(
         cx.notify();
         return;
     }
+    let has_existing_rules = app_state.workspace.tabs[index]
+        .session_id()
+        .and_then(|sid| {
+            app_state
+                .session
+                .catalog
+                .sessions
+                .iter()
+                .find(|session| session.id == sid)
+        })
+        .is_some_and(|session| !session.forwards.is_empty());
     let (name, bind_host, bind_port, target_host, target_port) = forward_form_inputs(window, cx);
     let view = cx.new(|_| {
         super::ForwardView::new(
@@ -207,6 +218,7 @@ pub(crate) fn toggle_forward_panel(
                 kind: ForwardKindChoice::Local,
                 error: None,
                 editing_id: None,
+                form_expanded: !has_existing_rules,
                 _subscriptions: Vec::new(),
             },
             tab_id,
