@@ -47,7 +47,7 @@ mod system;
 mod volumes;
 
 pub(crate) use process::{
-    run_grouped_output, spawn_grouped, terminate_child, wait_for_group_output,
+    apply_no_window_flag, run_grouped_output, spawn_grouped, terminate_child, wait_for_group_output,
 };
 
 #[derive(Debug, Clone)]

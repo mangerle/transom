@@ -262,7 +262,9 @@ fn cli_exec(
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    let mut child = command.group_spawn().map_err(|error| ContainerError::Cli {
+    let mut group = command.group();
+    crate::cli::apply_no_window_flag(&mut group);
+    let mut child = group.spawn().map_err(|error| ContainerError::Cli {
         command: cli.spec.describe(&args),
         message: error.to_string(),
     })?;

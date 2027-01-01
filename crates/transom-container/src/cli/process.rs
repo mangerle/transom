@@ -5,6 +5,7 @@
 //! `command-group` 在 Unix 建立独立进程组、在 Windows 建立 Job Object，使超时、
 //! 取消与会话关闭都能一次回收整棵进程树。
 
+use command_group::builder::CommandGroupBuilder;
 use command_group::{AsyncCommandGroup, AsyncGroupChild, CommandGroup, GroupChild};
 use std::io::{self, Read};
 use std::process::{Output, Stdio};
@@ -16,9 +17,29 @@ use tokio::task::JoinHandle as AsyncJoinHandle;
 /// 子进程树状态轮询与管道排空的检查节拍。
 const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
+/// Windows 下隐藏控制台子进程窗口的创建标志（`CREATE_NO_WINDOW`）。
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// 为 `command-group` 构建器配置隐藏控制台窗口标志。
+///
+/// 设计原理（Why）：Transom 在 Windows 下以 `windows_subsystem = "windows"` 运行，
+/// 直接派生 `wsl.exe`、`docker.exe` 等控制台程序会弹出黑色终端窗口。且
+/// `command-group` 会在 `spawn` 时以 `self.creation_flags | CREATE_SUSPENDED`
+/// 覆盖原始 `Command` 的创建标志，因此必须设置到构建器上而非 `Command` 上。
+pub(crate) fn apply_no_window_flag<T>(builder: &mut CommandGroupBuilder<'_, T>) {
+    #[cfg(windows)]
+    builder.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(not(windows))]
+    let _ = builder;
+}
+
 /// 以平台进程组 / Windows Job Object 启动异步 CLI 子进程。
 pub(crate) fn spawn_grouped(command: &mut tokio::process::Command) -> io::Result<AsyncGroupChild> {
-    command.group().kill_on_drop(true).spawn()
+    let mut group = command.group();
+    group.kill_on_drop(true);
+    apply_no_window_flag(&mut group);
+    group.spawn()
 }
 
 /// 终止整个异步 CLI 子进程组并等待回收。
@@ -100,7 +121,9 @@ pub(crate) fn run_grouped_output(
     timeout: Duration,
 ) -> io::Result<Output> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = command.group_spawn()?;
+    let mut group = command.group();
+    apply_no_window_flag(&mut group);
+    let mut child = group.spawn()?;
     let stdout_reader = match spawn_pipe_reader(child.inner().stdout.take()) {
         Ok(reader) => reader,
         Err(error) => {

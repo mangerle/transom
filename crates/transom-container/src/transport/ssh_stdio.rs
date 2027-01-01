@@ -20,7 +20,10 @@ impl EngineTransport {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
-        let mut child = command.group().kill_on_drop(true).spawn().map_err(|error| {
+        let mut group = command.group();
+        group.kill_on_drop(true);
+        crate::cli::apply_no_window_flag(&mut group);
+        let mut child = group.spawn().map_err(|error| {
             let friendly_msg = if error.kind() == std::io::ErrorKind::NotFound {
                 if program == "ssh" {
                     "未检测到系统的 ssh 命令，请安装 OpenSSH 客户端并确保已配置在 PATH 环境变量中"
