@@ -10783,7 +10783,7 @@ dependencies = [
 
 [[package]]
 name = "transom"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -10817,7 +10817,7 @@ dependencies = [
 
 [[package]]
 name = "transom-ai"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -10844,7 +10844,7 @@ dependencies = [
 
 [[package]]
 name = "transom-ai-contracts"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "chrono",
  "log",
@@ -10859,7 +10859,7 @@ dependencies = [
 
 [[package]]
 name = "transom-container"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -10892,7 +10892,7 @@ dependencies = [
 
 [[package]]
 name = "transom-core"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "async-trait",
  "globset",
@@ -10912,7 +10912,7 @@ dependencies = [
 
 [[package]]
 name = "transom-crypto"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -10931,7 +10931,7 @@ dependencies = [
 
 [[package]]
 name = "transom-desktop"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "log",
  "tempfile",
@@ -10942,7 +10942,7 @@ dependencies = [
 
 [[package]]
 name = "transom-net"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -10974,7 +10974,7 @@ dependencies = [
 
 [[package]]
 name = "transom-platform"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "directories",
  "log",
@@ -10986,7 +10986,7 @@ dependencies = [
 
 [[package]]
 name = "transom-rdp"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "ironrdp-cliprdr",
  "ironrdp-connector",
@@ -11018,7 +11018,7 @@ dependencies = [
 
 [[package]]
 name = "transom-store"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "chrono",
  "keyring",
@@ -11041,7 +11041,7 @@ dependencies = [
 
 [[package]]
 name = "transom-sync"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -11068,7 +11068,7 @@ dependencies = [
 
 [[package]]
 name = "transom-terminal"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "alacritty_terminal",
  "flume",
@@ -11087,7 +11087,7 @@ dependencies = [
 
 [[package]]
 name = "transom-terminal-core"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "alacritty_terminal",
  "base64 0.23.1",
@@ -11105,7 +11105,7 @@ dependencies = [
 
 [[package]]
 name = "transom-ui"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -11147,7 +11147,7 @@ dependencies = [
 
 [[package]]
 name = "transom-ui-icons"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "gpui-kit",
  "log",
@@ -11157,7 +11157,7 @@ dependencies = [
 
 [[package]]
 name = "transom-ui-kit"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "gpui-kit",
  "transom-core",
@@ -11166,7 +11166,7 @@ dependencies = [
 
 [[package]]
 name = "transom-updater"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "log",
  "shipup",
@@ -11176,7 +11176,7 @@ dependencies = [
 
 [[package]]
 name = "transom-zmodem"
-version = "1.11.4"
+version = "1.12.0"
 dependencies = [
  "flume",
  "log",

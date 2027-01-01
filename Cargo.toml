@@ -23,7 +23,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "1.11.4"
+version = "1.12.0"
 edition = "2024"
 # gpui-macros 0.3.0 依赖已稳定的 str::trim_prefix；工作区 MSRV 同步上调至 1.100.0。
 rust-version = "1.100.0"
