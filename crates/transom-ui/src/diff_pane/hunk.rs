@@ -8,6 +8,7 @@
 
 use std::fmt::Write as _;
 
+#[cfg(test)]
 use gpui_kit::component::diff::{DiffLinePosition, DiffSide};
 use similar::DiffOp;
 
@@ -26,6 +27,8 @@ pub(crate) struct PreparedHunk {
 
 impl PreparedHunk {
     /// 构造 `DiffGutterMarker` 使用的行位置句柄。
+    #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) fn gutter_position(&self) -> DiffLinePosition {
         let side = if self.marker_side_modified {
             DiffSide::Modified

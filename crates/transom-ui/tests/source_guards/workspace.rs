@@ -118,7 +118,7 @@ fn controller_polls_all_background_task_sets() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let content = std::fs::read_to_string(root.join("apps/transom/src/controller/mod.rs"))
         .expect("读取控制器主循环失败");
-    for set in ["cleanup_set", "git_set"] {
+    for set in ["cleanup_set"] {
         assert!(
             content.contains(&format!("state.{set}.join_next()")),
             "控制器主循环必须轮询 {set}，及时回收已完成任务并观察 panic"

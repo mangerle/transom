@@ -55,28 +55,6 @@ fn container_form_is_owned_by_entity() {
     );
 }
 
-/// 搁置项必须走控制平面：UI 不得直接构造 git 进程或读写搁置项存储。
-#[test]
-fn shelf_operations_use_command_bus() {
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/git/actions/commit_actions.rs");
-    let shelf = std::fs::read_to_string(&path).expect("读取 git/actions/commit_actions.rs 失败");
-    for forbidden in ["transom_git::Repo", "transom_store::"] {
-        assert!(
-            !shelf.contains(forbidden),
-            "Shelf 操作不得在 UI 直接使用 {forbidden}，请改走 GitCommand"
-        );
-    }
-    for command in [
-        "GitCommand::LoadShelves",
-        "GitCommand::Shelve",
-        "GitCommand::ApplyShelf",
-        "GitCommand::DropShelf",
-    ] {
-        assert!(shelf.contains(command), "Shelf 入口必须投递 {command}");
-    }
-}
-
 /// Git 进程级配置只能由控制平面写入：界面不得再直接调用 set_git_*。
 #[test]
 fn git_config_is_controller_owned() {
@@ -362,7 +340,6 @@ fn sidebars_share_row_presentation_and_list_frame() {
     for relative in [
         "src/sidebar/tree/session_row.rs",
         "src/container/sidebar/engine_row.rs",
-        "src/git/sidebar/rows.rs",
     ] {
         let content = std::fs::read_to_string(root.join(relative)).expect("读取侧栏行失败");
         assert!(
@@ -377,7 +354,6 @@ fn sidebars_share_row_presentation_and_list_frame() {
     for relative in [
         "src/sidebar/tree/folder_row.rs",
         "src/container/sidebar/folder_row.rs",
-        "src/git/sidebar/rows.rs",
     ] {
         let content = std::fs::read_to_string(root.join(relative)).expect("读取侧栏分组行失败");
         assert!(
@@ -385,30 +361,13 @@ fn sidebars_share_row_presentation_and_list_frame() {
             "{relative} 必须使用共享 sidebar_group_row_band"
         );
     }
-    for relative in [
-        "src/sidebar/mod.rs",
-        "src/container/sidebar/mod.rs",
-        "src/git/sidebar/mod.rs",
-    ] {
+    for relative in ["src/sidebar/mod.rs", "src/container/sidebar/mod.rs"] {
         let content = std::fs::read_to_string(root.join(relative)).expect("读取侧栏列表失败");
         assert!(
             content.contains("sidebar_list_frame"),
             "{relative} 必须使用共享 sidebar_list_frame"
         );
     }
-}
-
-/// Git 项目行与另外两套侧栏保持一致：单击只选中，双击才打开。
-#[test]
-fn git_sidebar_project_row_selects_then_opens() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/git/sidebar/rows.rs");
-    let content = std::fs::read_to_string(path).expect("读取 Git 侧栏行失败");
-    assert!(
-        content.contains("click_count() >= 2")
-            && content.contains("GitSidebarEvent::SelectProject")
-            && content.contains("GitSidebarEvent::OpenProjectTab"),
-        "Git 项目行必须单击选中、双击打开"
-    );
 }
 
 /// 容器详情页签的选中图标必须统一使用强调色，不能因图标分类不同而保持原色。
@@ -903,145 +862,6 @@ fn editor_close_resolution_lives_on_entity() {
     );
 }
 
-/// Git 补初始化回执必须由实体落地：注册表与徽标归 `GitHub`，标签页状态归
-/// `GitWorkspace`，桥接不得直接改字段。
-#[test]
-fn git_init_result_applied_by_entities() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let sidebar = std::fs::read_to_string(root.join("src/git/types/sidebar.rs"))
-        .expect("读取 git/types/sidebar.rs 失败");
-    assert!(
-        sidebar.contains("fn take_project_init") && sidebar.contains("fn set_badge_result"),
-        "Git 注册表必须自行管理补初始化请求与徽标"
-    );
-    let entity =
-        std::fs::read_to_string(root.join("src/git/entity.rs")).expect("读取 git/entity.rs 失败");
-    assert!(
-        entity.contains("fn apply_project_init_result"),
-        "GitWorkspace 必须自行应用补初始化结果"
-    );
-    let bridge = std::fs::read_to_string(root.join("src/git/actions/init_event.rs"))
-        .expect("读取 git/actions/init_event.rs 失败");
-    assert!(
-        !bridge.contains("state.init_running")
-            && !bridge.contains("state.not_repo")
-            && !bridge.contains("badge.loading"),
-        "补初始化桥接不得直接改实体字段"
-    );
-}
-
-/// Git 读取类结果必须由实体落地：引用、提交文件、日志分页与失败回执都不得
-/// 在事件桥接里直接改字段。
-#[test]
-fn git_read_results_applied_by_entity() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let entity = std::fs::read_to_string(root.join("src/git/actions/log_actions/mod.rs"))
-        .expect("读取 git/actions/log_actions/mod.rs 失败");
-    for method in [
-        "fn apply_refs_loaded",
-        "fn apply_commit_files_loaded",
-        "fn apply_log_loaded",
-        "fn apply_read_failure",
-    ] {
-        assert!(
-            entity.contains(method),
-            "读取结果必须由 GitWorkspace 落地：{method}"
-        );
-    }
-    let bridge =
-        std::fs::read_to_string(root.join("src/git/actions/event_dispatch/read_events.rs"))
-            .expect("读取 git/actions/event_dispatch/read_events.rs 失败");
-    for forbidden in [
-        "state.log.loading",
-        "state.commit_files_loading",
-        "state.branches",
-        "badge.loading",
-    ] {
-        assert!(
-            !bridge.contains(forbidden),
-            "read_events 桥接不得直接改字段：{forbidden}"
-        );
-    }
-}
-
-/// Git 动作完成结果必须由实体落地：提交收尾、状态快照与徽标都不得在
-/// action_done 桥接里直接改字段。
-#[test]
-fn git_action_results_applied_by_entity() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for (file, methods) in [
-        (
-            "src/git/actions/commit_actions.rs",
-            vec!["fn apply_commit_done"],
-        ),
-        (
-            "src/git/entity.rs",
-            vec!["fn apply_repo_status", "fn take_pending_worktree"],
-        ),
-        (
-            "src/git/types/sidebar.rs",
-            vec!["fn apply_repo_status_badge"],
-        ),
-    ] {
-        let content = std::fs::read_to_string(root.join(file)).expect("读取 Git 实体文件失败");
-        for method in methods {
-            assert!(content.contains(method), "{file} 缺少实体方法：{method}");
-        }
-    }
-    let bridge =
-        std::fs::read_to_string(root.join("src/git/actions/event_dispatch/action_done.rs"))
-            .expect("读取 git/actions/event_dispatch/action_done.rs 失败");
-    for forbidden in [
-        "workspace.state",
-        "state.commit_submitting",
-        "state.checked",
-        "state.not_repo",
-        "badge.branch",
-    ] {
-        assert!(
-            !bridge.contains(forbidden),
-            "action_done 桥接不得直接改实体字段：{forbidden}"
-        );
-    }
-}
-
-/// Git 货架与工作树事件必须由实体落地：展开态清理、列表去重与页签切换
-/// 都不得在 shelf_events 桥接里直接改字段。
-#[test]
-fn git_shelf_results_applied_by_entity() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let entity = std::fs::read_to_string(root.join("src/git/actions/shelf_actions.rs"))
-        .expect("读取 git/actions/shelf_actions.rs 失败");
-    for method in [
-        "fn apply_worktrees_loaded",
-        "fn apply_stashes_loaded",
-        "fn apply_stash_files_loaded",
-        "fn apply_shelves_loaded",
-        "fn apply_shelved",
-        "fn apply_shelf_applied",
-        "fn apply_shelf_dropped",
-    ] {
-        assert!(
-            entity.contains(method),
-            "货架结果必须由 GitWorkspace 落地：{method}"
-        );
-    }
-    let bridge =
-        std::fs::read_to_string(root.join("src/git/actions/event_dispatch/shelf_events.rs"))
-            .expect("读取 git/actions/event_dispatch/shelf_events.rs 失败");
-    for forbidden in [
-        "workspace.state",
-        "state.shelves",
-        "state.worktrees",
-        "GitCommitTab",
-    ] {
-        assert!(
-            !bridge.contains(forbidden),
-            "shelf_events 桥接不得直接改实体字段：{forbidden}"
-        );
-    }
-}
-
 /// 云同步事件结果必须由实体方法落地：调度节拍、冲突清理、历史与提示文案
 /// 不得在 events 桥接里直接写 `view.state`。
 #[test]
@@ -1080,24 +900,6 @@ fn sftp_commit_uses_params_object() {
     );
 }
 
-/// Git 模态上下文必须是窄上下文：只借弹窗组、订阅表、命令端、提示队列、
-/// 工作区快照与窗口请求队列，不得再持有整份 AppState。
-#[test]
-fn git_modal_actions_is_narrow_context() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let source = std::fs::read_to_string(root.join("src/git/actions/modal_bridges/mod.rs"))
-        .expect("读取 git/actions/modal_bridges/mod.rs 失败");
-    assert!(
-        source.contains("struct GitModalActions<'a>")
-            && source.contains("modals: &'a mut GitModals"),
-        "GitModalActions 必须显式借用所需字段"
-    );
-    assert!(
-        !source.contains("\n    state: &'a mut"),
-        "GitModalActions 不得再持有整份 AppState 字段"
-    );
-}
-
 /// 禁止再新增"整状态上下文"（`{ state: &mut AppState }` 形式的马甲）。
 ///
 /// 允许清单是迁移期债务：当前只剩 GitActions，修复后必须把清单清空，
@@ -1133,31 +935,6 @@ fn whole_state_contexts_are_registered() {
         offenders,
         Vec::<String>::new(),
         "不允许任何整状态上下文（`{{ state: &mut AppState }}`）复活"
-    );
-}
-
-/// GitActions 必须是字段级窄上下文：注册表、侧栏、订阅、服务、落盘、
-/// 工作区、弹窗与请求队列逐项借用，不得持有整份 AppState。
-#[test]
-fn git_actions_is_narrow_context() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let source = std::fs::read_to_string(root.join("src/git/actions/mod.rs"))
-        .expect("读取 git/actions/mod.rs 失败");
-    for field in [
-        "sidebar: Entity<GitSidebarView>",
-        "session_sidebar: &'a mut SidebarState",
-        "services: &'a UiServices",
-        "persistence: &'a Persistence",
-        "workspace: &'a mut WorkspaceState",
-        "modals: &'a mut GitModals",
-        "window_requests: &'a mut WindowRequests",
-        "pending_notices: &'a mut PendingNotices",
-    ] {
-        assert!(source.contains(field), "GitActions 缺少窄字段：{field}");
-    }
-    assert!(
-        !source.contains("\n    state: &'a mut"),
-        "GitActions 不得再持有整份 AppState 字段"
     );
 }
 
@@ -1993,11 +1770,6 @@ fn render_helpers_use_params_objects() {
             "fn render_layer_card_header(params: LayerCardHeader<'_>)",
         ),
         (
-            "src/git/commit_page/upper_tree.rs",
-            "struct UpperChangeTree",
-            "fn render_upper_change_tree(params: UpperChangeTree<'_>)",
-        ),
-        (
             "src/container/sidebar/engine_row.rs",
             "struct EngineMenuTarget",
             "fn engine_context_menu(menu: PopupMenu, target: &EngineMenuTarget)",
@@ -2060,92 +1832,6 @@ fn sftp_helpers_use_params_objects() {
             "{file} 函数未使用参数对象：{param}"
         );
     }
-}
-
-/// Git 日志过滤栏必须拆分：主函数只组合输入框与各按钮，不超过 80 行。
-#[test]
-fn git_filter_bar_is_split() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let source = std::fs::read_to_string(root.join("src/git/log_view/mod.rs"))
-        .expect("读取 git/log_view/mod.rs 失败");
-    for helper in [
-        "fn filter_labels",
-        "fn search_input",
-        "fn scope_button",
-        "fn date_button",
-        "fn path_button",
-        "fn rebase_abort_button",
-        "fn apply_filter_button",
-    ] {
-        assert!(source.contains(helper), "Git 过滤栏缺少拆分函数：{helper}");
-    }
-    let start = source
-        .find("fn render_filter_bar")
-        .expect("缺少 render_filter_bar");
-    let brace = source[start..]
-        .find('{')
-        .map(|i| start + i)
-        .expect("缺少函数体");
-    let mut depth = 0i32;
-    let mut end = None;
-    for (offset, ch) in source[brace..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    end = Some(brace + offset);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    let lines = source[start..end.expect("函数体未闭合")].lines().count();
-    assert!(lines <= 80, "render_filter_bar 超过 80 行：{lines}");
-}
-
-/// Git 文件树右键菜单必须按动作域拆分：主函数只决定顺序与分隔线。
-#[test]
-fn git_file_tree_menu_is_split() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let source = std::fs::read_to_string(root.join("src/git/log_view/menus/file_menu.rs"))
-        .expect("读取 git/log_view/menus/file_menu.rs 失败");
-    for helper in [
-        "fn append_diff_action",
-        "fn append_edit_source",
-        "fn append_rollback_action",
-        "fn append_disabled_item",
-        "fn append_create_patch",
-        "fn append_history_item",
-        "fn append_agent_context",
-    ] {
-        assert!(source.contains(helper), "Git 文件树菜单缺少拆分：{helper}");
-    }
-    let start = source
-        .find("fn render_file_tree_menu")
-        .expect("缺少 render_file_tree_menu");
-    let brace = source[start..]
-        .find('{')
-        .map(|i| start + i)
-        .expect("缺少函数体");
-    let mut depth = 0i32;
-    let mut end = None;
-    for (offset, ch) in source[brace..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    end = Some(brace + offset);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    let lines = source[start..end.expect("函数体未闭合")].lines().count();
-    assert!(lines <= 80, "render_file_tree_menu 超过 80 行：{lines}");
 }
 
 /// 镜像概览必须拆分：主函数只做原始视图与详情/摘要分发，不超过 80 行。

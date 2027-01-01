@@ -49,8 +49,6 @@ pub(crate) enum WindowRequest {
     ClosePane(TabId),
     /// 在新标签打开本地终端（可选初始工作目录）。
     LocalTerminal(Option<std::path::PathBuf>),
-    /// 底栏瞬态提示：由外壳在渲染期设置并自动清除。
-    TransientStatus(String),
     /// 打开会话表单：`None` 为新建，`Some` 为编辑对应会话。
     OpenSessionForm(Option<transom_core::SessionId>),
     /// 对当前活动窗格执行分屏。
@@ -95,9 +93,7 @@ impl WindowRequests {
     fn is_coalescible(request: &WindowRequest) -> bool {
         matches!(
             request,
-            WindowRequest::Toast { .. }
-                | WindowRequest::TransientStatus(_)
-                | WindowRequest::ActivateTab(_)
+            WindowRequest::Toast { .. } | WindowRequest::ActivateTab(_)
         )
     }
 
@@ -105,10 +101,6 @@ impl WindowRequests {
         matches!(
             (left, right),
             (WindowRequest::Toast { .. }, WindowRequest::Toast { .. })
-                | (
-                    WindowRequest::TransientStatus(_),
-                    WindowRequest::TransientStatus(_)
-                )
                 | (WindowRequest::ActivateTab(_), WindowRequest::ActivateTab(_))
         )
     }
@@ -185,11 +177,6 @@ impl WindowRequests {
         self.push(WindowRequest::LocalTerminal(cwd));
     }
 
-    /// 排队一条底栏瞬态提示。
-    pub(crate) fn push_transient_status(&mut self, message: impl Into<String>) {
-        self.push(WindowRequest::TransientStatus(message.into()));
-    }
-
     /// 打开会话表单：`None` 为新建，`Some` 为编辑。
     pub(crate) fn push_open_session_form(&mut self, session_id: Option<transom_core::SessionId>) {
         self.push(WindowRequest::OpenSessionForm(session_id));
@@ -226,8 +213,10 @@ mod tests {
         let mut requests = WindowRequests::default();
         requests.push_toast("第一条", false);
         requests.push_toast("第二条", true);
-        requests.push_transient_status("旧提示");
-        requests.push_transient_status("新提示");
+        let first_tab = transom_core::TabId::new();
+        let second_tab = transom_core::TabId::new();
+        requests.push_activate_tab(first_tab);
+        requests.push_activate_tab(second_tab);
         let items = requests.take();
         assert_eq!(items.len(), 2);
         assert!(matches!(
@@ -237,7 +226,7 @@ mod tests {
         ));
         assert!(matches!(
             &items[1],
-            WindowRequest::TransientStatus(message) if message == "新提示"
+            WindowRequest::ActivateTab(tab_id) if *tab_id == second_tab
         ));
     }
 
@@ -247,7 +236,7 @@ mod tests {
         for _ in 0..(WINDOW_REQUEST_LIMIT - 1) {
             requests.push_close_pane(transom_core::TabId::new());
         }
-        requests.push_transient_status("低优先级提示");
+        requests.push_toast("低优先级提示", false);
         let tab_id = transom_core::TabId::new();
         requests.push_close_tab(tab_id);
         assert_eq!(requests.items.len(), WINDOW_REQUEST_LIMIT);
@@ -261,7 +250,7 @@ mod tests {
             !requests
                 .items
                 .iter()
-                .any(|request| matches!(request, WindowRequest::TransientStatus(_)))
+                .any(|request| matches!(request, WindowRequest::Toast { .. }))
         );
     }
 }

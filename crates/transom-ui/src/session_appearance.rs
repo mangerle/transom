@@ -151,9 +151,11 @@ impl crate::app::AppState {
 }
 
 /// 色块直径。
+#[allow(dead_code)]
 const SWATCH_SIZE: f32 = 18.0;
 
 /// 图标选择行（通用）。
+#[allow(dead_code)]
 pub(crate) fn render_appearance_icon_row<V: 'static, F>(
     id_prefix: &'static str,
     icon: SessionIcon,
@@ -205,6 +207,7 @@ where
 }
 
 /// 环境色选择行（通用）。
+#[allow(dead_code)]
 pub(crate) fn render_appearance_color_row<V: 'static, G>(
     id_prefix: &'static str,
     color: SessionColor,

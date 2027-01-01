@@ -185,7 +185,9 @@ pub(crate) struct PreparedDiffDocument {
     pub files: Vec<DiffFile>,
     pub additions: usize,
     pub deletions: usize,
+    #[allow(dead_code)]
     pub hunk_count: usize,
+    #[allow(dead_code)]
     pub hunks: Vec<PreparedHunk>,
 }
 

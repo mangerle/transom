@@ -298,7 +298,7 @@ impl ReadyConnection {
 
 enum Incoming {
     Command(Result<AppCommand, flume::RecvError>),
-    Internal(Result<Internal, flume::RecvError>),
+    Internal(Box<Result<Internal, flume::RecvError>>),
 }
 
 /// 控制平面主循环的输入装配：句柄一次性建立、随控制器存活。
@@ -377,7 +377,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         let has_sync = state.sync_task.is_some();
         let incoming = tokio::select! {
             command = command_rx.recv_async() => Incoming::Command(command),
-            message = internal_rx.recv_async() => Incoming::Internal(message),
+            message = internal_rx.recv_async() => Incoming::Internal(Box::new(message)),
             // 批次任务收自己：异常退出要可见，否则界面会停在"进行中"。
             joined = state.host_action_tasks.join_next(), if has_host_actions => {
                 // 批次任务内部已为每条动作补齐结果，这里只记录批次级异常。
@@ -423,13 +423,14 @@ async fn run_controller(wiring: ControlPlaneWiring) {
                 commands::handle_command(&mut state, &ctx, command).await
             }
             // 停机命令或通道关闭（UI 退出/通道断连）：同一路径做限时收尾。
-            Incoming::Command(Err(_)) | Incoming::Internal(Err(_)) => {
-                commands::LoopControl::Shutdown
-            }
-            Incoming::Internal(Ok(internal)) => {
-                internal::handle_internal(&mut state, &ctx, internal).await;
-                commands::LoopControl::Continue
-            }
+            Incoming::Command(Err(_)) => commands::LoopControl::Shutdown,
+            Incoming::Internal(result) => match *result {
+                Err(_) => commands::LoopControl::Shutdown,
+                Ok(internal) => {
+                    internal::handle_internal(&mut state, &ctx, internal).await;
+                    commands::LoopControl::Continue
+                }
+            },
         };
 
         if matches!(control, commands::LoopControl::Shutdown) {

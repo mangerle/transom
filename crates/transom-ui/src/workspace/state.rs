@@ -12,8 +12,8 @@
 
 use crate::app::{TabGroup, WorkspaceTab};
 use crate::tiling::TiledTabs;
-use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::Entity;
+use gpui_kit::component::resizable::ResizableState;
 use std::collections::{HashMap, HashSet};
 use transom_core::{EngineProfileId, GroupId, SplitId, TabId};
 

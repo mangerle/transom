@@ -40,9 +40,6 @@ pub(crate) use font_field::FontFieldSpec;
 pub(crate) use modal::cloud_sync_page_index;
 pub(crate) use modal_state::{ProxyProtocol, SettingsModalState, WindowAppearanceSnapshot};
 
-/// Git 设置页在偏好设置中心的分页序号。
-pub(crate) const GIT_PAGE_INDEX: usize = 8;
-
 use crate::app::app_settings;
 use crate::app::{AppShell, AppState};
 use crate::palette::Palette;

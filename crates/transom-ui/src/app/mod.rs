@@ -251,11 +251,6 @@ impl AppShell {
             .push_back((sequence, task));
     }
 
-    /// 向命令通道投递一条应用命令。
-    pub(crate) fn send_command(&mut self, command: impl Into<AppCommand>) -> bool {
-        self.state.send_command(command)
-    }
-
     /// 设置会在固定时间后清除的底栏操作完成提示。
     pub(crate) fn set_transient_status(
         &mut self,

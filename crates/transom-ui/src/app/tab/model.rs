@@ -110,9 +110,9 @@ impl WorkspaceTab {
         match &self.content {
             TabContent::Session(session) => TabGroupOwner::Session(session.session_id),
             TabContent::Monitor(monitor) => TabGroupOwner::Session(monitor.target_session_id),
-            TabContent::Player(_)
-            | TabContent::Containers(_)
-            | TabContent::Rdp(_) => TabGroupOwner::Workspace(self.id),
+            TabContent::Player(_) | TabContent::Containers(_) | TabContent::Rdp(_) => {
+                TabGroupOwner::Workspace(self.id)
+            }
         }
     }
 
@@ -132,9 +132,9 @@ impl TabCloseAction {
         match kind {
             TabContentKind::Session => Self::CloseTerminal { tab_id },
             TabContentKind::Container => Self::DisconnectContainer { tab_id },
-            TabContentKind::Player
-            | TabContentKind::Monitor
-            | TabContentKind::Rdp => Self::DropOnly,
+            TabContentKind::Player | TabContentKind::Monitor | TabContentKind::Rdp => {
+                Self::DropOnly
+            }
         }
     }
 }

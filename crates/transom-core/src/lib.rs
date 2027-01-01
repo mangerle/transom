@@ -143,9 +143,7 @@ pub use protocol::system_stats::{
 pub use protocol::traffic::{NetworkTraffic, TrafficCounter};
 pub use protocol::zmodem::{ZmodemDirection, ZmodemEvent, ZmodemFinished, ZmodemSettings};
 pub use secrets::{ConnectionSecrets, SecretKey, SecretKind, SecretOwner};
-pub use storage::{
-    BackupService, HistoryStore, SecretStore, SessionStore, SettingsStore,
-};
+pub use storage::{BackupService, HistoryStore, SecretStore, SessionStore, SettingsStore};
 pub use transport::{
     SessionCleanup, ShellIntegrationMode, TerminalControl, TerminalControlHandle, TerminalIo,
     TerminalSize,

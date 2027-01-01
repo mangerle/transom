@@ -52,9 +52,9 @@ use transom_ai_contracts::policy::{HostProtection, ToolRisk};
 
 pub use app_bridge::{AppActionBridge, AppBridgeDomain};
 pub use app_bridge_types::{
-    AiMemorySkillsAction, AppSettingsOpsAction, ContainerWorkspaceAction,
-    HostMonitorAction, PortForwardKind, PortForwardOpsAction,
-    SessionCatalogAction, SftpTransferAction, WorkspaceControlAction, parse_app_action,
+    AiMemorySkillsAction, AppSettingsOpsAction, ContainerWorkspaceAction, HostMonitorAction,
+    PortForwardKind, PortForwardOpsAction, SessionCatalogAction, SftpTransferAction,
+    WorkspaceControlAction, parse_app_action,
 };
 pub use bulk::{BulkHostTarget, resolve_bulk_targets};
 pub use delegate::{DelegateMode, DelegateTaskRequest, SubagentModelTier, SubagentRunner};

@@ -93,23 +93,6 @@ fn narrow_context_modules_have_no_app_shell_parameters() {
     );
 }
 
-/// Git 全局注册表必须随 Git 侧栏实体存活，不得回到 `AppState` 平铺字段。
-#[test]
-fn git_registry_is_owned_by_sidebar_entity() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let state = std::fs::read_to_string(root.join("src/app/state.rs")).expect("读取 AppState 失败");
-    let sidebar = std::fs::read_to_string(root.join("src/git/sidebar/entity.rs"))
-        .expect("读取 GitSidebarView 失败");
-    assert!(
-        !state.contains("pub(crate) git: crate::git::GitHub"),
-        "AppState 不得重新平铺 Git 全局注册表"
-    );
-    assert!(
-        sidebar.contains("pub(crate) state: GitHub"),
-        "GitSidebarView 必须持有 GitHub 全局注册表"
-    );
-}
-
 /// SFTP 弹窗状态不得回到 `AppState` 直接字段，统一由 `ModalHub.sftp` 管理。
 #[test]
 fn sftp_modals_are_not_app_state_direct_field() {
