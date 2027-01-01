@@ -37,7 +37,7 @@ pub use app::workspace::WorkspaceState;
 pub(crate) use app::{
     activity_bar, ai, audit, audit_viewer, backup, batch, broadcast, cast_player,
     cast_player_io, chrome, cloud_sync, command_palette, connection, container, dialog_host,
-    diff_pane, diff_viewer, editor, forward, git, identity, keys, monitor, notify, pane_tree,
+    diff_pane, diff_viewer, editor, forward, identity, keys, monitor, notify, pane_tree,
     performance, probe, rdp, record, session_appearance, session_form, settings, sftp, shortcuts,
     sidebar, snippets, sparkline, split, startup, status_bar, terminal_search, tiling,
     trigger_panel, window_state, workspace, zmodem,
@@ -64,7 +64,6 @@ pub struct UiServices {
     pub backup: Arc<dyn BackupService>,
     /// 命令历史读写（独立于会话目录的一份本地文件）。
     pub history: Arc<dyn transom_core::HistoryStore>,
-    pub git_projects: Arc<dyn transom_core::GitProjectStore>,
     /// AI 助手本地配置、会话与记忆存储。
     pub ai_store: Arc<transom_store::AiStore>,
     /// 云同步历史持久化存储。
@@ -125,19 +124,6 @@ pub fn run(services: UiServices) -> Result<bool, UiRunError> {
     let language = i18n::resolve_language(&settings.language);
     reassert_default_terminal(&settings);
     reassert_uri_handler();
-    // Git 配置的写入权归控制平面：这里只投递一次配置命令，避免界面直接改
-    // transom-git 的进程级静态。命令与后续 Git 命令共用同一条有界通道，
-    // 顺序由通道保证，窗口打开前配置已就位。
-    if let Err(error) = services.command_tx.try_send(
-        transom_core::GitCommand::Configure {
-            program: settings.git.executable_path.clone(),
-            author_name: settings.git.author_name.clone(),
-            author_email: settings.git.author_email.clone(),
-        }
-        .into(),
-    ) {
-        log::warn!("启动时投递 Git 配置命令失败，将使用默认配置，原因: {error}");
-    }
     // 应用装配日志时还不知道配置值，这里补上用户设的级别。
     //
     // 环境变量仍然优先：报障场景下 `TRANSOM_LOG=debug` 必须能盖过配置里的 `info`，

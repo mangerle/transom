@@ -126,7 +126,7 @@ pub use thinking::{
 pub use tools::{
     AiMemorySkillsAction, AppActionBridge, AppBridgeDomain, AppSettingsOpsAction,
     AppToolVisibility, ApprovalSummary, BulkHostTarget, ContainerWorkspaceAction, DelegateMode,
-    DelegateTaskRequest, ExecCommandResult, ForwardExecutor, GitWorkspaceAction, HostMonitorAction,
+    DelegateTaskRequest, ExecCommandResult, ForwardExecutor, HostMonitorAction,
     KnowledgeSearcher, LockedSession, MemoryWriter, PortForwardKind, PortForwardOpsAction,
     RemoteExecutor, RemoteFsExecutor, ResolvedToolTarget, RuntimeInspector, SessionCatalogAction,
     SftpTransferAction, SkillLoader, SnapshotBlobStore, SubagentModelTier, SubagentRunner,

@@ -53,10 +53,7 @@ fn legacy_terminal_tab_is_removed() {
 
 #[test]
 fn non_session_tabs_do_not_construct_placeholder_sessions() {
-    let git = read("src/git/actions/mod.rs");
     let player = read("src/record/ops.rs");
-    assert!(!git.contains("git_placeholder_session"));
-    assert!(!git.contains("Connection::Local"));
     assert!(!player.contains("dummy_session"));
 }
 

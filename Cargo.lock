@@ -10803,7 +10803,6 @@ dependencies = [
  "transom-ai",
  "transom-container",
  "transom-core",
- "transom-git",
  "transom-net",
  "transom-platform",
  "transom-store",
@@ -10939,19 +10938,6 @@ dependencies = [
  "transom-core",
  "transom-platform",
  "winreg 0.10.1",
-]
-
-[[package]]
-name = "transom-git"
-version = "1.11.4"
-dependencies = [
- "log",
- "parking_lot 0.13.0",
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "transom-core",
 ]
 
 [[package]]
@@ -11147,7 +11133,6 @@ dependencies = [
  "transom-core",
  "transom-crypto",
  "transom-desktop",
- "transom-git",
  "transom-net",
  "transom-platform",
  "transom-rdp",

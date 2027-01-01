@@ -320,39 +320,6 @@ fn panel_event_handlers_do_not_read_back() {
     );
 }
 
-/// Git 工作区必须由实体持有：标签内容存 `Entity<GitWorkspace>`，旧的可变
-/// 引用访问器不得复活。实体化后动作与状态同处，状态生命周期随标签页。
-#[test]
-fn git_workspace_is_owned_by_entity() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let types =
-        std::fs::read_to_string(root.join("src/app/tab/model.rs")).expect("读取标签模型失败");
-    let git =
-        std::fs::read_to_string(root.join("src/app/tab/git.rs")).expect("读取 Git 标签类型失败");
-    assert!(
-        types.contains("Git(GitTab)") && git.contains("workspace: Entity<GitWorkspace>"),
-        "TabContent::Git 必须通过 GitTab 持有 Entity<GitWorkspace>"
-    );
-    let state = std::fs::read_to_string(root.join("src/app/state.rs")).expect("读取 AppState 失败");
-    for forbidden in [
-        "fn git_state_of_tab(",
-        "fn git_state_of_tab_mut(",
-        "fn git_state_of(",
-        "fn git_state_of_mut(",
-    ] {
-        assert!(
-            !state.contains(forbidden) && !types.contains(forbidden),
-            "旧的 Git 引用访问器不得复活：{forbidden}"
-        );
-    }
-    let entity =
-        std::fs::read_to_string(root.join("src/git/entity.rs")).expect("读取 Git 实体失败");
-    assert!(
-        entity.contains("pub(crate) struct GitWorkspace"),
-        "GitWorkspace 实体必须存在于 git/entity.rs"
-    );
-}
-
 /// 容器工作区必须由实体持有：标签内容存 `Entity<ContainerWorkspace>`，旧的
 /// 可变引用访问器不得复活。实体化后状态生命周期随标签页。
 #[test]
@@ -810,28 +777,6 @@ fn sftp_app_shell_is_confined_to_bridges() {
             "/sftp/nav_actions/mod.rs",
             "/sftp/nav_actions/panel_events.rs",
             "/sftp/sync_actions.rs",
-        ],
-    );
-}
-
-/// Git 域除 actions 桥接及显式外联入口外，所有视图、状态、类型与弹窗不得引用 AppShell。
-#[test]
-fn git_app_shell_is_confined_to_bridges() {
-    assert_app_shell_confined_to(
-        "git",
-        &[
-            "/git/actions/event_dispatch/action_done.rs",
-            "/git/actions/event_dispatch/mod.rs",
-            "/git/actions/event_dispatch/read_events.rs",
-            "/git/actions/event_dispatch/shelf_events.rs",
-            "/git/actions/init_event.rs",
-            "/git/actions/mod.rs",
-            "/git/actions/modal_bridges/clone.rs",
-            "/git/actions/modal_bridges/lightweight.rs",
-            "/git/actions/modal_bridges/mod.rs",
-            "/git/actions/modal_bridges/project.rs",
-            "/git/actions/sidebar_bridge.rs",
-            "/git/clone_modal/task.rs",
         ],
     );
 }

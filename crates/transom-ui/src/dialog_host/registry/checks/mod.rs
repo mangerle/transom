@@ -4,11 +4,9 @@
 //! 新增弹窗时在对应领域文件补一对函数，再在 [`super::MODALS`] 登记一行。
 
 mod container;
-mod git;
 mod session;
 
 pub(super) use container::*;
-pub(super) use git::*;
 pub(super) use session::*;
 
 use super::DialogCheckState;

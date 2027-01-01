@@ -51,12 +51,8 @@ pub(crate) struct PanelSubscriptions {
     pub(crate) forward: HashMap<transom_core::TabId, Subscription>,
     /// 容器工作区发往外壳的意图事件：一个标签一份订阅，按标签回收。
     pub(crate) container_workspaces: HashMap<TabId, Subscription>,
-    /// Git 工作区发往外壳的意图事件：一个标签一份订阅，按标签回收。
-    pub(crate) git_workspaces: HashMap<TabId, Subscription>,
     /// 容器引擎侧栏发往外壳的意图事件：侧栏是单例实体。
     pub(crate) container_sidebar: Option<Subscription>,
-    /// Git 侧栏发往外壳的意图事件：侧栏是单例实体。
-    pub(crate) git_sidebar: Option<Subscription>,
     /// 会话侧栏发往外壳的意图事件：侧栏是单例实体。
     pub(crate) session_sidebar: Option<Subscription>,
     /// 云同步视图发往外壳的意图事件：单例实体。
@@ -84,13 +80,6 @@ pub(crate) struct PanelSubscriptions {
     /// 会话回放弹窗：打开播放器、终端回放与外部文件选择由外壳处理。
     pub(crate) replay: Option<Subscription>,
     pub(crate) diff_viewer: Option<Subscription>,
-    pub(crate) git_project_modal: Option<Subscription>,
-    pub(crate) git_clone_modal: Option<Subscription>,
-    pub(crate) git_rebase_modal: Option<Subscription>,
-    pub(crate) git_conflict_modal: Option<Subscription>,
-    pub(crate) git_push_modal: Option<Subscription>,
-    pub(crate) git_name_modal: Option<Subscription>,
-    pub(crate) git_worktree_modal: Option<Subscription>,
     /// 订阅本身即生命周期守卫，无需读取。
     pub(crate) _status_metrics: Option<Subscription>,
     pub(crate) _git_focus: Option<Subscription>,
@@ -105,9 +94,7 @@ impl PanelSubscriptions {
             monitor: None,
             forward: HashMap::new(),
             container_workspaces: HashMap::new(),
-            git_workspaces: HashMap::new(),
             container_sidebar: None,
-            git_sidebar: None,
             session_sidebar: None,
             cloud_sync: None,
             update: None,
@@ -123,13 +110,6 @@ impl PanelSubscriptions {
             audit_viewer: None,
             replay: None,
             diff_viewer: None,
-            git_project_modal: None,
-            git_clone_modal: None,
-            git_rebase_modal: None,
-            git_conflict_modal: None,
-            git_push_modal: None,
-            git_name_modal: None,
-            git_worktree_modal: None,
             _status_metrics: None,
             _git_focus: None,
             ai_panel: None,
@@ -143,12 +123,6 @@ impl PanelSubscriptions {
     /// 集中在这里按 `TabId` 回收即可，避免某个关闭入口漏掉后订阅一直留在映射里。
     pub(crate) fn prune_container_workspaces(&mut self, alive: &[TabId]) {
         self.container_workspaces
-            .retain(|tab_id, _| alive.contains(tab_id));
-    }
-
-    /// 丢弃已关闭标签的 Git 工作区事件订阅。
-    pub(crate) fn prune_git_workspaces(&mut self, alive: &[TabId]) {
-        self.git_workspaces
             .retain(|tab_id, _| alive.contains(tab_id));
     }
 }

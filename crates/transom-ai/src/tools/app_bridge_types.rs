@@ -70,9 +70,6 @@ pub(crate) fn validate_software_action(
         AppBridgeDomain::ContainerWorkspace => {
             parse_app_action::<ContainerWorkspaceAction>(domain.as_str(), action, args).map(|_| ())
         }
-        AppBridgeDomain::GitWorkspace => {
-            parse_app_action::<GitWorkspaceAction>(domain.as_str(), action, args).map(|_| ())
-        }
         AppBridgeDomain::AppSettingsOps => {
             parse_app_action::<AppSettingsOpsAction>(domain.as_str(), action, args).map(|_| ())
         }
@@ -269,32 +266,6 @@ pub enum ContainerWorkspaceAction {
     ComposeUp,
     ComposeDown,
     OpenExecTerminal,
-}
-
-/// 领域 7：`git_workspace` 强类型动作。
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum GitWorkspaceAction {
-    ListProjects,
-    Status,
-    Log,
-    Diff,
-    Branches,
-    Stage,
-    StageAll,
-    Unstage,
-    Discard,
-    DeleteUntracked,
-    Commit,
-    Checkout,
-    CreateBranch,
-    RenameBranch,
-    Pull,
-    Fetch,
-    Push,
-    StashList,
-    StashSave,
-    StashPop,
 }
 
 /// 领域 9：`app_settings_ops` 强类型动作。

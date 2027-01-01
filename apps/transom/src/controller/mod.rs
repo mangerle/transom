@@ -19,7 +19,6 @@ use transom_core::{
     AppCommand, AppError, AppEvent, ConnectionId, ContainerRequestId, ErrorCode, ForwardId,
     KnownHostsStore, SecretStore, SftpOperation, TabId, TerminalCommand, TerminalIo, TransferId,
 };
-use transom_git::{GitConfig, GitService};
 use transom_net::{ForwardTask, FtpClient, SftpClient, SshSession};
 use transom_sync::CloudSyncService;
 use transom_zmodem::ZmodemConfig;
@@ -27,7 +26,6 @@ use transom_zmodem::ZmodemConfig;
 mod ai_ops;
 mod commands;
 mod container_ops;
-mod git_ops;
 mod host_exec;
 mod internal;
 mod lifecycle;
@@ -49,8 +47,6 @@ pub struct ControllerStores {
     pub session_store: Arc<dyn transom_core::SessionStore>,
     pub settings_store: Arc<dyn transom_core::SettingsStore>,
     pub backup: Arc<dyn transom_core::BackupService>,
-    pub git_projects: Arc<dyn transom_core::GitProjectStore>,
-    pub shelf_store: Arc<dyn transom_store::ShelfRepository>,
     pub sync_state: Arc<dyn transom_store::SyncStateRepository>,
     pub ai_store: Arc<transom_store::AiStore>,
     pub runtime_paths: transom_store::RuntimePaths,
@@ -86,8 +82,6 @@ impl Controller {
             session_store,
             settings_store,
             backup,
-            git_projects,
-            shelf_store,
             sync_state,
             ai_store,
             runtime_paths,
@@ -122,8 +116,6 @@ impl Controller {
             session_store,
             settings_store,
             backup,
-            git_projects,
-            shelf_store,
             ai_store,
             runtime_paths,
             command_rx,
@@ -319,8 +311,6 @@ struct ControlPlaneWiring {
     session_store: Arc<dyn transom_core::SessionStore>,
     settings_store: Arc<dyn transom_core::SettingsStore>,
     backup: Arc<dyn transom_core::BackupService>,
-    git_projects: Arc<dyn transom_core::GitProjectStore>,
-    shelf_store: Arc<dyn transom_store::ShelfRepository>,
     ai_store: Arc<transom_store::AiStore>,
     runtime_paths: transom_store::RuntimePaths,
     command_rx: flume::Receiver<AppCommand>,
@@ -341,8 +331,6 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         session_store,
         settings_store,
         backup,
-        git_projects,
-        shelf_store,
         ai_store,
         runtime_paths,
         command_rx,
@@ -360,8 +348,6 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         session_store,
         settings_store,
         backup,
-        git_projects,
-        shelf_store,
         ai_store,
         ai_config,
         runtime_paths,
@@ -372,8 +358,6 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         action_permits: Arc::new(tokio::sync::Semaphore::new(
             host_exec::MAX_CONCURRENT_ACTIONS,
         )),
-        git: Arc::new(GitService::new()),
-        git_config: Arc::new(parking_lot::RwLock::new(GitConfig::default())),
         local_processes: Arc::new(parking_lot::Mutex::new(
             transom_platform::system::ProcessSampler::new(),
         )),
@@ -389,7 +373,6 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         let has_monitors = !state.monitor_set.is_empty();
         let has_container_ops = !state.container_ops.is_empty();
         let has_cleanup = !state.cleanup_set.is_empty();
-        let has_git = !state.git_set.is_empty();
         let has_ai = !state.ai.run_set.is_empty();
         let has_sync = state.sync_task.is_some();
         let incoming = tokio::select! {
@@ -417,10 +400,6 @@ async fn run_controller(wiring: ControlPlaneWiring) {
             }
             joined = state.cleanup_set.join_next(), if has_cleanup => {
                 report_join_error("会话收尾", joined);
-                continue;
-            }
-            joined = state.git_set.join_next(), if has_git => {
-                report_join_error("Git 请求", joined);
                 continue;
             }
             joined = state.ai.run_set.join_next(), if has_ai => {

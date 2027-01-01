@@ -23,7 +23,6 @@ transom-container.workspace = true
 transom-zmodem.workspace = true
 transom-sync.workspace = true
 transom-store.workspace = true
-transom-git.workspace = true
 transom-updater.workspace = true
 transom-ai.workspace = true
 tokio-util.workspace = true

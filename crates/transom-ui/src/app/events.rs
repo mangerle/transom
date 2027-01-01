@@ -44,9 +44,6 @@ impl AppShell {
                     cx,
                 );
             }
-            AppEvent::Git(git_event) => {
-                crate::git::actions::dispatch_git_event(&mut self.state, git_event, cx);
-            }
             AppEvent::Ai(ai_event) => {
                 crate::ai::dispatch_ai_event(&mut self.state, *ai_event, window, cx);
             }

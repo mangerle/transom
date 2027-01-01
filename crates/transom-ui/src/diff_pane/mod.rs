@@ -11,9 +11,7 @@ mod types;
 
 pub(crate) use compute::{create_diff_state, prepare_diff_document, sync_diff_state_options};
 pub(crate) use controls::{
-    OptionsUpdater, render_change_nav_buttons, render_change_nav_with_handlers, render_diff_body,
-    render_option_controls,
+    OptionsUpdater, render_change_nav_buttons, render_diff_body, render_option_controls,
 };
-pub(crate) use hunk::PreparedHunk;
 pub(crate) use search::{DiffSearchBarProps, DiffSearchState, render_diff_search_bar};
-pub(crate) use types::{DiffViewOptions, IgnoreWhitespace, PreparedDiffDocument};
+pub(crate) use types::DiffViewOptions;

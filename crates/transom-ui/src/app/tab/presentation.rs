@@ -13,7 +13,7 @@ use crate::palette::Palette;
 use crate::session_appearance::{session_color, session_icon};
 use crate::workspace::pane_status_indicator;
 use gpui_kit::*;
-use transom_core::{ContainerEngineKind, GitProject};
+use transom_core::ContainerEngineKind;
 use transom_ui_icons::AppIcon;
 use transom_ui_icons::{CustomIcon, DomainIcon, UiIcon};
 
@@ -71,23 +71,13 @@ pub(crate) fn tab_icon(
     tab: &WorkspaceTab,
     active: bool,
     p: &Palette,
-    cx: &App,
+    _cx: &App,
 ) -> (AppIcon, Hsla) {
     if tab.is_player() {
         return (AppIcon::Domain(DomainIcon::MONITOR), p.muted_foreground);
     }
     if tab.is_monitor() {
         return (AppIcon::Domain(DomainIcon::MONITOR), p.primary);
-    }
-    if let Some(workspace) = tab.git_workspace() {
-        let workspace_state = &workspace.read(cx).state;
-        let icon = git_project_icon(&workspace_state.project);
-        let color = git_project_color(&workspace_state.project).unwrap_or(if active {
-            p.sidebar_accent_foreground
-        } else {
-            p.muted_foreground
-        });
-        return (icon, color);
     }
     if let Some(profile) = tab.container_profile() {
         let icon = session_icon(profile.icon).unwrap_or_else(|| {
@@ -126,22 +116,9 @@ pub(crate) fn tab_icon(
     (icon, color)
 }
 
-/// 用户为会话、Git 项目或监控目标配置的环境色；未配置时不画强调条。
-pub(crate) fn tab_accent(state: &AppState, tab: &WorkspaceTab, cx: &App) -> Option<Hsla> {
-    if let Some(workspace) = tab.git_workspace() {
-        return git_project_color(&workspace.read(cx).state.project);
-    }
+/// 用户为会话或监控目标配置的环境色；未配置时不画强调条。
+pub(crate) fn tab_accent(state: &AppState, tab: &WorkspaceTab, _cx: &App) -> Option<Hsla> {
     state.session_appearance(tab).color
-}
-
-/// Git 标签图标与左侧仓库行保持一致，统一使用 Git 领域图标。
-fn git_project_icon(_project: &GitProject) -> AppIcon {
-    UiIcon::VCS.into()
-}
-
-/// Git 项目配置的环境色；未配置时不画强调条。
-fn git_project_color(project: &GitProject) -> Option<Hsla> {
-    session_color(project.color)
 }
 
 /// 标签状态点颜色：ZMODEM 传输中优先用强调色，其余按展示状态。
@@ -162,7 +139,6 @@ pub(crate) fn tab_subtitle(tab: &WorkspaceTab) -> String {
         TabContent::Player(_) => rust_i18n::t!("tab_subtitle.player").to_string(),
         TabContent::Monitor(_) => rust_i18n::t!("tab_subtitle.monitor").to_string(),
         TabContent::Containers(_) => rust_i18n::t!("tab_subtitle.containers").to_string(),
-        TabContent::Git(_) => rust_i18n::t!("tab_subtitle.git").to_string(),
         TabContent::Rdp(_) => rust_i18n::t!("rdp.desktop").to_string(),
     }
 }
@@ -184,39 +160,5 @@ pub(crate) fn compact_tab_icon(tab: &WorkspaceTab) -> AppIcon {
                 AppIcon::Domain(DomainIcon::CONTAINER)
             }
         }
-        TabContent::Git(_) => AppIcon::Ui(UiIcon::VCS),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{git_project_color, git_project_icon};
-    use std::path::PathBuf;
-    use transom_core::{GitProject, SessionColor, SessionIcon};
-    use transom_ui_icons::AppIcon;
-    use transom_ui_icons::UiIcon;
-
-    #[test]
-    fn git_project_default_icon_matches_repository_row() {
-        let project = GitProject::new(PathBuf::from("/tmp/transom-git-icon"));
-        assert!(matches!(
-            git_project_icon(&project),
-            AppIcon::Ui(UiIcon::VCS)
-        ));
-    }
-
-    #[test]
-    fn git_project_icon_stays_unified_while_color_is_configurable() {
-        let mut project = GitProject::new(PathBuf::from("/tmp/transom-git-icon"));
-        project.icon = SessionIcon::Database;
-        project.color = SessionColor::Blue;
-        assert!(matches!(
-            git_project_icon(&project),
-            AppIcon::Ui(UiIcon::VCS)
-        ));
-        assert_eq!(
-            git_project_color(&project),
-            super::session_color(SessionColor::Blue)
-        );
     }
 }

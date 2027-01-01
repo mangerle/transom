@@ -114,7 +114,6 @@ macro_rules! for_each_app_bridge_tool {
             app_tools::HostMonitorTool,
             app_tools::PortForwardOpsTool,
             app_tools_dev::ContainerWorkspaceTool,
-            app_tools_dev::GitWorkspaceTool,
             app_tools_dev::AppSettingsOpsTool,
             app_tools_dev::AiMemorySkillsTool,
         )
@@ -186,9 +185,6 @@ macro_rules! for_each_planned_tool {
             );
             if $plan.app_visibility.container {
                 $emit!(app_tools_dev::ContainerWorkspaceTool);
-            }
-            if $plan.app_visibility.git {
-                $emit!(app_tools_dev::GitWorkspaceTool);
             }
             if $plan.app_visibility.settings_ops {
                 $emit!(app_tools_dev::AppSettingsOpsTool);

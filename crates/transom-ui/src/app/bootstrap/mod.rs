@@ -149,19 +149,9 @@ impl AppShell {
         })
     }
 
-    /// 安装窗口可见性观察器：当窗口重新可见或恢复前台时，若开启 auto_update_on_focus，自动刷新所有打开的 Git 项目状态。
-    fn observe_window_focus(window: &mut Window, cx: &mut Context<Self>) -> Subscription {
-        let app_entity = cx.entity();
-        window.observe_window_visibility(move |visibility, _window, cx| {
-            if visibility.is_visible() {
-                app_entity.update(cx, |shell, cx| {
-                    if app_settings(cx).git.auto_update_on_focus {
-                        crate::git::actions::GitActions::new(&mut shell.state)
-                            .git_refresh_active_projects(cx);
-                    }
-                });
-            }
-        })
+    /// 安装窗口可见性观察器（占位保留）。
+    fn observe_window_focus(window: &mut Window, _cx: &mut Context<Self>) -> Subscription {
+        window.observe_window_visibility(move |_visibility, _window, _cx| {})
     }
 
     /// 安装面板事件订阅与输入框联动；全部订阅由 `TaskHub` 托管生命周期。
@@ -195,17 +185,6 @@ impl AppShell {
                     .ui
                     .window_requests
                     .push_container_sidebar(event.clone());
-                cx.notify();
-            },
-        ));
-        self.state.runtime.tasks.subscriptions.git_sidebar = Some(cx.subscribe(
-            &self.state.features.git_sidebar,
-            |shell, _view, event: &crate::git::GitSidebarEvent, cx| {
-                shell
-                    .state
-                    .ui
-                    .window_requests
-                    .push_git_sidebar(event.clone());
                 cx.notify();
             },
         ));
@@ -418,7 +397,6 @@ impl AppShell {
                         if minute_elapsed >= 60 {
                             minute_elapsed = 0;
                             this.tick_git_sync(cx);
-                            this.tick_git_auto_fetch(cx);
                             this.tick_container_cleanup(cx);
                         }
                     })

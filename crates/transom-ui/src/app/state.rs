@@ -24,7 +24,6 @@ use crate::broadcast::BroadcastBarState;
 use crate::cloud_sync::{CloudSyncView, GitSyncScheduler};
 use crate::dialog_host::OpenModals;
 use crate::editor::EditorPanels;
-use crate::git::GitWorkspace;
 use crate::keymap::ShortcutRecordingState;
 use crate::palette::localized_error;
 use crate::probe::ProbeBadge;
@@ -32,13 +31,13 @@ use crate::sidebar::SidebarState;
 use crate::workspace::WorkspaceState;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::resizable::ResizableState;
-use gpui_kit::{App, Context, Entity, Window};
+use gpui_kit::{Context, Entity, Window};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use transom_core::PanelSide;
-use transom_core::{AppCommand, AppSettings, GitProjectId, SessionCatalog, SessionId, TabId};
+use transom_core::{AppCommand, AppSettings, SessionCatalog, SessionId, TabId};
 use transom_platform::shell::ShellOption;
 
 /// 后台定时自动化节拍状态。
@@ -143,7 +142,6 @@ pub(crate) struct FeatureState {
     pub(crate) update: Entity<crate::app::update::UpdateView>,
     pub(crate) monitor: Entity<crate::monitor::MonitorView>,
     pub(crate) containers: crate::container::ContainerUiState,
-    pub(crate) git_sidebar: Entity<crate::git::GitSidebarView>,
     pub(crate) editors: Entity<EditorPanels>,
     pub(crate) diff_viewer: Option<Entity<crate::diff_viewer::DiffViewerView>>,
     pub(crate) broadcast: BroadcastBarState,
@@ -179,28 +177,6 @@ impl AppState {
             .active_tab
             .and_then(|tab_id| self.workspace.tab(tab_id))
             .is_some_and(|tab| tab.terminal().is_some())
-    }
-
-    /// 按标签 id 取 Git 工作区实体句柄。
-    ///
-    /// 返回的是句柄而不是引用：调用方自行决定 `read` 还是 `update`，避免同一
-    /// 标签页在渲染期与动作期各持一份状态。`tab_id` 不存在或不是 Git 标签时
-    /// 返回 `None`。
-    pub(crate) fn git_workspace(&self, tab_id: TabId) -> Option<Entity<GitWorkspace>> {
-        let index = self.workspace.tab_index(tab_id)?;
-        self.workspace.tabs[index].git_workspace()
-    }
-
-    /// 按项目 id 取 Git 工作区实体句柄。
-    ///
-    /// 项目 id 存在实体内部，读取需要只读的 `App` 上下文；查找口径与旧实现
-    /// 一致——按标签出现顺序取第一个打开该项目的 Git 标签。
-    pub(crate) fn git_workspace_of_project(
-        &self,
-        project_id: GitProjectId,
-        cx: &App,
-    ) -> Option<Entity<GitWorkspace>> {
-        self.workspace.git_workspace_of_project(project_id, cx)
     }
 
     /// 让设置实体执行保存：表单收集、主题校验与窗口外观落定都在实体内部完成。

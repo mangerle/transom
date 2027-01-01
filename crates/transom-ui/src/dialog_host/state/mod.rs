@@ -65,9 +65,6 @@ impl ModalKind {
         if let Some(handled) = self.container_cancel(app_state, cx) {
             return handled;
         }
-        if let Some(handled) = self.git_cancel(app_state, cx) {
-            return handled;
-        }
         match self {
             ModalKind::SftpConfirm
             | ModalKind::HostKeyConfirm

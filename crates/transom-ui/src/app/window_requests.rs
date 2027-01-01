@@ -10,7 +10,6 @@
 
 use crate::container::ContainerWorkspaceEvent;
 use crate::editor::{EditorCloseRequest, EditorPanelEvent};
-use crate::git::GitWorkspaceEvent;
 use crate::monitor::MonitorPanelEvent;
 use crate::settings::SettingsRequest;
 use crate::sftp::SftpPanelEvent;
@@ -29,12 +28,8 @@ pub(crate) enum WindowRequest {
     },
     /// 容器侧栏动作：侧栏是单例实体，事件自带全部数据。
     ContainerSidebar(crate::container::ContainerSidebarEvent),
-    /// Git 侧栏发往外壳的意图动作。
-    GitSidebar(crate::git::GitSidebarEvent),
     /// 会话侧栏发往外壳的意图动作。
     SessionSidebar(crate::sidebar::SessionSidebarEvent),
-    /// Git 工作区窗口级动作。
-    Git(GitWorkspaceEvent),
     /// 激活指定标签并同步窗口焦点。
     ActivateTab(TabId),
     /// 打开设置弹窗并定位到指定页。
@@ -146,16 +141,8 @@ impl WindowRequests {
         self.push(WindowRequest::ContainerSidebar(event));
     }
 
-    pub(crate) fn push_git_sidebar(&mut self, event: crate::git::GitSidebarEvent) {
-        self.push(WindowRequest::GitSidebar(event));
-    }
-
     pub(crate) fn push_session_sidebar(&mut self, event: crate::sidebar::SessionSidebarEvent) {
         self.push(WindowRequest::SessionSidebar(event));
-    }
-
-    pub(crate) fn push_git(&mut self, event: GitWorkspaceEvent) {
-        self.push(WindowRequest::Git(event));
     }
 
     pub(crate) fn push_activate_tab(&mut self, tab_id: TabId) {

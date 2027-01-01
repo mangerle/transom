@@ -295,20 +295,6 @@ impl AppShell {
                 view.render_monitor_tab_content(params, window, cx, p)
             });
         }
-        if self.state.workspace.tabs[index].git_workspace().is_some() {
-            let Some(workspace) = self.state.git_workspace(tab_id) else {
-                return div().into_any_element();
-            };
-            let project_id = workspace.read(cx).state.project.id;
-            let badge = self
-                .state
-                .git_registry(cx)
-                .badges
-                .get(&project_id)
-                .cloned()
-                .unwrap_or_default();
-            return crate::git::workspace::render_git_tab(workspace, badge, window, cx, p);
-        }
         // FTP 会话没有终端：面板挂载后它就是窗格正文（不走侧槽，
         // 见 `plan_workspace_layout` 的侧槽抑制）；未挂载时回落状态页。
         if let Some(view) = self.state.sftp_view(tab_id)

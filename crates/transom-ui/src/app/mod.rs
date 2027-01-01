@@ -38,8 +38,6 @@ pub(crate) mod diff_viewer;
 pub(crate) mod editor;
 #[path = "../forward/mod.rs"]
 pub(crate) mod forward;
-#[path = "../git/mod.rs"]
-pub(crate) mod git;
 #[path = "../identity/mod.rs"]
 pub(crate) mod identity;
 #[path = "../keys/mod.rs"]
@@ -127,7 +125,7 @@ pub(crate) mod update;
 mod window_requests;
 
 pub(crate) use completion_source::CompletionSource;
-pub(crate) use modal_hub::{GitModals, ModalHub, ToolModalEntities};
+pub(crate) use modal_hub::{ModalHub, ToolModalEntities};
 pub(crate) use persistence::Persistence;
 pub(crate) use runtime::spawn_blocking_local;
 pub(crate) use secret_prefill::prefill_secret_fields;
@@ -156,8 +154,7 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use transom_core::{
-    AppCommand, AppSettings, GitCommand, SessionCatalog, StartupTabs, TabId, TabPosition,
-    UiThemeMode,
+    AppCommand, AppSettings, SessionCatalog, StartupTabs, TabId, TabPosition, UiThemeMode,
 };
 
 pub(crate) use types::*;
@@ -390,30 +387,6 @@ impl AppShell {
             .tick(interval)
         {
             crate::cloud_sync::CloudSyncActions::new(&mut self.state).start_git_sync_scheduled(cx);
-        }
-    }
-
-    /// 每分钟节拍：达到 Git 自动抓取配置间隔时，对所有打开的 Git 项目触发一次 git fetch。
-    fn tick_git_auto_fetch(&mut self, cx: &mut Context<Self>) {
-        let interval = app_settings(cx).git.auto_fetch_interval as u64;
-        if interval == 0 {
-            return;
-        }
-        let (due, projects) = self.state.update_git_registry(cx, |git| {
-            let due = git.auto_fetch_schedule.tick(interval);
-            (
-                due,
-                if due {
-                    git.projects.clone()
-                } else {
-                    Vec::new()
-                },
-            )
-        });
-        if due {
-            for project in projects {
-                self.send_command(GitCommand::Fetch { project });
-            }
         }
     }
 }

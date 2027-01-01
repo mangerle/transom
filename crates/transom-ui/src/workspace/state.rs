@@ -13,9 +13,9 @@
 use crate::app::{TabGroup, WorkspaceTab};
 use crate::tiling::TiledTabs;
 use gpui_kit::component::resizable::ResizableState;
-use gpui_kit::{App, Entity};
+use gpui_kit::Entity;
 use std::collections::{HashMap, HashSet};
-use transom_core::{EngineProfileId, GitProjectId, GroupId, SplitId, TabId};
+use transom_core::{EngineProfileId, GroupId, SplitId, TabId};
 
 /// 工作区核心状态：聚合全部活动标签、分割树分组、并排平铺网格与焦点追踪。
 pub struct WorkspaceState {
@@ -64,24 +64,6 @@ impl WorkspaceState {
     /// 标签是否存在。
     pub(crate) fn has_tab(&self, id: TabId) -> bool {
         self.tabs.iter().any(|tab| tab.id == id)
-    }
-
-    /// 按项目 ID 查找已打开的 Git 标签。
-    pub(crate) fn git_tab_for_project(&self, project_id: GitProjectId, cx: &App) -> Option<TabId> {
-        self.tabs.iter().find_map(|tab| {
-            let workspace = tab.git_workspace()?;
-            (workspace.read(cx).state.project.id == project_id).then_some(tab.id)
-        })
-    }
-
-    /// 按项目 ID 查找 Git 工作区实体。
-    pub(crate) fn git_workspace_of_project(
-        &self,
-        project_id: GitProjectId,
-        cx: &App,
-    ) -> Option<Entity<crate::git::GitWorkspace>> {
-        let tab_id = self.git_tab_for_project(project_id, cx)?;
-        self.tab(tab_id)?.git_workspace()
     }
 
     /// 按引擎配置 ID 查找已打开的容器标签。

@@ -12,21 +12,20 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use transom_core::{
-    AppError, BackupService, GitProjectStore, HistoryStore, KnownHostsStore, SecretStore,
-    SessionStore, SettingsStore,
+    AppError, BackupService, HistoryStore, KnownHostsStore, SecretStore, SessionStore,
+    SettingsStore,
 };
 
 use crate::db::DbHandle;
 use crate::sqlite::{
-    CATALOG_SYNC_ENTITY_TYPES, DEFAULT_TOMBSTONE_RETENTION_MS, SqliteGitProjectStore,
-    SqliteHistoryStore, SqliteKnownHostsStore, SqliteSessionStore, SqliteSettingsStore,
-    SqliteSyncHistoryStore, SqliteSyncStateStore, SyncStateRepository,
+    CATALOG_SYNC_ENTITY_TYPES, DEFAULT_TOMBSTONE_RETENTION_MS, SqliteHistoryStore,
+    SqliteKnownHostsStore, SqliteSessionStore, SqliteSettingsStore, SqliteSyncHistoryStore,
+    SqliteSyncStateStore, SyncStateRepository,
 };
 use crate::{
     AiStore, AuditAssetStore, AuditRepository, CatalogBackupService, ComposeAssetStore,
     ComposeRepository, KeyringSecretStore, RecordingAssetStore, RecordingRepository,
-    ShelfAssetStore, ShelfRepository, SyncHistoryRepository, ThemeAssetStore, ThemeRepository,
-    paths,
+    SyncHistoryRepository, ThemeAssetStore, ThemeRepository, paths,
 };
 
 /// 内部运行期端点与受管目录路径集合（不暴露根目录）。
@@ -105,11 +104,6 @@ impl RuntimePaths {
     pub fn log_file_path(&self) -> PathBuf {
         self.log_dir().join("transom.log")
     }
-
-    /// Git 离线搁置集（Shelf）资产目录。
-    pub fn shelf_dir(&self) -> PathBuf {
-        self.config_root.join("shelf")
-    }
 }
 
 /// 应用存储装配根：统一初始化并分发各领域仓储句柄。
@@ -122,8 +116,6 @@ pub struct StorageService {
     pub secret_store: Arc<dyn SecretStore>,
     pub backup: Arc<dyn BackupService>,
     pub history: Arc<dyn HistoryStore>,
-    pub git_projects: Arc<dyn GitProjectStore>,
-    pub shelf_store: Arc<dyn ShelfRepository>,
     pub sync_state: Arc<dyn SyncStateRepository>,
     pub ai_store: Arc<AiStore>,
     pub sync_history: Arc<dyn SyncHistoryRepository>,
@@ -187,10 +179,6 @@ impl StorageService {
         let backup: Arc<dyn BackupService> =
             Arc::new(CatalogBackupService::new(secret_store.clone()));
         let history: Arc<dyn HistoryStore> = Arc::new(SqliteHistoryStore::new(db.clone()));
-        let git_projects: Arc<dyn GitProjectStore> =
-            Arc::new(SqliteGitProjectStore::new(db.clone()));
-        let shelf_store: Arc<dyn ShelfRepository> =
-            Arc::new(ShelfAssetStore::new(runtime_paths.shelf_dir()));
         let sync_state: Arc<dyn SyncStateRepository> =
             Arc::new(SqliteSyncStateStore::new(db.clone()));
         let sync_history: Arc<dyn SyncHistoryRepository> =
@@ -212,8 +200,6 @@ impl StorageService {
             secret_store,
             backup,
             history,
-            git_projects,
-            shelf_store,
             sync_state,
             ai_store,
             sync_history,

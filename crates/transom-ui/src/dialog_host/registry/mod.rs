@@ -404,55 +404,6 @@ pub(super) static MODALS: &[ModalEntry] = &[
         is_open: checks::snippet_form_open,
         field_values: checks::snippet_form_values,
     },
-    ModalEntry {
-        kind: ModalKind::GitProject,
-        slug: "git-project",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::GIT_FORM),
-        is_open: checks::git_project_open,
-        field_values: checks::git_project_values,
-    },
-    ModalEntry {
-        kind: ModalKind::GitClone,
-        slug: "git-clone",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::GIT_CLONE),
-        is_open: checks::git_clone_open,
-        field_values: checks::git_clone_values,
-    },
-    ModalEntry {
-        kind: ModalKind::GitWorktree,
-        slug: "git-worktree",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::GIT_FORM),
-        is_open: checks::git_worktree_open,
-        field_values: checks::git_worktree_values,
-    },
-    ModalEntry {
-        kind: ModalKind::GitName,
-        slug: "git-name",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::INPUT),
-        is_open: checks::git_name_open,
-        field_values: checks::git_name_values,
-    },
-    ModalEntry {
-        kind: ModalKind::GitRebase,
-        slug: "git-rebase",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::GIT_FORM),
-        is_open: checks::git_rebase_open,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::GitPush,
-        slug: "git-push",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::GIT_PUSH),
-        is_open: checks::git_push_open,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::GitConflict,
-        slug: "git-conflict",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::GIT_CONFLICT),
-        is_open: checks::git_conflict_open,
-        field_values: checks::no_values,
-    },
 ];
 
 /// 取指定种类的注册信息。

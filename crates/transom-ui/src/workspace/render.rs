@@ -217,22 +217,6 @@ impl AppShell {
                         p,
                     )
                 }
-                SidebarSection::Git => {
-                    let active_project = self
-                        .state
-                        .workspace
-                        .active_tab
-                        .and_then(|tab_id| self.state.git_workspace(tab_id))
-                        .map(|workspace| workspace.read(cx).state.project.id);
-                    crate::git::sidebar::render_git_sidebar(
-                        crate::git::GitSidebarParams {
-                            view: &self.state.features.git_sidebar,
-                            git: self.state.git_registry(cx),
-                            active_project,
-                        },
-                        p,
-                    )
-                }
                 SidebarSection::CloudSync => {
                     self.state.features.cloud_sync.clone().into_any_element()
                 }

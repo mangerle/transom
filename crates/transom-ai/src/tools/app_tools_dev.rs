@@ -1,4 +1,4 @@
-//! 软件领域全局工具（容器工作区、Git 工作区、设置/备份/同步、AI 记忆与技能）。
+//! 软件领域全局工具（容器工作区、设置/备份/同步、AI 记忆与技能）。
 
 use std::sync::Arc;
 
@@ -49,41 +49,6 @@ define_app_tool! {
             "discover_engines" | "list_containers" | "inspect_container" | "container_logs"
             | "list_images" | "list_networks" | "list_volumes" => ToolRisk::SafeRead,
             "remove_container" | "remove_image" | "compose_down" => ToolRisk::Destructive,
-            _ => ToolRisk::Write,
-        }
-    }
-}
-
-define_app_tool! {
-    /// 领域 7：Git 工作区操作（项目列表、状态、日志、Diff、暂存、提交、分支、远程同步、Stash）。
-    pub struct GitWorkspaceTool {
-        tool_name: "git_workspace",
-        actions: [
-            "list_projects", "status", "log", "diff", "branches",
-            "stage", "stage_all", "unstage", "discard", "delete_untracked",
-            "commit", "checkout", "create_branch", "rename_branch",
-            "pull", "fetch", "push", "stash_list", "stash_save", "stash_pop"
-        ],
-        description: "操作 Transom Git 工作区仓库：list_projects / status / log / diff / branches / \
-         stage / stage_all / unstage / discard / delete_untracked / commit / checkout / \
-         create_branch / rename_branch / pull / fetch / push / stash_list / stash_save / stash_pop。",
-        schema_props: json!({
-            "repo_path": { "type": "string", "description": "仓库本地绝对路径，或从 list_projects 获取" },
-            "project_id": { "type": "string", "description": "已保存 Git 项目 ID" },
-            "paths": { "type": "array", "items": { "type": "string" } },
-            "path": { "type": "string" },
-            "message": { "type": "string", "description": "commit 或 stash_save 说明" },
-            "amend": { "type": "boolean" },
-            "branch": { "type": "string" },
-            "new_branch": { "type": "string" },
-            "remote": { "type": "string" },
-            "limit": { "type": "integer" }
-        }),
-        risk: |act| match act {
-            "list_projects" | "status" | "log" | "diff" | "branches" | "stash_list" => {
-                ToolRisk::SafeRead
-            }
-            "discard" | "delete_untracked" => ToolRisk::Destructive,
             _ => ToolRisk::Write,
         }
     }

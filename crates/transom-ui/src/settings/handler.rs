@@ -126,12 +126,6 @@ fn on_settings_saved(
     crate::shortcuts::apply_shortcut_settings(app_state, cx);
     crate::settings::apply_block_view_settings(app_state, cx);
     apply_triggers_to_terminals(app_state, &settings.triggers, cx);
-    // Git 可执行文件与提交作者是进程级配置：界面只投递意图，写入权归控制平面。
-    app_state.send_command(transom_core::GitCommand::Configure {
-        program: settings.git.executable_path.clone(),
-        author_name: settings.git.author_name.clone(),
-        author_email: settings.git.author_email.clone(),
-    });
     cx.notify();
 }
 

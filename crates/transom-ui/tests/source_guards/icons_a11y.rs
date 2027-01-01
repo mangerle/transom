@@ -7,9 +7,6 @@ use crate::common::{collect_rust_files, normalized_path, ui_source_files, walkdi
 fn large_lists_use_virtualization() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for (relative, required) in [
-        ("src/git/log_view/log_table.rs", "v_virtual_list"),
-        // Git Diff 与 SFTP 远程编辑器统一委托给基于 gpui_kit 虚拟列表底座的 diff_pane
-        ("src/git/diff_view/mod.rs", "render_diff_body("),
         ("src/editor/diff.rs", "render_diff_body("),
         ("src/diff_pane/controls.rs", "Diff::new("),
         ("src/container/list/render.rs", "v_virtual_list"),
@@ -25,72 +22,11 @@ fn large_lists_use_virtualization() {
     );
 }
 
-/// Git 日志三栏必须共用可拖拽分栏，不能退回固定宽度加静态边框。
-#[test]
-fn git_log_panes_are_resizable() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let content = std::fs::read_to_string(root.join("src/git/workspace.rs"))
-        .expect("读取 Git 日志工作区失败");
-    for required in [
-        "git-log-split-{tab_id}",
-        ".with_state(&log_split)",
-        "h_resizable(",
-    ] {
-        assert!(
-            content.contains(required),
-            "Git 日志三栏未接入可拖拽分栏：{required}"
-        );
-    }
-}
-
-/// 日志文件树的双击不得绕过单击路径去打开独立差异弹窗。
-#[test]
-fn git_log_file_rows_keep_single_click_behavior() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let content = std::fs::read_to_string(root.join("src/git/log_view/files_tree.rs"))
-        .expect("读取 Git 日志文件树失败");
-    assert!(
-        !content.contains("git_open_diff_modal"),
-        "日志文件树不得在双击时打开独立差异弹窗"
-    );
-    assert!(
-        content.contains("diff_commit_file"),
-        "日志文件树点击必须走右栏差异选择路径"
-    );
-}
-
-/// 提交面板文件行的双击与单击保持一致（均走右侧差异栏，不弹独立差异弹窗），且行尾不重复堆叠状态字母或差异按钮。
-#[test]
-fn git_commit_file_rows_keep_single_click_without_trailing_badges() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let content = std::fs::read_to_string(root.join("src/git/commit_modal/file_row.rs"))
-        .expect("读取 Git 提交文件行失败");
-    assert!(
-        !content.contains("git_open_diff_modal"),
-        "提交面板文件行双击不得打开独立差异弹窗"
-    );
-    assert!(
-        !content.contains("visual_letter"),
-        "提交面板文件行已由颜色区分状态，不得在行尾重复展示状态字母"
-    );
-    assert!(
-        !content.contains("git-row-diff-"),
-        "提交面板文件行点击整行即看差异，不得在行尾重复展示差异图标按钮"
-    );
-}
-
 /// 主要文件列表必须共享统一的文件类型图标解析器，不能继续使用通用 File 图标。
 #[test]
 fn file_lists_use_shared_file_type_icons() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     for relative in [
-        "src/git/log_view/files_tree.rs",
-        "src/git/commit_modal/file_row.rs",
-        "src/git/conflict_modal/panels.rs",
-        "src/git/shelf/mod.rs",
-        "src/git/diff_view/tabs.rs",
-        "src/git/log_view/menus/filter_menus.rs",
-        "src/git/dir_browser/pane.rs",
         "src/sftp/file_row_content.rs",
         "src/sftp/side_remote/types.rs",
         "src/sftp/search_modal.rs",
@@ -103,36 +39,6 @@ fn file_lists_use_shared_file_type_icons() {
         assert!(
             content.contains("AppIcon::for_file") || content.contains("sftp_file_icon("),
             "{relative} 未使用共享文件类型图标"
-        );
-    }
-}
-
-/// Git 第一阶段的工具条、筛选、差异和文件树必须使用 IntelliJ New UI 图标。
-#[test]
-fn git_first_phase_uses_new_ui_icons() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for relative in [
-        "src/git/bottom_log.rs",
-        "src/git/workspace.rs",
-        "src/git/commit_page/mod.rs",
-        "src/git/commit_box.rs",
-        "src/git/sidebar/mod.rs",
-        "src/git/sidebar/rows.rs",
-        "src/git/log_view/mod.rs",
-        "src/git/log_view/ref_toolbar.rs",
-        "src/git/log_view/log_refs.rs",
-        "src/git/log_view/log_details.rs",
-        "src/git/log_view/files_tree.rs",
-        "src/git/log_view/branch_tree/view.rs",
-        "src/git/log_view/worktrees_group.rs",
-        "src/git/diff_view/mod.rs",
-        "src/git/diff_view/tabs.rs",
-        "src/git/diff_view/menus.rs",
-    ] {
-        let content = std::fs::read_to_string(root.join(relative)).expect("读取 Git 图标源码失败");
-        assert!(
-            !content.contains("IconName::"),
-            "{relative} 仍在使用非 New UI 的 IconName 图标"
         );
     }
 }
@@ -212,49 +118,10 @@ fn app_icons_use_color_pipeline() {
     }
 }
 
-/// Git 身份、分支和远端分支必须复用同一个 VCS 图标，不能退回旧分支或服务器图标。
-#[test]
-fn git_identity_uses_one_icon() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for relative in [
-        "src/settings/mod.rs",
-        "src/settings/modal.rs",
-        "src/git/log_view/branch_tree/view.rs",
-        "src/git/log_view/mod.rs",
-        "src/git/workspace.rs",
-        "src/git/sidebar/rows.rs",
-        "src/app/tab/presentation.rs",
-    ] {
-        let content = std::fs::read_to_string(root.join(relative)).expect("读取 Git 图标源码失败");
-        assert!(
-            !content.contains("UiIcon::BRANCH") && !content.contains("UiIcon::WEB_SERVER"),
-            "{relative} 仍在使用非统一 Git 图标"
-        );
-        assert!(
-            content.contains("UiIcon::VCS"),
-            "{relative} 未使用统一 VCS 图标"
-        );
-    }
-    let branch_tree = std::fs::read_to_string(root.join("src/git/log_view/branch_tree/view.rs"))
-        .expect("读取 Git 分支树失败");
-    assert!(
-        branch_tree.contains("RefNodeKind::RemoteBranch => AppIconElement::new(UiIcon::VCS)"),
-        "远端分支必须使用统一 VCS 图标"
-    );
-}
-
 #[test]
 fn mutable_list_identities_use_business_ids() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let cases = [
-        (
-            "src/git/rebase_modal.rs",
-            &[
-                "git-rebase-{index}",
-                "git-rebase-up-{index}",
-                "git-rebase-act-{index}",
-            ][..],
-        ),
         (
             "src/sftp/queue_view/row.rs",
             &[
@@ -267,7 +134,6 @@ fn mutable_list_identities_use_business_ids() {
             "src/audit_viewer/render.rs",
             &["audit-log-item-{idx}", "delete-audit-log-{idx}"][..],
         ),
-        ("src/git/log_view/log_table.rs", &["git-commit-{index}"][..]),
     ];
     for (relative, forbidden) in cases {
         let content = std::fs::read_to_string(root.join(relative)).expect("读取列表文件失败");
@@ -278,12 +144,6 @@ fn mutable_list_identities_use_business_ids() {
             );
         }
     }
-    let diff_tabs = std::fs::read_to_string(root.join("src/git/diff_view/tabs.rs"))
-        .expect("读取 Git diff 标签失败");
-    assert!(
-        !diff_tabs.contains("NamedInteger(\"git-diff-tab\""),
-        "Git diff 标签不得使用位置索引作为 ElementId"
-    );
 }
 
 /// 标签导航必须保留可聚焦、可键盘激活的语义，不能退化为纯点击 div。
@@ -308,21 +168,6 @@ fn tabs_have_keyboard_semantics() {
         assert!(
             source.contains(required),
             "主标签栏缺少 gpui-kit Tab 键盘/可访问语义：{required}"
-        );
-    }
-    let diff_tabs = std::fs::read_to_string(root.join("src/git/diff_view/tabs.rs"))
-        .expect("读取 Git diff 标签栏失败");
-    for required in [
-        "Tabs::new(",
-        "Tab::new(",
-        ".selected(",
-        ".accessibility_label(",
-        ".set_position(",
-        "IconButton::new(",
-    ] {
-        assert!(
-            diff_tabs.contains(required),
-            "Git diff 标签栏缺少 gpui-kit Tab 键盘/可访问语义：{required}"
         );
     }
 }

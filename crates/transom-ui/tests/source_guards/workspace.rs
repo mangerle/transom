@@ -195,22 +195,6 @@ fn sftp_local_metadata_uses_blocking_pool() {
     }
 }
 
-/// Git 侧栏渲染只能读取实体缓存，禁止逐帧遍历项目并回查 Git 工作区。
-#[test]
-fn git_sidebar_render_uses_cached_badges() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let content = std::fs::read_to_string(root.join("crates/transom-ui/src/workspace/render.rs"))
-        .expect("读取工作区渲染文件失败");
-    assert!(
-        !content.contains("git_workspace_of_project"),
-        "Git 侧栏渲染不得逐帧回查工作区实体，分支应来自 GitHub.badges 缓存"
-    );
-    assert!(
-        !content.contains("active_branches"),
-        "Git 侧栏渲染不得每帧重建分支快照"
-    );
-}
-
 /// 终端核心必须独立于 GPUI，视图 crate 只通过重导出使用核心能力。
 #[test]
 fn terminal_core_stays_gpui_free() {
@@ -340,11 +324,6 @@ fn audit_hotspot_functions_stay_split() {
             30,
         ),
         (
-            "crates/transom-ui/src/git/commit_page/mod.rs",
-            "render_git_commit_page",
-            40,
-        ),
-        (
             "crates/transom-ui/src/container/detail/network.rs",
             "render_network_detail",
             50,
@@ -352,11 +331,6 @@ fn audit_hotspot_functions_stay_split() {
         (
             "crates/transom-ui/src/container/detail/files/mod.rs",
             "render_files",
-            45,
-        ),
-        (
-            "crates/transom-ui/src/git/actions/event_dispatch/action_done.rs",
-            "handle_git_action_done",
             45,
         ),
         (

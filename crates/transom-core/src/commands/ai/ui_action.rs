@@ -53,7 +53,6 @@ pub enum AiWorkspaceAction {
 pub enum AiWorkspacePanel {
     Sessions,
     Containers,
-    Git,
     Sync,
     Ai,
     Monitor,

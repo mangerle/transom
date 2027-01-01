@@ -19,7 +19,6 @@ use crate::tools::plan::PlanSnapshot;
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct AppToolVisibility {
     pub container: bool,
-    pub git: bool,
     pub settings_ops: bool,
     pub memory_skills: bool,
 }
@@ -35,7 +34,6 @@ impl AppToolVisibility {
     pub const fn all() -> Self {
         Self {
             container: true,
-            git: true,
             settings_ops: true,
             memory_skills: true,
         }
@@ -45,7 +43,6 @@ impl AppToolVisibility {
     pub const fn none() -> Self {
         Self {
             container: false,
-            git: false,
             settings_ops: false,
             memory_skills: false,
         }

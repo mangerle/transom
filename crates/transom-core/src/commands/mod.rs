@@ -11,7 +11,6 @@ mod ai_run_state;
 mod ai_stage;
 mod domain_commands;
 mod domain_events;
-mod git;
 
 pub use ai::{
     AcpCapabilities, AcpConfigOption, AcpSelectOption, AiAppEvent, AiApprovalDecision,
@@ -34,7 +33,6 @@ pub use domain_events::{
     ContainerAppEvent, DeepLinkRequest, ForwardAppEvent, HostAppEvent, SftpAppEvent, SyncAppEvent,
     TerminalAppEvent, ZmodemAppEvent,
 };
-pub use git::{GitAppEvent, GitCommand, GitShelfOperation};
 
 /// 应用顶层命令：按业务领域划分为子枚举。
 pub enum AppCommand {
@@ -46,7 +44,6 @@ pub enum AppCommand {
     Zmodem(ZmodemCommand),
     /// 容器命令体量明显大于其它领域，装箱避免整个 AppCommand 被撑大。
     Container(Box<ContainerCommand>),
-    Git(GitCommand),
     Ai(Box<AiCommand>),
 }
 
@@ -92,12 +89,6 @@ impl From<ContainerCommand> for AppCommand {
     }
 }
 
-impl From<GitCommand> for AppCommand {
-    fn from(cmd: GitCommand) -> Self {
-        Self::Git(cmd)
-    }
-}
-
 impl From<AiCommand> for AppCommand {
     fn from(cmd: AiCommand) -> Self {
         Self::Ai(Box::new(cmd))
@@ -113,7 +104,6 @@ pub enum AppEvent {
     Sync(SyncAppEvent),
     Zmodem(ZmodemAppEvent),
     Container(ContainerAppEvent),
-    Git(GitAppEvent),
     Ai(Box<AiAppEvent>),
     DeepLink { request: DeepLinkRequest },
 }
@@ -157,12 +147,6 @@ impl From<ZmodemAppEvent> for AppEvent {
 impl From<ContainerAppEvent> for AppEvent {
     fn from(event: ContainerAppEvent) -> Self {
         Self::Container(event)
-    }
-}
-
-impl From<GitAppEvent> for AppEvent {
-    fn from(event: GitAppEvent) -> Self {
-        Self::Git(event)
     }
 }
 

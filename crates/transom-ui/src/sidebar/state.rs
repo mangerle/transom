@@ -29,8 +29,6 @@ pub(crate) enum SidebarSection {
     Tabs,
     /// 容器连接与引擎列表。
     Containers,
-    /// Git 项目列表。
-    Git,
     /// 云同步状态、冲突与历史。
     CloudSync,
 }
@@ -192,13 +190,13 @@ mod tests {
 
     #[test]
     fn switching_sections_keeps_exactly_one_active_view() {
-        let mut navigation = SidebarNavigation::new(true, SidebarSection::Git);
+        let mut navigation = SidebarNavigation::new(true, SidebarSection::Containers);
 
         assert!(navigation.toggle_section(SidebarSection::Sessions));
         assert!(navigation.visible);
         assert_eq!(navigation.section, SidebarSection::Sessions);
         assert!(navigation.is_showing(SidebarSection::Sessions));
-        assert!(!navigation.is_showing(SidebarSection::Git));
+        assert!(!navigation.is_showing(SidebarSection::Containers));
     }
 
     #[test]
@@ -225,8 +223,8 @@ mod tests {
             SidebarSection::Tabs
         );
         assert_eq!(
-            SidebarSection::Git.resolved_for_tab_position(TabPosition::Top),
-            SidebarSection::Git
+            SidebarSection::Containers.resolved_for_tab_position(TabPosition::Top),
+            SidebarSection::Containers
         );
     }
 

@@ -23,7 +23,6 @@ transom-core.workspace = true
 transom-store.workspace = true
 transom-ai-contracts.workspace = true
 transom-desktop.workspace = true
-transom-git.workspace = true
 transom-terminal.workspace = true
 transom-updater.workspace = true
 transom-ui-icons.workspace = true

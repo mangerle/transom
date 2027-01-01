@@ -59,10 +59,6 @@ pub(super) async fn handle_command(
             handle_container_command(state, ctx, *cmd);
             LoopControl::Continue
         }
-        AppCommand::Git(cmd) => {
-            super::git_ops::handle_git_command(state, ctx, cmd);
-            LoopControl::Continue
-        }
         AppCommand::Ai(cmd) => {
             super::ai_ops::handle_ai_command(state, ctx, *cmd).await;
             LoopControl::Continue
@@ -265,8 +261,6 @@ pub(super) async fn shutdown(
     state.container_ops.shutdown().await;
     // 容器任务取消时只同步登记探针清理项；运行时关闭前在这里统一清空。
     ctx.container.shutdown().await;
-    // Git 请求全部是自带超时的子进程，限时等完即可，不需要单独中止。
-    state.git_set.shutdown().await;
     // 取消并回收所有在途 AI 运行任务。
     super::ai_ops::shutdown_ai_runs(state).await;
     let _ = shutdown_tx.send(());

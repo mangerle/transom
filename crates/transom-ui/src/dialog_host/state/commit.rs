@@ -21,7 +21,6 @@ impl ModalKind {
 
     fn run_commit(self, app_state: &mut AppState, window: &mut Window, cx: &mut Context<AppShell>) {
         if self.container_commit(app_state, window, cx).is_some()
-            || self.git_commit(app_state, window, cx).is_some()
             || self.sftp_commit(app_state, window, cx)
             || self.connection_commit(app_state, cx)
         {
@@ -199,7 +198,6 @@ impl ModalKind {
     pub(in super::super) fn focus_target(self, app_state: &AppState, cx: &App) -> ModalFocus {
         if let Some(target) = self
             .container_focus_target(app_state, cx)
-            .or_else(|| self.git_focus_target(app_state))
             .or_else(|| self.sftp_focus_target(app_state, cx))
         {
             return target;

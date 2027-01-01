@@ -30,10 +30,9 @@ use transom_ai::{
 };
 use transom_core::{
     AiAppEvent, AiPanelCapability, AiUiActionRequest, AppEvent, BackupService, ConnectionId,
-    GitProjectStore, KnownHostsStore, SecretStore, SessionId, SessionStore, SettingsStore, TabId,
+    KnownHostsStore, SecretStore, SessionId, SessionStore, SettingsStore, TabId,
 };
 
-use transom_git::GitConfig;
 use transom_net::SshRemote;
 use transom_platform::system::ProcessSampler;
 use transom_store::AiStore;
@@ -112,7 +111,6 @@ pub(super) async fn sync_ui_after_persist(
 #[derive(Clone)]
 pub(in crate::controller) struct AppBridgeDeps {
     pub(in crate::controller) stores: AppBridgeStores,
-    pub(in crate::controller) projects: AppBridgeProjects,
     pub(in crate::controller) runtime: AppBridgeRuntime,
     pub(in crate::controller) target: AppBridgeTarget,
 }
@@ -127,13 +125,6 @@ pub(in crate::controller) struct AppBridgeStores {
     pub(in crate::controller) backup: Arc<dyn BackupService>,
     pub(in crate::controller) ai_store: Arc<AiStore>,
     pub(in crate::controller) ai_config: Arc<AiConfigService>,
-}
-
-/// Git 项目目录服务集合。
-#[derive(Clone)]
-pub(in crate::controller) struct AppBridgeProjects {
-    pub(in crate::controller) git_projects: Arc<dyn GitProjectStore>,
-    pub(in crate::controller) git_config: Arc<parking_lot::RwLock<GitConfig>>,
 }
 
 /// 执行期事件、取消、任务与本地采样依赖。
@@ -193,10 +184,6 @@ impl AppBridgeDeps {
                 backup: ctx.backup.clone(),
                 ai_store: ctx.ai_store.clone(),
                 ai_config: ctx.ai_config.clone(),
-            },
-            projects: AppBridgeProjects {
-                git_projects: ctx.git_projects.clone(),
-                git_config: ctx.git_config.clone(),
             },
             runtime: AppBridgeRuntime {
                 local_processes: ctx.local_processes.clone(),
@@ -361,7 +348,6 @@ impl AppActionBridge for ControllerAppActionBridge {
                 system::handle_sftp_transfer(self, action, &args).await
             }
             AppBridgeDomain::ContainerWorkspace => dev::handle_container(self, action, &args).await,
-            AppBridgeDomain::GitWorkspace => dev::handle_git(self, action, &args).await,
             AppBridgeDomain::AppSettingsOps => system::handle_settings(self, action, &args).await,
             AppBridgeDomain::AiMemorySkills => {
                 memory::handle_memory_skills(self, action, &args).await

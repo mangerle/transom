@@ -5,7 +5,6 @@ use super::{TabCloseAction, TabContent, TabGroupOwner, TabStatus, WorkspaceTab};
 use crate::app::install_app_settings;
 use crate::cast_player::{CastPlayerParams, CastPlayerView};
 use crate::container::{ContainerWorkspace, ContainerWorkspaceState};
-use crate::git::{GitWorkspace, GitWorkspaceState};
 use crate::workspace::WorkspaceState;
 use gpui_kit::component::Root;
 use gpui_kit::{
@@ -43,20 +42,6 @@ fn probe_window(cx: &mut TestAppContext) -> &mut VisualTestContext {
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     cx
-}
-
-fn new_git_tab(
-    window: &mut Window,
-    cx: &mut App,
-    project: transom_core::GitProject,
-) -> WorkspaceTab {
-    let title = project.display_name();
-    let (command_tx, _) = flume::bounded(16);
-    let workspace = cx.new(|cx| {
-        let state = GitWorkspaceState::new(project, window, cx);
-        GitWorkspace::new(state, TabId::new(), command_tx)
-    });
-    WorkspaceTab::new_git(TabId::new(), title, workspace)
 }
 
 fn new_container_tab(
@@ -165,7 +150,6 @@ fn closing_non_session_tab_does_not_send_terminal_close() {
         TabContentKind::Player,
         TabContentKind::Monitor,
         TabContentKind::Container,
-        TabContentKind::Git,
     ] {
         let action = TabCloseAction::for_kind(kind, tab_id);
         assert!(!matches!(action, TabCloseAction::CloseTerminal { .. }));
@@ -180,7 +164,6 @@ fn non_session_tab_cannot_split_or_receive_session_events() {
         TabContentKind::Player,
         TabContentKind::Monitor,
         TabContentKind::Container,
-        TabContentKind::Git,
     ] {
         assert!(!kind.supports_split());
         assert!(!kind.is_session());
@@ -213,33 +196,6 @@ fn monitor_target_is_a_session_tab() {
 }
 
 #[test]
-fn monitor_target_selection_ignores_git_tabs() {
-    let mut app = TestAppContext::single();
-    let cx = probe_window(&mut app);
-    let (git_tab, session_tab) = cx.update(|window, cx| {
-        let git_project = transom_core::GitProject::new(PathBuf::from("/tmp/transom-monitor-git"));
-        let git_tab = new_git_tab(window, cx, git_project);
-        (
-            git_tab,
-            WorkspaceTab::new_session(TabId::new(), ssh_session()),
-        )
-    });
-    let mut workspace = WorkspaceState::new();
-    workspace.tabs.push(git_tab);
-    workspace.tabs.push(session_tab);
-    let session_id = workspace.tabs[1].id;
-
-    assert_eq!(
-        workspace.monitor_target_tab(Some(workspace.tabs[0].id)),
-        Some(session_id)
-    );
-    assert_eq!(
-        workspace.monitor_target_tab(Some(session_id)),
-        Some(session_id)
-    );
-}
-
-#[test]
 fn restore_skips_unknown_session_keys() {
     let mut catalog = SessionCatalog::default();
     let session = ssh_session();
@@ -251,54 +207,6 @@ fn restore_skips_unknown_session_keys() {
             .is_none()
     );
     assert!(crate::app::tab_coordination::saved_session_for_key(&catalog, &session_key).is_some());
-}
-
-#[test]
-fn git_tab_open_and_close_are_typed() {
-    let mut app = TestAppContext::single();
-    let cx = probe_window(&mut app);
-    let tab = cx.update(|window, cx| {
-        new_git_tab(
-            window,
-            cx,
-            transom_core::GitProject::new(PathBuf::from("/tmp/transom-tab-test")),
-        )
-    });
-
-    assert!(tab.session().is_none());
-    assert!(tab.connection_id().is_none());
-    assert!(tab.session_pane().is_none());
-    assert_eq!(tab.group_owner(), TabGroupOwner::Workspace(tab.id));
-    assert!(matches!(tab.close_action(), TabCloseAction::DropOnly));
-    assert_no_session_side_effects(&tab);
-    assert!(tab.git_workspace().is_some());
-    let workspace = tab.git_workspace().expect("Git 标签必须持有工作区实体");
-    cx.update(|window, cx| {
-        workspace.update(cx, |view, cx| {
-            let _ = view.render(window, cx);
-        });
-    });
-}
-
-#[test]
-fn git_project_reuses_existing_tab_id() {
-    let mut app = TestAppContext::single();
-    let cx = probe_window(&mut app);
-    let (project, first, second) = cx.update(|window, cx| {
-        let project = transom_core::GitProject::new(PathBuf::from("/tmp/transom-tab-reuse"));
-        let first = new_git_tab(window, cx, project.clone());
-        let second = new_git_tab(window, cx, project.clone());
-        (project, first, second)
-    });
-    let first_id = first.id;
-    let second_id = second.id;
-    let mut workspace = WorkspaceState::new();
-    workspace.tabs.push(first);
-    workspace.tabs.push(second);
-
-    let found = cx.update(|_, app| workspace.git_tab_for_project(project.id, app));
-    assert_eq!(found, Some(first_id));
-    assert_ne!(first_id, second_id);
 }
 
 #[test]

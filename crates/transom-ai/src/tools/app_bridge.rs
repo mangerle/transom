@@ -24,7 +24,6 @@ pub enum AppBridgeDomain {
     PortForwardOps,
     SftpTransfer,
     ContainerWorkspace,
-    GitWorkspace,
     AppSettingsOps,
     AiMemorySkills,
     RemoteExec,
@@ -34,14 +33,13 @@ pub enum AppBridgeDomain {
 
 impl AppBridgeDomain {
     /// 面向内置 AI 的软件操作领域清单，不包含远端执行/文件/传输路由。
-    pub const SOFTWARE_DOMAINS: [Self; 9] = [
+    pub const SOFTWARE_DOMAINS: [Self; 8] = [
         Self::SessionCatalog,
         Self::WorkspaceControl,
         Self::HostMonitor,
         Self::PortForwardOps,
         Self::SftpTransfer,
         Self::ContainerWorkspace,
-        Self::GitWorkspace,
         Self::AppSettingsOps,
         Self::AiMemorySkills,
     ];
@@ -62,7 +60,6 @@ impl AppBridgeDomain {
             Self::PortForwardOps => "port_forward_ops",
             Self::SftpTransfer => "sftp_transfer",
             Self::ContainerWorkspace => "container_workspace",
-            Self::GitWorkspace => "git_workspace",
             Self::AppSettingsOps => "app_settings_ops",
             Self::AiMemorySkills => "ai_memory_skills",
             Self::RemoteExec => "remote_exec",
@@ -80,7 +77,6 @@ impl AppBridgeDomain {
             Self::PortForwardOps => AiPanelCapability::PortForward,
             Self::SftpTransfer => AiPanelCapability::SftpTransfer,
             Self::ContainerWorkspace => AiPanelCapability::ContainerWorkspace,
-            Self::GitWorkspace => AiPanelCapability::GitWorkspace,
             Self::AppSettingsOps => AiPanelCapability::Settings,
             Self::AiMemorySkills => AiPanelCapability::MemorySkills,
             Self::RemoteExec => AiPanelCapability::RemoteExec,
@@ -101,7 +97,6 @@ impl AppBridgeDomain {
             "port_forward_ops" => Ok(Self::PortForwardOps),
             "sftp_transfer" => Ok(Self::SftpTransfer),
             "container_workspace" => Ok(Self::ContainerWorkspace),
-            "git_workspace" => Ok(Self::GitWorkspace),
             "app_settings_ops" => Ok(Self::AppSettingsOps),
             "ai_memory_skills" => Ok(Self::AiMemorySkills),
             "remote_exec" => Ok(Self::RemoteExec),

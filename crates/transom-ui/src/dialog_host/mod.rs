@@ -130,20 +130,6 @@ pub(crate) enum ModalKind {
     ShortcutCapture,
     /// 分栏差异对比。
     DiffViewer,
-    /// Git 项目管理与设置。
-    GitProject,
-    /// Git 仓库克隆向导。
-    GitClone,
-    /// Git 工作树管理。
-    GitWorktree,
-    /// Git 命名输入（新建分支/标签/重命名等）。
-    GitName,
-    /// Git 变基操作确认。
-    GitRebase,
-    /// Git 推送提交确认。
-    GitPush,
-    /// Git 冲突解决器。
-    GitConflict,
 }
 
 /// 单个弹窗的渲染元数据；宽度与 slug 同一处定义，新增弹窗不再漏改列表。
@@ -178,7 +164,6 @@ impl ModalKind {
 mod body;
 mod container;
 mod entity;
-mod git;
 mod registry;
 mod sftp;
 mod stack;
@@ -241,9 +226,6 @@ impl ModalKind {
         cx: &App,
         p: &Palette,
     ) -> AnyElement {
-        if let Some(element) = self.render_git_dialog_body(app_state, app, window, cx, p) {
-            return element;
-        }
         match self {
             ModalKind::ForwardConfirm => {
                 crate::forward::render_forward_confirm_body(app_state, app, cx, p)

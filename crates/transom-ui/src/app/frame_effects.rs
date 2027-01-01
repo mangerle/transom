@@ -278,9 +278,6 @@ impl AppShell {
                         cx,
                     );
                 }
-                WindowRequest::GitSidebar(event) => {
-                    crate::git::actions::on_git_sidebar_event(&mut self.state, &event, window, cx);
-                }
                 WindowRequest::SessionSidebar(event) => {
                     crate::sidebar::on_session_sidebar_event(&mut self.state, &event, window, cx);
                 }
@@ -340,36 +337,6 @@ impl AppShell {
                     crate::editor::EditorCloseRequest::Tiling(groups) => {
                         crate::tiling::close_tiling_groups(&mut self.state, groups, window, cx)
                     }
-                },
-                WindowRequest::Git(event) => match &event {
-                    crate::git::GitWorkspaceEvent::OpenSettings => {
-                        crate::git::actions::GitActions::new(&mut self.state)
-                            .open_git_settings(window, cx);
-                    }
-                    crate::git::GitWorkspaceEvent::OpenNameModal {
-                        project,
-                        purpose,
-                        initial,
-                    } => {
-                        crate::git::actions::modal_bridges::open_git_name_modal(
-                            &mut self.state,
-                            project,
-                            purpose.clone(),
-                            initial.clone(),
-                            window,
-                            cx,
-                        );
-                    }
-                    crate::git::GitWorkspaceEvent::OpenWorktreeModal { project, start } => {
-                        crate::git::actions::modal_bridges::open_git_worktree_modal(
-                            &mut self.state,
-                            project.clone(),
-                            start,
-                            window,
-                            cx,
-                        );
-                    }
-                    _ => {}
                 },
             }
         }

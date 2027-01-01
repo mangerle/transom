@@ -86,9 +86,6 @@ fn activity_item_selected(
         ActivityItemId::Containers => {
             app_state.session.sidebar.visible() && section == SidebarSection::Containers
         }
-        ActivityItemId::Git => {
-            app_state.session.sidebar.visible() && section == SidebarSection::Git
-        }
         ActivityItemId::CloudSync => {
             app_state.session.sidebar.visible() && section == SidebarSection::CloudSync
         }
@@ -309,9 +306,6 @@ fn activate_activity_item(
         }
         ActivityItemId::Keys => crate::keys::open_key_wizard(app_state, window, cx),
         ActivityItemId::Settings => app_state.ui.window_requests.push_open_settings(None),
-        ActivityItemId::Git => {
-            crate::git::actions::GitActions::new(app_state).toggle_git_sidebar(cx)
-        }
         ActivityItemId::CloudSync => crate::cloud_sync::toggle_cloud_sync_sidebar(app_state, cx),
         ActivityItemId::AiAssistant => {
             app_state.features.ai_panel_open = !app_state.features.ai_panel_open;
@@ -382,7 +376,6 @@ mod labels {
             ActivityItemId::KnownHosts => CustomIcon::FINGERPRINT.into(),
             ActivityItemId::Keys => UiIcon::KEY.into(),
             ActivityItemId::Settings => UiIcon::SETTINGS.into(),
-            ActivityItemId::Git => UiIcon::VCS.into(),
             ActivityItemId::CloudSync => CustomIcon::CLOUD.into(),
             ActivityItemId::AiAssistant => CustomIcon::AI_SPARKLE.into(),
             ActivityItemId::Unknown => UiIcon::ERROR.into(),
@@ -398,7 +391,6 @@ mod labels {
             ActivityItemId::Sftp => "sftp.title",
             ActivityItemId::Monitor => "monitor.title",
             ActivityItemId::Containers => "container.title",
-            ActivityItemId::Git => "activity.git",
             ActivityItemId::CloudSync => "activity.cloud_sync",
             ActivityItemId::AiAssistant => "activity.ai_assistant",
             ActivityItemId::Language => "activity.language",

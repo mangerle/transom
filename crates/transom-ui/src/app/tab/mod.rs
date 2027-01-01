@@ -11,7 +11,6 @@
 
 mod accessors;
 mod container;
-mod git;
 mod group;
 mod model;
 mod monitor;
@@ -23,7 +22,6 @@ mod session;
 mod tests;
 
 pub(crate) use container::ContainerTab;
-pub(crate) use git::GitTab;
 pub(crate) use group::{TabGroup, TabGroupOwner};
 pub(crate) use model::{SessionMenuData, TabCloseAction, TabContent, TabStatus, WorkspaceTab};
 pub(crate) use monitor::MonitorTab;

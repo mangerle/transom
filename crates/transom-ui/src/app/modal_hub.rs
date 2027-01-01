@@ -91,37 +91,11 @@ pub(crate) struct ToolModals {
     pub(crate) editor_goto_line: Option<crate::editor::EditorGotoLineModalState>,
 }
 
-/// Git 仓库管理、克隆与分支操作类弹窗。
-pub(crate) struct GitModals {
-    pub(crate) project: Option<Entity<crate::git::GitProjectModalView>>,
-    pub(crate) clone: Option<Entity<crate::git::GitCloneModalView>>,
-    pub(crate) worktree: Option<Entity<crate::git::GitWorktreeModalView>>,
-    pub(crate) name: Option<Entity<crate::git::GitNameModalView>>,
-    pub(crate) rebase: Option<Entity<crate::git::GitRebaseModalView>>,
-    pub(crate) push: Option<Entity<crate::git::GitPushModalView>>,
-    pub(crate) conflict: Option<Entity<crate::git::GitConflictModalView>>,
-}
-
-impl GitModals {
-    fn new() -> Self {
-        Self {
-            project: None,
-            clone: None,
-            worktree: None,
-            name: None,
-            rebase: None,
-            push: None,
-            conflict: None,
-        }
-    }
-}
-
 /// 聚合应用内全部顶层交互弹窗与表单状态。
 pub(crate) struct ModalHub {
     pub(crate) session: SessionModals,
     pub(crate) connection: ConnectionModals,
     pub(crate) tools: ToolModals,
-    pub(crate) git: GitModals,
     pub(crate) sftp: crate::sftp::SftpModals,
     /// 设置弹窗已经实体化，这里只保留句柄。
     pub(crate) settings: Entity<SettingsView>,
@@ -169,7 +143,6 @@ impl ModalHub {
                 create_dialog: tools.create_dialog,
                 editor_goto_line: None,
             },
-            git: GitModals::new(),
             sftp: crate::sftp::SftpModals::default(),
             settings,
         }

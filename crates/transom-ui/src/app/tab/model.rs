@@ -1,8 +1,7 @@
 //! 工作区标签的公共类型与构造器。
 
 use super::{
-    ContainerTab, GitTab, MonitorTab, PlayerTab, RdpTab, SessionPaneState, SessionTab,
-    TabGroupOwner,
+    ContainerTab, MonitorTab, PlayerTab, RdpTab, SessionPaneState, SessionTab, TabGroupOwner,
 };
 use transom_core::{AppError, Session, SessionId, TabId};
 
@@ -35,7 +34,6 @@ pub(crate) enum TabContent {
     Player(PlayerTab),
     Monitor(Box<MonitorTab>),
     Containers(Box<ContainerTab>),
-    Git(GitTab),
     Rdp(Box<RdpTab>),
 }
 
@@ -46,7 +44,6 @@ pub(crate) enum TabContentKind {
     Player,
     Monitor,
     Container,
-    Git,
     Rdp,
 }
 
@@ -58,7 +55,6 @@ impl TabContent {
             Self::Player(_) => TabContentKind::Player,
             Self::Monitor(_) => TabContentKind::Monitor,
             Self::Containers(_) => TabContentKind::Container,
-            Self::Git(_) => TabContentKind::Git,
             Self::Rdp(_) => TabContentKind::Rdp,
         }
     }
@@ -116,7 +112,6 @@ impl WorkspaceTab {
             TabContent::Monitor(monitor) => TabGroupOwner::Session(monitor.target_session_id),
             TabContent::Player(_)
             | TabContent::Containers(_)
-            | TabContent::Git(_)
             | TabContent::Rdp(_) => TabGroupOwner::Workspace(self.id),
         }
     }
@@ -139,7 +134,6 @@ impl TabCloseAction {
             TabContentKind::Container => Self::DisconnectContainer { tab_id },
             TabContentKind::Player
             | TabContentKind::Monitor
-            | TabContentKind::Git
             | TabContentKind::Rdp => Self::DropOnly,
         }
     }

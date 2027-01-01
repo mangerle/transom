@@ -56,7 +56,6 @@ pub(super) fn assemble_state(
         restart_requested,
         local_shells,
     } = input;
-    let git_registry = services.git_projects.load().unwrap_or_default();
     let session_form = cx.new(|_| crate::session_form::SessionFormView::new());
     let known_hosts_view = cx.new(|_| {
         KnownHostsView::new(
@@ -147,12 +146,6 @@ pub(super) fn assemble_state(
             update,
             monitor,
             containers: crate::container::ContainerUiState::new(window, cx),
-            git_sidebar: cx.new(move |_| {
-                crate::git::GitSidebarView::new(crate::git::GitHub::new(
-                    git_registry.projects,
-                    git_registry.folders,
-                ))
-            }),
             editors,
             diff_viewer: None,
             broadcast: BroadcastBarState {

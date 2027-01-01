@@ -22,15 +22,12 @@ use crate::divider::{DividerEdge, DividerStyled};
 use crate::palette::Palette;
 use crate::theme::tokens::size;
 use gpui_kit::base::h_flex;
-use gpui_kit::component::Sizable;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
-use transom_core::{NetworkTraffic, StatusItemId, TabId};
+use transom_core::{NetworkTraffic, StatusItemId};
 use transom_ui_icons::AppIcon;
-use transom_ui_icons::AppIconElement;
 use transom_ui_icons::CustomIcon;
 use transom_ui_icons::UiIcon;
 
@@ -107,40 +104,6 @@ pub(crate) fn render_status_bar(
         .context_menu(move |menu, _window, _cx| drag::status_bar_context_menu(menu, &menu_app));
     bar = bar.divider_edge(DividerEdge::Top, p.divider_width);
 
-    let active_git_tab = app_state
-        .workspace
-        .active_tab
-        .filter(|tab_id| app_state.git_workspace(*tab_id).is_some());
-
-    let make_git_log_btn = |id: TabId, app_entity: Entity<AppShell>| {
-        let is_open = app_state
-            .git_workspace(id)
-            .is_some_and(|workspace| workspace.read(cx).state.bottom_log_open);
-        let tooltip_text = if is_open {
-            rust_i18n::t!("git.view.collapse_log")
-        } else {
-            rust_i18n::t!("git.view.expand_log")
-        };
-        let mut btn = Button::new("status-bar-git-log")
-            .ghost()
-            .xsmall()
-            .child(AppIconElement::new(AppIcon::Ui(UiIcon::COMMIT)).small())
-            .accessibility_label(tooltip_text.to_string())
-            .tooltip(tooltip_text.to_string())
-            .on_click(move |_, _, cx| {
-                app_entity.update(cx, |this, cx| {
-                    if let Some(ws) = this.state.git_workspace(id) {
-                        ws.update(cx, |ws, cx| ws.toggle_bottom_log(cx));
-                    }
-                    cx.notify();
-                });
-            });
-        if is_open {
-            btn = btn.bg(p.surface.control_selected).text_color(p.foreground);
-        }
-        btn
-    };
-
     if divider_x > px(0.0) {
         // 左段宽到侧栏右缘，连接状态过长时在段内截断；右段的左边框续上
         // 侧栏右边框，形成一条贯穿到窗口底边的分界线。
@@ -153,7 +116,6 @@ pub(crate) fn render_status_bar(
             .pl_1()
             .pr_3()
             .border_color(p.divider(p.border))
-            .children(active_git_tab.map(|id| make_git_log_btn(id, app.clone())))
             .children(entries.snippets)
             .children(entries.broadcast)
             .children(entries.recording)
@@ -182,7 +144,6 @@ pub(crate) fn render_status_bar(
                 .pr_3()
                 .gap_2()
                 .child(connection_pill)
-                .children(active_git_tab.map(|id| make_git_log_btn(id, app.clone())))
                 .children(entries.snippets)
                 .children(entries.broadcast)
                 .children(entries.recording)

@@ -31,9 +31,9 @@ pub use commands::{
     AiRunStateMachine, AiRunStateTransitionError, AiTerminalContextKind, AiToolCardDto,
     AiTurnMetricsDto, AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel, AppCommand, AppEvent,
     ConnectParams, ContainerAppEvent, ContainerCommand, DeepLinkRequest, ForwardAppEvent,
-    ForwardCommand, GitAppEvent, GitCommand, GitShelfOperation, HostAppEvent, HostCommand,
-    SftpAppEvent, SftpCommand, SyncAppEvent, SyncCommand, SystemStats, SystemStatsCapabilities,
-    TerminalAppEvent, TerminalCommand, ZmodemAppEvent, ZmodemCommand,
+    ForwardCommand, HostAppEvent, HostCommand, SftpAppEvent, SftpCommand, SyncAppEvent,
+    SyncCommand, SystemStats, SystemStatsCapabilities, TerminalAppEvent, TerminalCommand,
+    ZmodemAppEvent, ZmodemCommand,
 };
 pub use commands::{
     AiApprovalGrantDto, AiConversationResourceScope, AiMcpServerConfig, AiPanelCapability,
@@ -41,9 +41,8 @@ pub use commands::{
 };
 pub use error::{AppError, ErrorCode, ErrorContext};
 pub use ids::{
-    ConnectionId, ContainerRequestId, EngineProfileId, FolderId, ForwardId, GitFolderId,
-    GitProjectId, GitRequestId, GroupId, IdentityId, SessionId, SnippetId, SplitId, TabId,
-    TransferId, TriggerId,
+    ConnectionId, ContainerRequestId, EngineProfileId, FolderId, ForwardId, GroupId, IdentityId,
+    SessionId, SnippetId, SplitId, TabId, TransferId, TriggerId,
 };
 pub use model::catalog::{
     CatalogError, DropSide, EngineFolder, FolderInheritedDefaults, MAX_PROXY_JUMP_DEPTH,
@@ -74,8 +73,6 @@ pub use model::forward::{
     ForwardRule, ForwardState, ForwardStatus, SocksAuth, SocksOptions, TargetAddress,
     format_traffic,
 };
-pub use model::git::*;
-pub use model::git::{GitPushOptions, PushTagsMode, ShelfEntry};
 pub use model::history::{HISTORY_LIMIT, record as record_command};
 pub use model::host::{HostAction, HostOutcome, ProbeKind};
 pub use model::identity::Identity;
@@ -147,7 +144,7 @@ pub use protocol::traffic::{NetworkTraffic, TrafficCounter};
 pub use protocol::zmodem::{ZmodemDirection, ZmodemEvent, ZmodemFinished, ZmodemSettings};
 pub use secrets::{ConnectionSecrets, SecretKey, SecretKind, SecretOwner};
 pub use storage::{
-    BackupService, GitProjectStore, HistoryStore, SecretStore, SessionStore, SettingsStore,
+    BackupService, HistoryStore, SecretStore, SessionStore, SettingsStore,
 };
 pub use transport::{
     SessionCleanup, ShellIntegrationMode, TerminalControl, TerminalControlHandle, TerminalIo,

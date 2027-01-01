@@ -54,7 +54,6 @@ fn app_and_ui_do_not_construct_stores_or_leak_ai_store_paths() {
         "JsonSettingsStore::new(",
         "JsonKnownHostsStore::new(",
         "JsonHistoryStore::new(",
-        "JsonGitProjectStore::new(",
         ".custom_skills_dir(",
         ".checkpoint_blobs_dir(",
     ];

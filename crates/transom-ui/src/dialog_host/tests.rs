@@ -49,13 +49,6 @@ const ALL: &[ModalKind] = &[
     ModalKind::Update,
     ModalKind::ShortcutCapture,
     ModalKind::DiffViewer,
-    ModalKind::GitProject,
-    ModalKind::GitClone,
-    ModalKind::GitWorktree,
-    ModalKind::GitName,
-    ModalKind::GitRebase,
-    ModalKind::GitPush,
-    ModalKind::GitConflict,
 ];
 
 /// 危险或授权决策必须走 AlertDialog，不能退化成带关闭件的普通表单弹窗。
