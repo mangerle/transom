@@ -85,14 +85,13 @@ impl SettingsView {
                 endpoint_control,
                 p,
             ))
-            .child(crate::widgets::setting_row(
-                "sync.device_name",
-                Some("sync.device_name_hint"),
+            .child(crate::widgets::setting_field_row(
                 crate::widgets::form_field(
                     rust_i18n::t!("sync.device_name").to_string(),
                     form.device_name.clone(),
                     p,
                 ),
+                Some(rust_i18n::t!("sync.device_name_hint").to_string()),
                 p,
             ))
             .child(
