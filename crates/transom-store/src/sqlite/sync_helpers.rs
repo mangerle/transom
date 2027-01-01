@@ -1,6 +1,6 @@
 //! SQLite 同步实体仓储公共辅助：活跃映射加载、序列化错误映射与统一软删除墓碑。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use rusqlite::params;
 use transom_core::{AppError, ErrorCode};
@@ -36,25 +36,6 @@ pub(crate) fn load_active_ordered_map(
         map.insert(id, (json, order));
     }
     Ok(map)
-}
-
-/// 加载未删除实体的 ID 集合。
-pub(crate) fn load_active_id_set(
-    uow: &UnitOfWork<'_>,
-    table: &str,
-) -> Result<HashSet<String>, AppError> {
-    let sql = format!("SELECT id FROM {table} WHERE deleted_at_ms IS NULL");
-    let mut stmt = uow
-        .prepare(&sql)
-        .map_err(|e| map_sql_err("查询活跃实体 ID", e))?;
-    let rows = stmt
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|e| map_sql_err("读取活跃实体 ID", e))?;
-    let mut ids = HashSet::new();
-    for item in rows {
-        ids.insert(item.map_err(|e| map_sql_err("解析实体 ID", e))?);
-    }
-    Ok(ids)
 }
 
 /// 批量软删除本次快照中已移除的实体，并同步写入 `change_log`（`Delete`）。

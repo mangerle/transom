@@ -54,7 +54,6 @@ pub enum AiWorkspacePanel {
     Sessions,
     Containers,
     Git,
-    Api,
     Sync,
     Ai,
     Monitor,

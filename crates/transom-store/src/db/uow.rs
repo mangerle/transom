@@ -12,7 +12,7 @@ use super::migrations::map_sql_err;
 
 /// 当前已接入云同步消费通道的实体类型集合。
 ///
-/// 未接入云同步的实体（如 `api_project`、`known_host`、`ai_conversation`、
+/// 未接入云同步的实体（如 `known_host`、`ai_conversation`、
 /// `app_settings_domain`、`ai_settings`）仍维护表内 `revision` 与软删除墓碑，
 /// 但不向 `change_log` 写入无人消费的日志，彻底杜绝日志无限积压。
 pub const SYNC_ENABLED_ENTITY_TYPES: &[&str] = &["session", "session_folder", "catalog_extras"];

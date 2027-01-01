@@ -124,7 +124,7 @@ pub use thinking::{
     ThinkingEffort, ThinkingSwitch, build_request_params, fallback_effort, request_params,
 };
 pub use tools::{
-    AiMemorySkillsAction, ApiClientAction, AppActionBridge, AppBridgeDomain, AppSettingsOpsAction,
+    AiMemorySkillsAction, AppActionBridge, AppBridgeDomain, AppSettingsOpsAction,
     AppToolVisibility, ApprovalSummary, BulkHostTarget, ContainerWorkspaceAction, DelegateMode,
     DelegateTaskRequest, ExecCommandResult, ForwardExecutor, GitWorkspaceAction, HostMonitorAction,
     KnowledgeSearcher, LockedSession, MemoryWriter, PortForwardKind, PortForwardOpsAction,

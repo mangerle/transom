@@ -1,6 +1,5 @@
-//! 控制平面软件操作统一桥接层（覆盖 10 大软件领域）。
+//! 控制平面软件操作统一桥接层。
 
-mod api_client;
 mod container_deploy;
 mod dev;
 mod file_io;
@@ -29,7 +28,6 @@ use tokio_util::sync::CancellationToken;
 use transom_ai::{
     AppActionBridge, AppBridgeDomain, RemoteExecutor as _, SessionScope, ToolError, ToolIoContext,
 };
-use transom_api::{ApiHttpService, ApiProjectStore};
 use transom_core::{
     AiAppEvent, AiPanelCapability, AiUiActionRequest, AppEvent, BackupService, ConnectionId,
     GitProjectStore, KnownHostsStore, SecretStore, SessionId, SessionStore, SettingsStore, TabId,
@@ -131,12 +129,10 @@ pub(in crate::controller) struct AppBridgeStores {
     pub(in crate::controller) ai_config: Arc<AiConfigService>,
 }
 
-/// Git/API 项目目录服务集合。
+/// Git 项目目录服务集合。
 #[derive(Clone)]
 pub(in crate::controller) struct AppBridgeProjects {
     pub(in crate::controller) git_projects: Arc<dyn GitProjectStore>,
-    pub(in crate::controller) api_projects: Arc<dyn ApiProjectStore>,
-    pub(in crate::controller) api_http: ApiHttpService,
     pub(in crate::controller) git_config: Arc<parking_lot::RwLock<GitConfig>>,
 }
 
@@ -200,8 +196,6 @@ impl AppBridgeDeps {
             },
             projects: AppBridgeProjects {
                 git_projects: ctx.git_projects.clone(),
-                api_projects: ctx.api_projects.clone(),
-                api_http: ctx.api_http.clone(),
                 git_config: ctx.git_config.clone(),
             },
             runtime: AppBridgeRuntime {
@@ -368,7 +362,6 @@ impl AppActionBridge for ControllerAppActionBridge {
             }
             AppBridgeDomain::ContainerWorkspace => dev::handle_container(self, action, &args).await,
             AppBridgeDomain::GitWorkspace => dev::handle_git(self, action, &args).await,
-            AppBridgeDomain::ApiClient => api_client::handle_api_client(self, action, &args).await,
             AppBridgeDomain::AppSettingsOps => system::handle_settings(self, action, &args).await,
             AppBridgeDomain::AiMemorySkills => {
                 memory::handle_memory_skills(self, action, &args).await

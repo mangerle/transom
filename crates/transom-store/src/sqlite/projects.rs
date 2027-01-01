@@ -1,12 +1,11 @@
-//! 基于 SQLite 的 Git 项目与 API 项目仓储实现。
+//! 基于 SQLite 的 Git 项目仓储实现。
 
 use rusqlite::params;
 use std::collections::HashSet;
-use transom_api::{API_SCHEMA_VERSION, ApiProject, ApiProjectStore, ApiRegistry};
 use transom_core::{AppError, GitFolder, GitProject, GitProjectStore, GitRegistry};
 
-use super::sync_helpers::{load_active_id_set, ser_err, soft_delete_missing_entities};
-use crate::db::{ChangeOp, DbHandle, map_sql_err};
+use super::sync_helpers::ser_err;
+use crate::db::{DbHandle, map_sql_err};
 
 /// SQLite 实现的本机 Git 项目仓储（含本机绝对路径，不写入 `change_log`）。
 pub struct SqliteGitProjectStore {
@@ -202,94 +201,6 @@ fn save_git_projects(
             .map_err(|e| map_sql_err("删除 Git 项目", e))?;
     }
     Ok(())
-}
-
-/// SQLite 实现的 API 项目仓储（参与跨设备同步，写入 `change_log` 与软删除墓碑）。
-pub struct SqliteApiProjectStore {
-    db: DbHandle,
-}
-
-impl SqliteApiProjectStore {
-    /// 使用共享数据库句柄构造 API 项目仓储。
-    pub fn new(db: DbHandle) -> Self {
-        Self { db }
-    }
-}
-
-impl ApiProjectStore for SqliteApiProjectStore {
-    fn load(&self) -> Result<ApiRegistry, AppError> {
-        self.db.read(|conn| {
-            let mut stmt = conn
-                .prepare(
-                    "SELECT data_json FROM api_projects WHERE deleted_at_ms IS NULL ORDER BY rowid ASC",
-                )
-                .map_err(|e| map_sql_err("准备查询 API 项目语句", e))?;
-            let rows = stmt
-                .query_map([], |row| row.get::<_, String>(0))
-                .map_err(|e| map_sql_err("查询 API 项目", e))?;
-            let mut projects = Vec::new();
-            for item in rows {
-                let json = item.map_err(|e| map_sql_err("读取 API 项目行", e))?;
-                let project: ApiProject =
-                    serde_json::from_str(&json).map_err(|e| ser_err("反序列化 API 项目", e))?;
-                projects.push(project);
-            }
-            Ok(ApiRegistry {
-                version: API_SCHEMA_VERSION,
-                projects,
-            })
-        })
-    }
-
-    fn save(&self, registry: &ApiRegistry) -> Result<(), AppError> {
-        self.db.write(|uow| {
-            let now_ms = uow.now_ms();
-            let existing_ids = load_active_id_set(uow, "api_projects")?;
-            let mut active_ids = HashSet::with_capacity(registry.projects.len());
-            {
-                let mut select_json = uow
-                    .prepare_cached("SELECT data_json FROM api_projects WHERE id = ?1")
-                    .map_err(|e| map_sql_err("准备查询 API 项目语句", e))?;
-                let mut upsert = uow
-                    .prepare_cached(
-                        "INSERT INTO api_projects (id, name, data_json, revision, updated_at_ms, deleted_at_ms)
-                         VALUES (?1, ?2, ?3, ?4, ?5, NULL)
-                         ON CONFLICT(id) DO UPDATE SET
-                           name = excluded.name,
-                           data_json = excluded.data_json,
-                           revision = excluded.revision,
-                           updated_at_ms = excluded.updated_at_ms,
-                           deleted_at_ms = NULL",
-                    )
-                    .map_err(|e| map_sql_err("准备写入 API 项目语句", e))?;
-                for project in &registry.projects {
-                    let id = project.id.to_string();
-                    active_ids.insert(id.clone());
-                    let json = serde_json::to_string(project)
-                        .map_err(|e| ser_err("序列化 API 项目", e))?;
-                    let old_json: Option<String> = rusqlite::OptionalExtension::optional(
-                        select_json.query_row([&id], |r| r.get(0)),
-                    )
-                    .map_err(|e| map_sql_err("读取现有 API 项目", e))?;
-                    if old_json.as_deref() == Some(json.as_str()) {
-                        continue;
-                    }
-                    let rev = uow.next_revision()?;
-                    upsert
-                        .execute(params![id, project.name, json, rev, now_ms])
-                        .map_err(|e| map_sql_err("写入 API 项目", e))?;
-                    uow.record_change("api_project", &id, ChangeOp::Upsert, rev, &json)?;
-                }
-            }
-
-            soft_delete_missing_entities(
-                uow,
-                "api_projects",
-                "api_project",
-                existing_ids.difference(&active_ids),
-            )
-        })
-    }
 }
 
 #[cfg(test)]

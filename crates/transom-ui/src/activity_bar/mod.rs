@@ -89,9 +89,6 @@ fn activity_item_selected(
         ActivityItemId::Git => {
             app_state.session.sidebar.visible() && section == SidebarSection::Git
         }
-        ActivityItemId::ApiClient => {
-            app_state.session.sidebar.visible() && section == SidebarSection::ApiClient
-        }
         ActivityItemId::CloudSync => {
             app_state.session.sidebar.visible() && section == SidebarSection::CloudSync
         }
@@ -315,9 +312,6 @@ fn activate_activity_item(
         ActivityItemId::Git => {
             crate::git::actions::GitActions::new(app_state).toggle_git_sidebar(cx)
         }
-        ActivityItemId::ApiClient => {
-            crate::api_client::focus_api_client(app_state, window, cx);
-        }
         ActivityItemId::CloudSync => crate::cloud_sync::toggle_cloud_sync_sidebar(app_state, cx),
         ActivityItemId::AiAssistant => {
             app_state.features.ai_panel_open = !app_state.features.ai_panel_open;
@@ -389,7 +383,6 @@ mod labels {
             ActivityItemId::Keys => UiIcon::KEY.into(),
             ActivityItemId::Settings => UiIcon::SETTINGS.into(),
             ActivityItemId::Git => UiIcon::VCS.into(),
-            ActivityItemId::ApiClient => CustomIcon::API.into(),
             ActivityItemId::CloudSync => CustomIcon::CLOUD.into(),
             ActivityItemId::AiAssistant => CustomIcon::AI_SPARKLE.into(),
             ActivityItemId::Unknown => UiIcon::ERROR.into(),
@@ -406,7 +399,6 @@ mod labels {
             ActivityItemId::Monitor => "monitor.title",
             ActivityItemId::Containers => "container.title",
             ActivityItemId::Git => "activity.git",
-            ActivityItemId::ApiClient => "activity.api_client",
             ActivityItemId::CloudSync => "activity.cloud_sync",
             ActivityItemId::AiAssistant => "activity.ai_assistant",
             ActivityItemId::Language => "activity.language",

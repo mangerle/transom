@@ -348,7 +348,6 @@ fn tombstone_table_for_entity(entity_type: &str) -> Option<(&'static str, &'stat
         "session" => Some(("sessions", "id")),
         "session_folder" => Some(("session_folders", "id")),
         "known_host" => Some(("known_hosts", "host_key")),
-        "api_project" => Some(("api_projects", "id")),
         "ai_conversation" => Some(("ai_conversations", "id")),
         _ => None,
     }

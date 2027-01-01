@@ -38,7 +38,6 @@ impl AppShell {
         let persistence = Persistence::new(
             services.session_store.clone(),
             services.settings_store.clone(),
-            services.api_projects.clone(),
         );
         let local_shells = Arc::new(transom_platform::shell::discover_shells());
         let settings_view = cx.new(|cx| {
@@ -210,14 +209,6 @@ impl AppShell {
                 cx.notify();
             },
         ));
-        self.state.runtime.tasks.subscriptions.api_sidebar = Some(cx.subscribe(
-            &self.state.features.api_sidebar,
-            |shell, _view, event: &crate::api_client::ApiSidebarEvent, cx| {
-                crate::api_client::on_sidebar_event(&mut shell.state, event, cx);
-            },
-        ));
-        self.state.runtime.tasks.subscriptions.api_sidebar_observer =
-            Some(cx.observe(&self.state.features.api_sidebar, |_, _, cx| cx.notify()));
         self.state.runtime.tasks.subscriptions.session_sidebar = Some(cx.subscribe(
             &self.state.session.session_sidebar,
             |shell, _view, event: &crate::sidebar::SessionSidebarEvent, cx| {
@@ -394,7 +385,6 @@ impl AppShell {
         }
         crate::settings::sync_terminal_palette(cx);
         self.restore_startup_tabs(window, cx);
-        self.restore_api_tabs(window, cx);
 
         // 每次进程启动只检查一次远端清单；发现新版本时仅点亮左侧提示，
         // 不主动打断用户当前工作，设置页与侧栏点击共用同一个更新实体。

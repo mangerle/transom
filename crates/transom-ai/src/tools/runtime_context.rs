@@ -20,7 +20,6 @@ use crate::tools::plan::PlanSnapshot;
 pub struct AppToolVisibility {
     pub container: bool,
     pub git: bool,
-    pub api_client: bool,
     pub settings_ops: bool,
     pub memory_skills: bool,
 }
@@ -37,7 +36,6 @@ impl AppToolVisibility {
         Self {
             container: true,
             git: true,
-            api_client: true,
             settings_ops: true,
             memory_skills: true,
         }
@@ -48,7 +46,6 @@ impl AppToolVisibility {
         Self {
             container: false,
             git: false,
-            api_client: false,
             settings_ops: false,
             memory_skills: false,
         }

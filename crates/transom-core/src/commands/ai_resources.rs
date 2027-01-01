@@ -22,7 +22,6 @@ pub enum AiPanelCapability {
     SftpTransfer,
     ContainerWorkspace,
     GitWorkspace,
-    ApiClient,
     Settings,
     MemorySkills,
     RemoteExec,
@@ -44,7 +43,6 @@ impl AiPanelCapability {
         Self::SftpTransfer,
         Self::ContainerWorkspace,
         Self::GitWorkspace,
-        Self::ApiClient,
         Self::Settings,
         Self::MemorySkills,
         Self::RemoteExec,
@@ -66,7 +64,6 @@ impl AiPanelCapability {
             Self::SftpTransfer => "sftp_transfer",
             Self::ContainerWorkspace => "container_workspace",
             Self::GitWorkspace => "git_workspace",
-            Self::ApiClient => "api_client",
             Self::Settings => "settings",
             Self::MemorySkills => "memory_skills",
             Self::RemoteExec => "remote_exec",
@@ -139,10 +136,6 @@ pub const BUILTIN_TOOL_CATALOG: &[AiToolCatalogEntry] = &[
     AiToolCatalogEntry {
         name: "git_workspace",
         capability: AiPanelCapability::GitWorkspace,
-    },
-    AiToolCatalogEntry {
-        name: "api_client",
-        capability: AiPanelCapability::ApiClient,
     },
     AiToolCatalogEntry {
         name: "app_settings_ops",

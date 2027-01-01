@@ -144,10 +144,6 @@ pub(crate) enum ModalKind {
     GitPush,
     /// Git 冲突解决器。
     GitConflict,
-    /// API 新建与导入请求弹窗。
-    ApiNewRequest,
-    /// API 环境与全局配置弹窗。
-    ApiConfig,
 }
 
 /// 单个弹窗的渲染元数据；宽度与 slug 同一处定义，新增弹窗不再漏改列表。
@@ -179,7 +175,6 @@ impl ModalKind {
     }
 }
 
-mod api_client;
 mod body;
 mod container;
 mod entity;
@@ -247,9 +242,6 @@ impl ModalKind {
         p: &Palette,
     ) -> AnyElement {
         if let Some(element) = self.render_git_dialog_body(app_state, app, window, cx, p) {
-            return element;
-        }
-        if let Some(element) = self.render_api_dialog_body(app_state, window, cx, p) {
             return element;
         }
         match self {

@@ -47,11 +47,6 @@ pub(crate) struct StatusBarLayoutInput<'a> {
 
 impl AppShell {
     /// 当前帧左侧槽位是否真正需要占位。
-    ///
-    /// API 项目切换与管理已收敛到主区域，API 入口不再占用左侧槽位。
-    /// 判定只看当前承载的视图：API 标签页激活时会把视图切到 `ApiClient`
-    /// （见 `activate_tab`），槽位随之隐藏；用户再从活动栏点开其他视图时
-    /// 必须能正常显示，因此不能按"活动标签是否为 API 项目"一刀切。
     pub(crate) fn effective_sidebar_visible(&self, _cx: &App) -> bool {
         self.state.session.sidebar.visible()
     }
@@ -235,28 +230,6 @@ impl AppShell {
                             git: self.state.git_registry(cx),
                             active_project,
                         },
-                        p,
-                    )
-                }
-                SidebarSection::ApiClient => {
-                    let active_ws = self
-                        .state
-                        .workspace
-                        .active_tab
-                        .and_then(|tab_id| self.state.workspace.tab(tab_id))
-                        .and_then(|tab| tab.api_workspace())
-                        .or_else(|| {
-                            self.state
-                                .workspace
-                                .tabs
-                                .iter()
-                                .find_map(|tab| tab.api_workspace())
-                        });
-                    crate::api_client::render_api_sidebar_panel(
-                        active_ws.as_ref(),
-                        &self.state.features.api_sidebar,
-                        window,
-                        cx,
                         p,
                     )
                 }

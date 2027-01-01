@@ -73,9 +73,6 @@ pub(crate) fn validate_software_action(
         AppBridgeDomain::GitWorkspace => {
             parse_app_action::<GitWorkspaceAction>(domain.as_str(), action, args).map(|_| ())
         }
-        AppBridgeDomain::ApiClient => {
-            parse_app_action::<ApiClientAction>(domain.as_str(), action, args).map(|_| ())
-        }
         AppBridgeDomain::AppSettingsOps => {
             parse_app_action::<AppSettingsOpsAction>(domain.as_str(), action, args).map(|_| ())
         }
@@ -298,45 +295,6 @@ pub enum GitWorkspaceAction {
     StashList,
     StashSave,
     StashPop,
-}
-
-/// 领域 8：`api_client` 强类型动作。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum ApiClientAction {
-    ListProjects,
-    ListRequests {
-        #[serde(default)]
-        project_id: Option<String>,
-    },
-    GetRequest {
-        #[serde(default)]
-        request_id: Option<String>,
-    },
-    CreateRequest {
-        #[serde(default)]
-        project_id: Option<String>,
-        #[serde(default)]
-        name: Option<String>,
-        #[serde(default)]
-        method: Option<String>,
-        #[serde(default)]
-        url: Option<String>,
-        #[serde(default)]
-        headers: Option<Map<String, Value>>,
-        #[serde(default)]
-        body: Option<String>,
-    },
-    DeleteRequest {
-        #[serde(default)]
-        request_id: Option<String>,
-    },
-    SendRequest {
-        #[serde(default)]
-        request_id: Option<String>,
-        #[serde(default)]
-        environment_id: Option<String>,
-    },
 }
 
 /// 领域 9：`app_settings_ops` 强类型动作。

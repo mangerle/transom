@@ -50,7 +50,6 @@ pub struct ControllerStores {
     pub settings_store: Arc<dyn transom_core::SettingsStore>,
     pub backup: Arc<dyn transom_core::BackupService>,
     pub git_projects: Arc<dyn transom_core::GitProjectStore>,
-    pub api_projects: Arc<dyn transom_api::ApiProjectStore>,
     pub shelf_store: Arc<dyn transom_store::ShelfRepository>,
     pub sync_state: Arc<dyn transom_store::SyncStateRepository>,
     pub ai_store: Arc<transom_store::AiStore>,
@@ -62,7 +61,6 @@ pub struct Controller {
     command_tx: flume::Sender<AppCommand>,
     event_tx: flume::Sender<AppEvent>,
     event_rx: flume::Receiver<AppEvent>,
-    api_http: transom_api::ApiHttpService,
     /// 控制平面主循环的退出通知：`shutdown` 限时等待它，确保远端断开与
     /// 转发停止真正执行完，而不是随进程退出被粗暴取消。
     shutdown_rx: mpsc::Receiver<()>,
@@ -89,7 +87,6 @@ impl Controller {
             settings_store,
             backup,
             git_projects,
-            api_projects,
             shelf_store,
             sync_state,
             ai_store,
@@ -116,9 +113,6 @@ impl Controller {
             secrets.clone(),
             sync_state,
         )?);
-        let api_http = transom_api::ApiHttpService::new(runtime.handle().clone())
-            .map_err(|error| AppError::with_detail(ErrorCode::Io, error.to_string()))?;
-        let outer_api_http = api_http.clone();
         // 事件发送端留一份克隆给应用外壳：深链监听不在控制平面内，
         // 但唤起请求要走同一条事件总线。
         let outer_event_tx = event_tx.clone();
@@ -129,9 +123,7 @@ impl Controller {
             settings_store,
             backup,
             git_projects,
-            api_projects,
             shelf_store,
-            api_http,
             ai_store,
             runtime_paths,
             command_rx,
@@ -159,14 +151,8 @@ impl Controller {
             command_tx,
             event_tx: outer_event_tx,
             event_rx,
-            api_http: outer_api_http,
             shutdown_rx,
         })
-    }
-
-    /// 复用控制平面的全局 API HTTP 客户端服务。
-    pub fn api_http(&self) -> transom_api::ApiHttpService {
-        self.api_http.clone()
     }
 
     /// 优雅停机：驱动控制平面完成收尾，再限时关闭运行时。
@@ -334,9 +320,7 @@ struct ControlPlaneWiring {
     settings_store: Arc<dyn transom_core::SettingsStore>,
     backup: Arc<dyn transom_core::BackupService>,
     git_projects: Arc<dyn transom_core::GitProjectStore>,
-    api_projects: Arc<dyn transom_api::ApiProjectStore>,
     shelf_store: Arc<dyn transom_store::ShelfRepository>,
-    api_http: transom_api::ApiHttpService,
     ai_store: Arc<transom_store::AiStore>,
     runtime_paths: transom_store::RuntimePaths,
     command_rx: flume::Receiver<AppCommand>,
@@ -358,9 +342,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         settings_store,
         backup,
         git_projects,
-        api_projects,
         shelf_store,
-        api_http,
         ai_store,
         runtime_paths,
         command_rx,
@@ -379,9 +361,7 @@ async fn run_controller(wiring: ControlPlaneWiring) {
         settings_store,
         backup,
         git_projects,
-        api_projects,
         shelf_store,
-        api_http,
         ai_store,
         ai_config,
         runtime_paths,

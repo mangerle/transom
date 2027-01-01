@@ -178,27 +178,6 @@ fn blocking_io_pool_is_bounded() {
     }
 }
 
-/// WebSocket 日志必须使用有界虚拟列表，禁止回退到全量字符串重建。
-#[test]
-fn websocket_log_uses_bounded_virtual_list() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let log = std::fs::read_to_string(
-        root.join("crates/transom-ui/src/api_client/workspace/ws_log_view.rs"),
-    )
-    .expect("读取 WebSocket 日志视图失败");
-    for required in [
-        "MAX_WS_LOG_LINES",
-        "MAX_WS_LOG_BYTES",
-        "v_virtual_list",
-        "scroll_to_item",
-    ] {
-        assert!(
-            log.contains(required),
-            "WebSocket 日志视图缺少有界虚拟列表约束: {required}"
-        );
-    }
-}
-
 /// SFTP 本地预览与属性读取必须走阻塞 IO 池，避免卡住 UI 线程。
 #[test]
 fn sftp_local_metadata_uses_blocking_pool() {
@@ -351,11 +330,6 @@ fn audit_hotspot_functions_stay_split() {
             60,
         ),
         (
-            "crates/transom-ui/src/api_client/workspace/tree_view.rs",
-            "render_tree",
-            45,
-        ),
-        (
             "crates/transom-ui/src/app/container_requests.rs",
             "handle_container_request",
             50,
@@ -433,11 +407,6 @@ fn audit_hotspot_functions_stay_split() {
         (
             "crates/transom-ui/src/container/detail/overview.rs",
             "render_container_overview",
-            35,
-        ),
-        (
-            "crates/transom-ui/src/api_client/workspace/request_view.rs",
-            "render_request_editor",
             35,
         ),
     ] {

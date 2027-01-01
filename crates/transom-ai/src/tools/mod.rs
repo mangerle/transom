@@ -52,7 +52,7 @@ use transom_ai_contracts::policy::{HostProtection, ToolRisk};
 
 pub use app_bridge::{AppActionBridge, AppBridgeDomain};
 pub use app_bridge_types::{
-    AiMemorySkillsAction, ApiClientAction, AppSettingsOpsAction, ContainerWorkspaceAction,
+    AiMemorySkillsAction, AppSettingsOpsAction, ContainerWorkspaceAction,
     GitWorkspaceAction, HostMonitorAction, PortForwardKind, PortForwardOpsAction,
     SessionCatalogAction, SftpTransferAction, WorkspaceControlAction, parse_app_action,
 };

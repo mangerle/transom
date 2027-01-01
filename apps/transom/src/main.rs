@@ -83,14 +83,11 @@ fn main() -> anyhow::Result<()> {
         settings_store: storage.settings_store.clone(),
         backup: storage.backup.clone(),
         git_projects: storage.git_projects.clone(),
-        api_projects: storage.api_projects.clone(),
         shelf_store: storage.shelf_store.clone(),
         sync_state: storage.sync_state.clone(),
         ai_store: storage.ai_store.clone(),
         runtime_paths: storage.runtime_paths.clone(),
     })?;
-    let api_http = controller.api_http();
-    let api_ws = transom_api::ApiWebSocketService::new(controller.runtime().handle().clone());
 
     // 监听句柄保留在此直到进程结束：随控制器停机，不做脱缰派生。
     let _deep_link = primary.serve(controller.runtime(), controller.event_sender());
@@ -106,7 +103,6 @@ fn main() -> anyhow::Result<()> {
         backup: storage.backup,
         history: storage.history,
         git_projects: storage.git_projects,
-        api_projects: storage.api_projects,
         ai_store: storage.ai_store,
         sync_history: storage.sync_history,
         theme_assets: storage.theme_assets,
@@ -114,8 +110,6 @@ fn main() -> anyhow::Result<()> {
         recording_assets: storage.recording_assets,
         audit_assets: storage.audit_assets,
         runtime_paths: storage.runtime_paths,
-        api_http,
-        api_ws,
         command_tx: controller.command_sender(),
         event_rx: controller.event_receiver(),
         event_tx: controller.event_sender(),

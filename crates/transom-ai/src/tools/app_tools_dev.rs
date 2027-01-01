@@ -1,4 +1,4 @@
-//! 软件领域全局工具（第 6~10 领域：容器工作区、Git 工作区、API Client、设置/备份/同步、AI 记忆与技能）。
+//! 软件领域全局工具（容器工作区、Git 工作区、设置/备份/同步、AI 记忆与技能）。
 
 use std::sync::Arc;
 
@@ -84,34 +84,6 @@ define_app_tool! {
                 ToolRisk::SafeRead
             }
             "discard" | "delete_untracked" => ToolRisk::Destructive,
-            _ => ToolRisk::Write,
-        }
-    }
-}
-
-define_app_tool! {
-    /// 领域 8：API Client 管理与测试请求。
-    pub struct ApiClientTool {
-        tool_name: "api_client",
-        actions: [
-            "list_projects", "list_requests", "get_request",
-            "create_request", "delete_request", "send_request"
-        ],
-        description: "管理 API Client 项目集合并发起测试请求：list_projects / list_requests / \
-         get_request / create_request / delete_request / send_request。",
-        schema_props: json!({
-            "project_id": { "type": "string" },
-            "request_id": { "type": "string" },
-            "name": { "type": "string" },
-            "method": { "type": "string", "enum": ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"] },
-            "url": { "type": "string" },
-            "headers": { "type": "object" },
-            "body": { "type": "string" },
-            "environment_id": { "type": "string" }
-        }),
-        risk: |act| match act {
-            "list_projects" | "list_requests" | "get_request" => ToolRisk::SafeRead,
-            "delete_request" => ToolRisk::Destructive,
             _ => ToolRisk::Write,
         }
     }

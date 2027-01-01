@@ -20,8 +20,6 @@ pub enum ActivityItemId {
     Containers,
     /// Git 项目列表与仓库操作面板。
     Git,
-    /// 本地 API 项目列表与接口工作区入口。
-    ApiClient,
     /// 云同步状态、冲突与历史面板。
     CloudSync,
     /// 智能运维 AI 助手右侧面板。
@@ -43,7 +41,7 @@ impl ActivityItemId {
     /// `ToggleSnippets` 快捷键上，活动栏再放一个是重复入口。旧设置文件里残留的
     /// `"snippets"` 条目会经 `#[serde(other)]` 归为 `Unknown` 并被 `normalize`
     /// 剔除，因此不需要数据迁移。
-    pub const DEFAULT_ORDER: [Self; 16] = [
+    pub const DEFAULT_ORDER: [Self; 15] = [
         Self::Sessions,
         Self::Tabs,
         Self::QuickOpen,
@@ -52,7 +50,6 @@ impl ActivityItemId {
         Self::Monitor,
         Self::Containers,
         Self::Git,
-        Self::ApiClient,
         Self::CloudSync,
         Self::AiAssistant,
         Self::Language,
@@ -63,7 +60,7 @@ impl ActivityItemId {
     ];
 
     /// 默认顶部条目数量，也是 `split_at` 的默认值。
-    pub const DEFAULT_SPLIT_AT: usize = 11;
+    pub const DEFAULT_SPLIT_AT: usize = 10;
 
     /// 供界面元素 ID 与设置项复用的稳定键名。
     ///
@@ -79,7 +76,6 @@ impl ActivityItemId {
             Self::Monitor => "monitor",
             Self::Containers => "containers",
             Self::Git => "git",
-            Self::ApiClient => "api_client",
             Self::CloudSync => "cloud_sync",
             Self::AiAssistant => "ai_assistant",
             Self::Language => "language",

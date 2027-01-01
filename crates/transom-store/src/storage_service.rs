@@ -11,7 +11,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use transom_api::ApiProjectStore;
 use transom_core::{
     AppError, BackupService, GitProjectStore, HistoryStore, KnownHostsStore, SecretStore,
     SessionStore, SettingsStore,
@@ -19,9 +18,9 @@ use transom_core::{
 
 use crate::db::DbHandle;
 use crate::sqlite::{
-    CATALOG_SYNC_ENTITY_TYPES, DEFAULT_TOMBSTONE_RETENTION_MS, SqliteApiProjectStore,
-    SqliteGitProjectStore, SqliteHistoryStore, SqliteKnownHostsStore, SqliteSessionStore,
-    SqliteSettingsStore, SqliteSyncHistoryStore, SqliteSyncStateStore, SyncStateRepository,
+    CATALOG_SYNC_ENTITY_TYPES, DEFAULT_TOMBSTONE_RETENTION_MS, SqliteGitProjectStore,
+    SqliteHistoryStore, SqliteKnownHostsStore, SqliteSessionStore, SqliteSettingsStore,
+    SqliteSyncHistoryStore, SqliteSyncStateStore, SyncStateRepository,
 };
 use crate::{
     AiStore, AuditAssetStore, AuditRepository, CatalogBackupService, ComposeAssetStore,
@@ -124,7 +123,6 @@ pub struct StorageService {
     pub backup: Arc<dyn BackupService>,
     pub history: Arc<dyn HistoryStore>,
     pub git_projects: Arc<dyn GitProjectStore>,
-    pub api_projects: Arc<dyn ApiProjectStore>,
     pub shelf_store: Arc<dyn ShelfRepository>,
     pub sync_state: Arc<dyn SyncStateRepository>,
     pub ai_store: Arc<AiStore>,
@@ -191,8 +189,6 @@ impl StorageService {
         let history: Arc<dyn HistoryStore> = Arc::new(SqliteHistoryStore::new(db.clone()));
         let git_projects: Arc<dyn GitProjectStore> =
             Arc::new(SqliteGitProjectStore::new(db.clone()));
-        let api_projects: Arc<dyn ApiProjectStore> =
-            Arc::new(SqliteApiProjectStore::new(db.clone()));
         let shelf_store: Arc<dyn ShelfRepository> =
             Arc::new(ShelfAssetStore::new(runtime_paths.shelf_dir()));
         let sync_state: Arc<dyn SyncStateRepository> =
@@ -217,7 +213,6 @@ impl StorageService {
             backup,
             history,
             git_projects,
-            api_projects,
             shelf_store,
             sync_state,
             ai_store,

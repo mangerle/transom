@@ -182,10 +182,6 @@ fn open_panel(
             .sidebar
             .show_section(SidebarSection::Containers),
         AiWorkspacePanel::Git => state.session.sidebar.show_section(SidebarSection::Git),
-        AiWorkspacePanel::Api => state
-            .session
-            .sidebar
-            .show_section(SidebarSection::ApiClient),
         AiWorkspacePanel::Sync => state
             .session
             .sidebar
@@ -206,7 +202,6 @@ fn panel_label(panel: AiWorkspacePanel) -> &'static str {
         AiWorkspacePanel::Sessions => "sessions",
         AiWorkspacePanel::Containers => "containers",
         AiWorkspacePanel::Git => "git",
-        AiWorkspacePanel::Api => "api",
         AiWorkspacePanel::Sync => "sync",
         AiWorkspacePanel::Ai => "ai",
         AiWorkspacePanel::Monitor => "monitor",

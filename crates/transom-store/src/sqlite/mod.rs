@@ -12,7 +12,7 @@ mod sync_state;
 pub use catalog::SqliteSessionStore;
 pub use history::SqliteHistoryStore;
 pub use known_hosts::SqliteKnownHostsStore;
-pub use projects::{SqliteApiProjectStore, SqliteGitProjectStore};
+pub use projects::SqliteGitProjectStore;
 pub use settings::SqliteSettingsStore;
 pub use sync_history::SqliteSyncHistoryStore;
 pub use sync_state::{

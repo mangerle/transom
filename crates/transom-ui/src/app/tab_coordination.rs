@@ -158,29 +158,8 @@ impl AppShell {
         crate::connection::start_connection(&mut self.state, tab_id, session, cx);
     }
 
-    /// 激活标签页时保持侧栏折叠态不变；仅当侧栏已展开时同步 API/会话视图切换。
-    fn sync_sidebar_section_for_tab(&mut self, tab_id: TabId) {
-        if !self.state.session.sidebar.visible() {
-            return;
-        }
-        if self
-            .state
-            .workspace
-            .tab(tab_id)
-            .is_some_and(|tab| tab.api_project_id().is_some())
-        {
-            self.state
-                .session
-                .sidebar
-                .show_section(crate::sidebar::SidebarSection::ApiClient);
-        } else if self.state.session.sidebar.section() == crate::sidebar::SidebarSection::ApiClient
-        {
-            self.state
-                .session
-                .sidebar
-                .show_section(crate::sidebar::SidebarSection::Sessions);
-        }
-    }
+    /// 激活标签页时保持侧栏折叠态不变。
+    fn sync_sidebar_section_for_tab(&mut self, _tab_id: TabId) {}
 
     /// 激活指定标签并同步焦点、并排网格槽位及附属面板状态。
     pub(crate) fn activate_tab(

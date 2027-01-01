@@ -4,8 +4,6 @@
 pub(crate) mod activity_bar;
 #[path = "../ai/mod.rs"]
 pub(crate) mod ai;
-#[path = "../api_client/mod.rs"]
-pub(crate) mod api_client;
 #[path = "../audit.rs"]
 pub(crate) mod audit;
 #[path = "../audit_viewer/mod.rs"]
@@ -336,31 +334,6 @@ impl AppShell {
             StartupTabs::EmptyWorkspace => {}
             StartupTabs::NewLocalTerminal => {
                 crate::connection::open_local_terminal(&mut self.state, window, cx)
-            }
-        }
-    }
-
-    /// 恢复上次打开的 API 项目标签；项目不存在或 id 无效时跳过。
-    fn restore_api_tabs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let project_ids = app_settings(cx).window.previous_api_projects.clone();
-        for project_id in project_ids {
-            let Ok(project_id) = project_id.parse::<transom_api::ApiProjectId>() else {
-                log::warn!("恢复 API 标签时项目 id 无效，已跳过: {project_id}");
-                continue;
-            };
-            let project = self
-                .state
-                .features
-                .api_sidebar
-                .read(cx)
-                .state
-                .registry
-                .project(project_id)
-                .cloned();
-            if let Some(project) = project {
-                crate::api_client::open_api_project(&mut self.state, project, window, cx);
-            } else {
-                log::warn!("恢复 API 标签时项目不存在，已跳过: {project_id}");
             }
         }
     }

@@ -231,7 +231,6 @@ macro_rules! for_each_tool_policy {
         $callback!(app_tools::PortForwardOpsTool);
         $callback!(app_tools_dev::ContainerWorkspaceTool);
         $callback!(app_tools_dev::GitWorkspaceTool);
-        $callback!(app_tools_dev::ApiClientTool);
         $callback!(app_tools_dev::AppSettingsOpsTool);
         $callback!(app_tools_dev::AiMemorySkillsTool);
     };
