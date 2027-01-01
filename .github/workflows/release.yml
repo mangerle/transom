@@ -190,7 +190,10 @@ jobs:
             chmod a+rx "$APPDIR/AppRun"
             ARCH="$(uname -m)"
             OUTPUT="$(pwd)/target/${TARGET}/release/transom_${VERSION}_${ARCH}.AppImage"
-            LINUXDEPLOY="$(find "$HOME/.cache/.cargo-packager/AppImage" -maxdepth 1 -name 'linuxdeploy-*.AppImage' | head -n 1)"
+            LINUXDEPLOY="$HOME/.cache/.cargo-packager/AppImage/linuxdeploy-${ARCH}.AppImage"
+            if [ ! -f "$LINUXDEPLOY" ]; then
+              LINUXDEPLOY="$(find "$HOME/.cache/.cargo-packager/AppImage" -maxdepth 1 -name 'linuxdeploy-*.AppImage' ! -name 'linuxdeploy-plugin-*' | head -n 1)"
+            fi
             if [ -z "$LINUXDEPLOY" ]; then
               echo "::error::未找到缓存的 linuxdeploy 工具"
               exit 1
