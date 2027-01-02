@@ -1,3 +1,14 @@
+transom (1.13.0) unstable; urgency=medium
+
+  * 移除 Docker 与 Podman 容器管理模块及相关引擎、界面、AI 工具与文档（保留
+    Dockerfile 文件图标、语法高亮与终端安全拦截策略）。
+  * 简化本地终端下拉菜单：移除重复的「以管理员身份运行」子菜单，所有支持提权的
+    Shell 统一遵循「设置 -> 通用 -> 以管理员身份运行」全局开关。
+  * 为以管理员权限运行的本地终端标签（横向标签栏与纵向标签面板）前置盾牌图标标识。
+  * 精简 AI 助手排队消息卡片布局与操作项。
+
+ -- wangle <wangle@agree.com.cn>  Sat, 02 Jan 2027 22:20:00 +0800
+
 transom (1.12.0) unstable; urgency=medium
 
   * 移除 API 客户端与 Git 项目管理功能及相关模块（保留云同步中的 Git 同步）。
