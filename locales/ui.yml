@@ -63,9 +63,6 @@ app:
   local_shell_choose:
     en: Choose shell
     zh-CN: 选择 Shell
-  local_shell_admin:
-    en: Run as administrator
-    zh-CN: 以管理员身份运行
   local_shell_admin_badge:
     en: Administrator
     zh-CN: 管理员

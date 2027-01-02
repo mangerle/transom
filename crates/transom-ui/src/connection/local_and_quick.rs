@@ -80,29 +80,28 @@ pub(crate) fn spawn_local_command(
     spawn_local_request(app_state, command, working_dir, None, cx);
 }
 
-/// 用用户本次明确选择的 Shell 新开标签；与默认设置分离，选择只影响本次。
+/// 用用户本次明确选择的 Shell 新开标签；是否提权统一遵循全局「以管理员身份运行」设置。
 pub(crate) fn spawn_local_shell(
     app_state: &mut AppState,
     shell: ShellOption,
-    run_as_admin: bool,
     cx: &mut Context<AppShell>,
 ) {
-    spawn_local_request(app_state, None, None, Some((shell, run_as_admin)), cx);
+    spawn_local_request(app_state, None, None, Some(shell), cx);
 }
 
 fn spawn_local_request(
     app_state: &mut AppState,
     command: Option<Vec<String>>,
     working_dir: Option<std::path::PathBuf>,
-    shell_override: Option<(ShellOption, bool)>,
+    shell_override: Option<ShellOption>,
     cx: &mut Context<AppShell>,
 ) {
     let settings = app_settings(cx);
     let (shell, shell_args, run_as_admin, shell_label) = match shell_override {
-        Some((shell, run_as_admin)) => (
+        Some(shell) => (
             Some(shell.program),
             shell.args,
-            run_as_admin,
+            cfg!(windows) && settings.local_terminal_run_as_admin && shell.supports_elevation,
             Some(shell.label),
         ),
         None => (
