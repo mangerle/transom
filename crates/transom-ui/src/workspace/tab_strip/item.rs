@@ -20,7 +20,7 @@ use gpui_kit::base::{Tab, h_flex};
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::*;
 use transom_core::{GroupId, SplitAxis, TabId};
-use transom_ui_icons::{AppIcon, AppIconElement};
+use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon};
 
 /// 单个标签条目的渲染参数包，避免七个平铺入参发生顺序错位。
 pub(super) struct TabEntryRenderParams<'model, 'cx_ref, 'ctx> {
@@ -359,8 +359,15 @@ fn append_tab_entry_content(element: Stateful<Div>, model: &TabEntryModel<'_>) -
     } else {
         element
     };
+    element = element.child(crate::widgets::status_dot_bare(model.visuals.dot_color));
+    if model.presentation.elevated {
+        element = element.child(
+            AppIconElement::new(AppIcon::Custom(CustomIcon::SHIELD_CHECK))
+                .flex_none()
+                .text_color(p.warning),
+        );
+    }
     element = element
-        .child(crate::widgets::status_dot_bare(model.visuals.dot_color))
         .child(
             AppIconElement::new(model.visuals.icon)
                 .flex_none()

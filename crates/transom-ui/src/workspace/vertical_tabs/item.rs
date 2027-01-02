@@ -18,6 +18,7 @@ use gpui_kit::*;
 use transom_core::{GroupId, SplitAxis};
 use transom_ui_icons::AppIcon;
 use transom_ui_icons::AppIconElement;
+use transom_ui_icons::CustomIcon;
 use transom_ui_icons::UiIcon;
 
 /// 行槽位高度；与侧栏会话行保持一致。
@@ -82,6 +83,7 @@ struct VerticalTabRowData {
     dot_color: gpui_kit::Hsla,
     icon: AppIcon,
     icon_color: gpui_kit::Hsla,
+    elevated: bool,
     /// OSC 9;4 任务进度；与横向标签栏共用同一展示快照口径。
     progress: Option<crate::app::tab::TabProgress>,
     tiled_badge: bool,
@@ -119,6 +121,7 @@ fn collect_row_data(
     let subtitle = presentation.subtitle.clone();
     let dot_color = presentation.status_color;
     let (icon, icon_color) = (presentation.icon, presentation.icon_color);
+    let elevated = presentation.elevated;
     let progress = presentation.progress;
     let session_menu = presentation.session_menu.clone();
     let can_split = presentation.can_split;
@@ -156,6 +159,7 @@ fn collect_row_data(
         dot_color,
         icon,
         icon_color,
+        elevated,
         progress,
         tiled_badge,
         this_set_id,
@@ -210,8 +214,15 @@ fn build_tab_band(data: &VerticalTabRowData, p: &Palette) -> Stateful<Div> {
     } else {
         band = band.hover(|style| style.bg(p.sidebar_accent));
     }
+    let mut band = band.child(crate::widgets::status_dot_bare(data.dot_color));
+    if data.elevated {
+        band = band.child(
+            AppIconElement::new(AppIcon::Custom(CustomIcon::SHIELD_CHECK))
+                .with_rems(ROW_ICON_SIZE)
+                .text_color(p.warning),
+        );
+    }
     let band = band
-        .child(crate::widgets::status_dot_bare(data.dot_color))
         .child(
             AppIconElement::new(data.icon)
                 .with_rems(ROW_ICON_SIZE)

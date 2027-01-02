@@ -21,6 +21,8 @@ pub(crate) struct TabPresentation {
     pub(crate) subtitle: String,
     pub(crate) icon: AppIcon,
     pub(crate) icon_color: Hsla,
+    /// 是否以管理员（提权）身份运行本地终端；横向与纵向标签据此在图标前展示盾牌标识。
+    pub(crate) elevated: bool,
     pub(crate) status: TabStatus,
     pub(crate) status_color: Hsla,
     /// OSC 9;4 上报的任务进度；横向与纵向标签栏按同一口径渲染。
@@ -51,6 +53,7 @@ impl WorkspaceTab {
             subtitle: tab_subtitle(self),
             icon,
             icon_color,
+            elevated: tab_is_elevated(self),
             status: self.status.clone(),
             status_color: tab_status_dot(self, palette),
             progress: self.progress(),
@@ -60,6 +63,14 @@ impl WorkspaceTab {
             session_menu: self.session_menu(),
         }
     }
+}
+
+/// 判断标签是否为以管理员（提权）身份运行的本地终端。
+fn tab_is_elevated(tab: &WorkspaceTab) -> bool {
+    matches!(
+        tab.session().map(|session| &session.connection),
+        Some(transom_core::Connection::Local(local)) if local.run_as_admin
+    )
 }
 
 /// 标签图标与图标颜色：播放器/监控看板有专属图标，Git 标签跟随仓库项目外观，
