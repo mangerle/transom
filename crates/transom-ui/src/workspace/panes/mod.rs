@@ -307,89 +307,86 @@ fn pane_context_menu(
     app: Entity<AppShell>,
     _cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
 ) -> gpui_kit::component::menu::PopupMenu {
-    let menu = menu
-        .item(crate::widgets::menu_item(
-            rust_i18n::t!("ai.explain_recent_output").to_string(),
-            AppIcon::Custom(CustomIcon::AI_SPARKLE),
-            {
-                let app = app.clone();
-                move |_, window, cx| {
-                    app.update(cx, |this, cx| {
-                        this.activate_tab(tab_id, window, cx);
-                        this.state.features.ai_panel_open = true;
-                        let snippet = this
-                            .state
-                            .workspace
-                            .tab(tab_id)
-                            .and_then(|t| t.terminal())
-                            .map(|term| {
-                                let tv = term.read(cx);
-                                let blocks = tv.recent_blocks_summary(3);
-                                if blocks.trim().is_empty() {
-                                    tv.screen_tail_text(60)
-                                } else {
-                                    blocks
-                                }
-                            })
-                            .unwrap_or_default();
-                        this.state.features.ai_panel.update(cx, |panel, cx| {
-                            panel.explain_terminal_output(snippet, cx);
-                        });
-                        cx.notify();
-                    });
-                }
-            },
-        ))
-        .item(PopupMenuItem::separator())
-        .item(crate::widgets::menu_item(
-            rust_i18n::t!("menu.split_right").to_string(),
-            AppIcon::Ui(UiIcon::EDITOR_PREVIEW),
-            {
-                let app = app.clone();
-                move |_, window, cx| {
-                    app.update(cx, |this, cx| {
-                        this.activate_tab(tab_id, window, cx);
-                        this.split_active_pane(SplitAxis::Horizontal, window, cx);
-                    });
-                }
-            },
-        ))
-        .item(crate::widgets::menu_item(
-            rust_i18n::t!("menu.split_down").to_string(),
-            AppIcon::Ui(UiIcon::EDITOR_ONLY),
-            {
-                let app = app.clone();
-                move |_, window, cx| {
-                    app.update(cx, |this, cx| {
-                        this.activate_tab(tab_id, window, cx);
-                        this.split_active_pane(SplitAxis::Vertical, window, cx);
-                    });
-                }
-            },
-        ))
-        .item(PopupMenuItem::separator())
-        .item(crate::widgets::menu_item(zoom_label, zoom_icon, {
+    menu.item(crate::widgets::menu_item(
+        rust_i18n::t!("ai.explain_recent_output").to_string(),
+        AppIcon::Custom(CustomIcon::AI_SPARKLE),
+        {
             let app = app.clone();
             move |_, window, cx| {
                 app.update(cx, |this, cx| {
                     this.activate_tab(tab_id, window, cx);
-                    this.toggle_zoom_pane(tab_id, cx);
+                    this.state.features.ai_panel_open = true;
+                    let snippet = this
+                        .state
+                        .workspace
+                        .tab(tab_id)
+                        .and_then(|t| t.terminal())
+                        .map(|term| {
+                            let tv = term.read(cx);
+                            let blocks = tv.recent_blocks_summary(3);
+                            if blocks.trim().is_empty() {
+                                tv.screen_tail_text(60)
+                            } else {
+                                blocks
+                            }
+                        })
+                        .unwrap_or_default();
+                    this.state.features.ai_panel.update(cx, |panel, cx| {
+                        panel.explain_terminal_output(snippet, cx);
+                    });
+                    cx.notify();
                 });
             }
-        }))
-        .item(crate::widgets::menu_item(
-            rust_i18n::t!("menu.detach_pane").to_string(),
-            AppIcon::Ui(UiIcon::UP),
-            {
-                let app = app.clone();
-                move |_, window, cx| {
-                    app.update(cx, |this, cx| {
-                        this.activate_tab(tab_id, window, cx);
-                        this.detach_pane_to_tab(tab_id, window, cx);
-                    });
-                }
-            },
-        ));
-
-    menu
+        },
+    ))
+    .item(PopupMenuItem::separator())
+    .item(crate::widgets::menu_item(
+        rust_i18n::t!("menu.split_right").to_string(),
+        AppIcon::Ui(UiIcon::EDITOR_PREVIEW),
+        {
+            let app = app.clone();
+            move |_, window, cx| {
+                app.update(cx, |this, cx| {
+                    this.activate_tab(tab_id, window, cx);
+                    this.split_active_pane(SplitAxis::Horizontal, window, cx);
+                });
+            }
+        },
+    ))
+    .item(crate::widgets::menu_item(
+        rust_i18n::t!("menu.split_down").to_string(),
+        AppIcon::Ui(UiIcon::EDITOR_ONLY),
+        {
+            let app = app.clone();
+            move |_, window, cx| {
+                app.update(cx, |this, cx| {
+                    this.activate_tab(tab_id, window, cx);
+                    this.split_active_pane(SplitAxis::Vertical, window, cx);
+                });
+            }
+        },
+    ))
+    .item(PopupMenuItem::separator())
+    .item(crate::widgets::menu_item(zoom_label, zoom_icon, {
+        let app = app.clone();
+        move |_, window, cx| {
+            app.update(cx, |this, cx| {
+                this.activate_tab(tab_id, window, cx);
+                this.toggle_zoom_pane(tab_id, cx);
+            });
+        }
+    }))
+    .item(crate::widgets::menu_item(
+        rust_i18n::t!("menu.detach_pane").to_string(),
+        AppIcon::Ui(UiIcon::UP),
+        {
+            let app = app.clone();
+            move |_, window, cx| {
+                app.update(cx, |this, cx| {
+                    this.activate_tab(tab_id, window, cx);
+                    this.detach_pane_to_tab(tab_id, window, cx);
+                });
+            }
+        },
+    ))
 }

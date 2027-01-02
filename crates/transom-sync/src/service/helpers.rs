@@ -168,9 +168,8 @@ pub(super) fn resolve_relation(
     remote_hash: Option<&str>,
     remote_summary: Option<&SyncDocumentSummary>,
 ) -> (bool, bool, SyncRelation) {
-    let has_local_content = local_summary.sessions > 0
-        || local_summary.folders > 0
-        || local_summary.identities > 0;
+    let has_local_content =
+        local_summary.sessions > 0 || local_summary.folders > 0 || local_summary.identities > 0;
     let baseline = settings.active_baseline();
     let local_changed = baseline
         .last_sync_catalog_hash

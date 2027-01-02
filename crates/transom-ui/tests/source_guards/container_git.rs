@@ -28,39 +28,34 @@ fn git_config_is_controller_owned() {
         offenders.join("\n")
     );
 }
-/// 会话、容器与 Git 的侧栏行必须复用同一套表现状态，列表留白也必须走同一入口。
+/// 会话侧栏行必须复用同一套表现状态，列表留白也必须走同一入口。
 #[test]
 fn sidebars_share_row_presentation_and_list_frame() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for relative in [
-        "src/sidebar/tree/session_row.rs",
-    ] {
-        let content = std::fs::read_to_string(root.join(relative)).expect("读取侧栏行失败");
-        assert!(
-            content.contains("sidebar_row_band") && content.contains("SidebarRowState"),
-            "{relative} 必须使用共享 SidebarRowState 与 sidebar_row_band"
-        );
-        assert!(
-            !content.contains("p.list_background"),
-            "{relative} 不得重新维护普通行底色"
-        );
-    }
-    for relative in [
-        "src/sidebar/tree/folder_row.rs",
-    ] {
-        let content = std::fs::read_to_string(root.join(relative)).expect("读取侧栏分组行失败");
-        assert!(
-            content.contains("sidebar_group_row_band"),
-            "{relative} 必须使用共享 sidebar_group_row_band"
-        );
-    }
-    for relative in ["src/sidebar/mod.rs"] {
-        let content = std::fs::read_to_string(root.join(relative)).expect("读取侧栏列表失败");
-        assert!(
-            content.contains("sidebar_list_frame"),
-            "{relative} 必须使用共享 sidebar_list_frame"
-        );
-    }
+    let session_row = "src/sidebar/tree/session_row.rs";
+    let content = std::fs::read_to_string(root.join(session_row)).expect("读取侧栏行失败");
+    assert!(
+        content.contains("sidebar_row_band") && content.contains("SidebarRowState"),
+        "{session_row} 必须使用共享 SidebarRowState 与 sidebar_row_band"
+    );
+    assert!(
+        !content.contains("p.list_background"),
+        "{session_row} 不得重新维护普通行底色"
+    );
+
+    let folder_row = "src/sidebar/tree/folder_row.rs";
+    let content = std::fs::read_to_string(root.join(folder_row)).expect("读取侧栏分组行失败");
+    assert!(
+        content.contains("sidebar_group_row_band"),
+        "{folder_row} 必须使用共享 sidebar_group_row_band"
+    );
+
+    let sidebar_list = "src/sidebar/mod.rs";
+    let content = std::fs::read_to_string(root.join(sidebar_list)).expect("读取侧栏列表失败");
+    assert!(
+        content.contains("sidebar_list_frame"),
+        "{sidebar_list} 必须使用共享 sidebar_list_frame"
+    );
 }
 /// Git 工作区主视图与子视图已完成向 `Entity<GitWorkspace>` 迁移，不得再依赖 `AppShell`。
 #[test]

@@ -240,4 +240,3 @@ fn pull_prefers_newer_local_session_over_remote() {
     );
     assert_eq!(report.conflicts, 1, "保留本机较新版本属需要用户关注的差异");
 }
-

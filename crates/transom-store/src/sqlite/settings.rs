@@ -73,12 +73,9 @@ fn domain_for_field(field: &str) -> Result<SettingsDomain, AppError> {
         "terminal_interaction" | "terminal_profile" | "shortcuts" | "snippets" | "triggers" => {
             Ok(SettingsDomain::Terminal)
         }
-        "sftp"
-        | "sync"
-        | "history"
-        | "proxy"
-        | "allow_sha1_publickey_auth"
-        | "git" => Ok(SettingsDomain::Sync),
+        "sftp" | "sync" | "history" | "proxy" | "allow_sha1_publickey_auth" | "git" => {
+            Ok(SettingsDomain::Sync)
+        }
         _ => Err(AppError::with_detail(
             ErrorCode::Configuration,
             format!("AppSettings 字段 `{field}` 未声明同步域归属"),

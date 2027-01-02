@@ -36,10 +36,11 @@ pub(crate) use app::AppShell;
 pub use app::workspace::WorkspaceState;
 pub(crate) use app::{
     activity_bar, ai, audit, audit_viewer, backup, batch, broadcast, cast_player, cast_player_io,
-    chrome, cloud_sync, command_palette, connection, dialog_host, diff_pane, diff_viewer, editor, forward, identity, keys, monitor, notify, pane_tree, performance, probe,
-    rdp, record, session_appearance, session_form, settings, sftp, shortcuts, sidebar, snippets,
-    sparkline, split, startup, status_bar, terminal_search, tiling, trigger_panel, window_state,
-    workspace, zmodem,
+    chrome, cloud_sync, command_palette, connection, dialog_host, diff_pane, diff_viewer, editor,
+    forward, identity, keys, monitor, notify, pane_tree, performance, probe, rdp, record,
+    session_appearance, session_form, settings, sftp, shortcuts, sidebar, snippets, sparkline,
+    split, startup, status_bar, terminal_search, tiling, trigger_panel, window_state, workspace,
+    zmodem,
 };
 
 use app_assets::AppAssets;

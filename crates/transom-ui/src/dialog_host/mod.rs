@@ -112,10 +112,7 @@ impl ModalKind {
     fn uses_alert_dialog(self) -> bool {
         matches!(
             self,
-            Self::HostKeyConfirm
-                | Self::ClipboardPrompt
-                | Self::ForwardConfirm
-                | Self::SftpConfirm
+            Self::HostKeyConfirm | Self::ClipboardPrompt | Self::ForwardConfirm | Self::SftpConfirm
         )
     }
 }

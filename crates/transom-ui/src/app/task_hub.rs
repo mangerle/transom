@@ -100,7 +100,6 @@ impl PanelSubscriptions {
             ai_panel: None,
         }
     }
-
 }
 
 /// 聚合应用外壳持有的全部后台异步任务与事件订阅。

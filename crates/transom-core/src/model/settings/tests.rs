@@ -385,4 +385,3 @@ fn density_sans_mono_gap_stays_within_bounds() {
         );
     }
 }
-

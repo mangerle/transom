@@ -24,8 +24,8 @@ use crate::sqlite::{
 };
 use crate::{
     AiStore, AuditAssetStore, AuditRepository, CatalogBackupService, KeyringSecretStore,
-    RecordingAssetStore, RecordingRepository,
-    SyncHistoryRepository, ThemeAssetStore, ThemeRepository, paths,
+    RecordingAssetStore, RecordingRepository, SyncHistoryRepository, ThemeAssetStore,
+    ThemeRepository, paths,
 };
 
 /// 内部运行期端点与受管目录路径集合（不暴露根目录）。
