@@ -1,8 +1,9 @@
-//! 运行中待发送消息队列（Queued Messages）折叠卡片与待确认投递草稿展示。
+//! 运行中排队消息队列（Queued Messages）折叠卡片与待确认投递草稿展示。
 //!
 //! 设计原理（Why）：
-//! - 队列项明确展示“等待上一轮结束”或“发送失败保留草稿”，并区分附件等待状态；
-//! - 队列项支持调整优先级、立即发送、编辑与撤回；失败草稿不会自动重试，必须由
+//! - 卡片视觉与下方输入框保持一致（同圆角、同背景与轻阴影），正常排队项仅单行展示
+//!   消息正文与“立即发送 / 编辑 / 删除”三个高频操作，避免重复状态副行拉高空间；
+//! - 仅在发送失败（保留草稿）或含附件时展示次级状态行；失败草稿不会自动重试，必须由
 //!   用户明确执行重试或撤回；
 //! - 提交后超过确认时限仍未收到节点启动事件的投递展示为“投递待确认”，仅提供
 //!   核对投递入口，避免对可能有副作用的请求静默重发。
@@ -53,12 +54,14 @@ pub(in crate::app::ai) fn render_queued_messages_card(
 
     let mut card = v_flex()
         .w_full()
-        .p(rems(space::XS))
+        .px(rems(space::SM))
+        .py(rems(space::SM))
         .gap(rems(space::XS))
-        .rounded(p.radius.md)
-        .bg(p.surface.floating)
+        .rounded(p.radius.lg)
+        .bg(p.background)
         .border_1()
         .border_color(p.divider(p.border))
+        .shadow_sm()
         .child(
             h_flex()
                 .id("ai-queue-header")
@@ -81,18 +84,21 @@ pub(in crate::app::ai) fn render_queued_messages_card(
                         .child(
                             div()
                                 .text_size(rems(typography::CAPTION))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.foreground)
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.text.muted)
                                 .child(rust_i18n::t!("ai.queue_title").to_string()),
                         )
                         .child(
-                            div()
-                                .px(rems(space::COMPACT))
-                                .py(rems(space::XXS))
+                            h_flex()
+                                .min_w(rems(1.125))
+                                .h(rems(1.125))
+                                .px(rems(space::XS))
                                 .rounded_full()
                                 .bg(p.secondary)
+                                .items_center()
+                                .justify_center()
                                 .text_size(rems(typography::CAPTION))
-                                .text_color(p.foreground)
+                                .text_color(p.text.muted)
                                 .child(count.to_string()),
                         )
                         .child(
@@ -120,9 +126,8 @@ pub(in crate::app::ai) fn render_queued_messages_card(
         card = card.child(render_pending_delivery_row(delivery, &run_id, p, cx));
     }
     if expanded {
-        let len = queue.len();
         for (idx, item) in queue.iter().enumerate() {
-            card = card.child(render_queue_row(item, idx, len, p, cx));
+            card = card.child(render_queue_row(item, idx, p, cx));
         }
     }
 
@@ -250,109 +255,26 @@ fn render_pending_delivery_row(
 fn render_queue_row(
     item: &QueuedPrompt,
     idx: usize,
-    total: usize,
     p: &Palette,
     cx: &mut Context<AiAssistantView>,
 ) -> AnyElement {
     let id_send = item.id.clone();
     let id_edit = item.id.clone();
     let id_del = item.id.clone();
-    let id_up = item.id.clone();
-    let id_down = item.id.clone();
-    let waiting = item.is_waiting();
-    let send_tip = if waiting {
+    let send_tip = if item.is_waiting() {
         rust_i18n::t!("ai.queue_send_now").to_string()
     } else {
         rust_i18n::t!("ai.queue_retry").to_string()
     };
     let edit_tip = rust_i18n::t!("ai.queue_edit").to_string();
     let del_tip = rust_i18n::t!("ai.queue_delete").to_string();
-    let up_tip = rust_i18n::t!("ai.queue_move_up").to_string();
-    let down_tip = rust_i18n::t!("ai.queue_move_down").to_string();
 
-    let mut status_row = h_flex().gap(rems(space::XS)).items_center().flex_wrap();
-    match &item.status {
-        QueueItemStatus::WaitingTurn => {
-            status_row = status_row.child(
-                div()
-                    .text_size(rems(typography::CAPTION))
-                    .text_color(p.text.muted)
-                    .child(rust_i18n::t!("ai.queue_item_waiting").to_string()),
-            );
-        }
-        QueueItemStatus::SendFailed { reason } => {
-            status_row = status_row
-                .child(
-                    h_flex()
-                        .gap(rems(space::XXS))
-                        .items_center()
-                        .child(
-                            div()
-                                .text_color(p.danger)
-                                .child(AppIconElement::new(AppIcon::Ui(UiIcon::ERROR)).small()),
-                        )
-                        .child(
-                            div()
-                                .text_size(rems(typography::CAPTION))
-                                .text_color(p.danger)
-                                .child(rust_i18n::t!("ai.queue_item_failed").to_string()),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(rems(typography::CAPTION))
-                        .text_color(p.text.muted)
-                        .child(reason.clone()),
-                );
-        }
-    }
-    if !item.attachments.is_empty() {
-        status_row = status_row.child(attachments_badge(item.attachments.len(), p));
-    }
+    let status_row = build_queue_status_row(item, p);
 
-    let mut actions = h_flex()
+    let actions = h_flex()
         .flex_shrink_0()
         .gap(rems(space::XXS))
-        .items_center();
-    if waiting {
-        actions = actions
-            .child(
-                Button::new(SharedString::from(format!("ai-q-up-{}", item.id)))
-                    .ghost()
-                    .xsmall()
-                    .disabled(idx == 0)
-                    .accessibility_label(up_tip.clone())
-                    .tooltip(up_tip)
-                    .child(
-                        div()
-                            .text_color(p.text.muted)
-                            .child(AppIconElement::new(AppIcon::Ui(UiIcon::CHEVRON_UP)).small()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.move_queued_item(&id_up, true, cx);
-                    })),
-            )
-            .child(
-                Button::new(SharedString::from(format!("ai-q-down-{}", item.id)))
-                    .ghost()
-                    .xsmall()
-                    .disabled(idx + 1 >= total)
-                    .accessibility_label(down_tip.clone())
-                    .tooltip(down_tip)
-                    .child(
-                        div()
-                            .text_color(p.text.muted)
-                            .child(AppIconElement::new(AppIcon::Ui(UiIcon::CHEVRON_DOWN)).small()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.move_queued_item(&id_down, false, cx);
-                    })),
-            );
-    }
-    actions = actions
+        .items_center()
         .child(
             Button::new(SharedString::from(format!("ai-q-send-{}", item.id)))
                 .ghost()
@@ -362,7 +284,7 @@ fn render_queue_row(
                 .child(
                     div()
                         .text_color(p.text.muted)
-                        .child(AppIconElement::new(AppIcon::Ui(UiIcon::CHEVRON_RIGHT)).small()),
+                        .child(AppIconElement::new(AppIcon::Ui(UiIcon::ARROW_RIGHT)).small()),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.send_queued_now(&id_send, cx);
@@ -399,10 +321,10 @@ fn render_queue_row(
                 })),
         );
 
-    v_flex()
+    let mut row = v_flex()
         .id(("ai-queued-row", idx))
         .w_full()
-        .px(rems(space::COMPACT))
+        .px(rems(space::XS))
         .py(rems(space::XS))
         .gap(rems(space::XXS))
         .rounded(p.radius.sm)
@@ -412,18 +334,63 @@ fn render_queue_row(
                 .w_full()
                 .justify_between()
                 .items_center()
-                .gap(rems(space::COMPACT))
+                .gap(rems(space::SM))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_size(rems(typography::CAPTION))
+                        .text_size(rems(typography::BODY))
                         .text_color(p.foreground)
                         .child(prompt_preview(item)),
                 )
                 .child(actions),
-        )
-        .child(status_row)
-        .into_any_element()
+        );
+
+    if let Some(status) = status_row {
+        row = row.child(status);
+    }
+
+    row.into_any_element()
+}
+
+/// 仅在发送失败或携带附件时构建次级状态行，正常等待项保持单行紧凑展示。
+fn build_queue_status_row(item: &QueuedPrompt, p: &Palette) -> Option<AnyElement> {
+    let is_failed = matches!(item.status, QueueItemStatus::SendFailed { .. });
+    if !is_failed && item.attachments.is_empty() {
+        return None;
+    }
+    let mut row = h_flex().gap(rems(space::XS)).items_center().flex_wrap();
+    if let QueueItemStatus::SendFailed { reason } = &item.status {
+        row = row
+            .child(
+                h_flex()
+                    .gap(rems(space::XXS))
+                    .items_center()
+                    .child(
+                        div()
+                            .text_color(p.danger)
+                            .child(AppIconElement::new(AppIcon::Ui(UiIcon::ERROR)).small()),
+                    )
+                    .child(
+                        div()
+                            .text_size(rems(typography::CAPTION))
+                            .text_color(p.danger)
+                            .child(rust_i18n::t!("ai.queue_item_failed").to_string()),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(rems(typography::CAPTION))
+                    .text_color(p.text.muted)
+                    .child(reason.clone()),
+            );
+    }
+    if !item.attachments.is_empty() {
+        row = row.child(attachments_badge(item.attachments.len(), p));
+    }
+    Some(row.into_any_element())
 }

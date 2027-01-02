@@ -5,8 +5,7 @@ use transom_ai_contracts::RunningMessageBehavior;
 use transom_core::{AiCommand, AiRunStage, AppCommand};
 
 use super::queue::{
-    MAX_LOCAL_QUEUED_ITEMS, QueueItemStatus, QueuedPrompt, move_queue_item_down,
-    move_queue_item_up, next_waiting_queue_index,
+    MAX_LOCAL_QUEUED_ITEMS, QueueItemStatus, QueuedPrompt, next_waiting_queue_index,
 };
 use super::view::AiAssistantView;
 
@@ -159,22 +158,6 @@ impl AiAssistantView {
     pub(in crate::app::ai) fn remove_queued_item(&mut self, id: &str, cx: &mut Context<Self>) {
         self.state.run.queued_messages.retain(|q| q.id != id);
         cx.notify();
-    }
-
-    pub(in crate::app::ai) fn move_queued_item(
-        &mut self,
-        id: &str,
-        up: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let changed = if up {
-            move_queue_item_up(&mut self.state.run.queued_messages, id)
-        } else {
-            move_queue_item_down(&mut self.state.run.queued_messages, id)
-        };
-        if changed {
-            cx.notify();
-        }
     }
 
     pub(in crate::app::ai) fn dispatch_queued_item(

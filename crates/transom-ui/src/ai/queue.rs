@@ -63,36 +63,9 @@ pub(in crate::app::ai) fn next_waiting_queue_index(items: &[QueuedPrompt]) -> Op
     items.iter().position(QueuedPrompt::is_waiting)
 }
 
-/// 将指定等待态队列项上移一位；到顶或来源不是等待态时返回 `false`。
-pub(in crate::app::ai) fn move_queue_item_up(items: &mut [QueuedPrompt], id: &str) -> bool {
-    let Some(index) = items.iter().position(|item| item.id == id) else {
-        return false;
-    };
-    if index == 0 || !items[index].is_waiting() {
-        return false;
-    }
-    items.swap(index, index - 1);
-    true
-}
-
-/// 将指定等待态队列项下移一位；到底或来源不是等待态时返回 `false`。
-pub(in crate::app::ai) fn move_queue_item_down(items: &mut [QueuedPrompt], id: &str) -> bool {
-    let Some(index) = items.iter().position(|item| item.id == id) else {
-        return false;
-    };
-    if index + 1 >= items.len() || !items[index].is_waiting() {
-        return false;
-    }
-    items.swap(index, index + 1);
-    true
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        QueueItemStatus, QueuedPrompt, move_queue_item_down, move_queue_item_up,
-        next_waiting_queue_index,
-    };
+    use super::{QueueItemStatus, QueuedPrompt, next_waiting_queue_index};
 
     fn item(id: &str, waiting: bool) -> QueuedPrompt {
         let mut prompt = QueuedPrompt::waiting(format!("prompt-{id}"), Vec::new());
@@ -103,17 +76,6 @@ mod tests {
             };
         }
         prompt
-    }
-
-    #[test]
-    fn priority_moves_waiting_items_and_skips_failed_drafts() {
-        let mut items = vec![item("a", true), item("b", false), item("c", true)];
-        assert!(move_queue_item_up(&mut items, "c"));
-        assert_eq!(items[1].id, "c");
-        assert!(move_queue_item_down(&mut items, "c"));
-        assert_eq!(items[2].id, "c");
-        assert!(!move_queue_item_up(&mut items, "b"));
-        assert!(!move_queue_item_down(&mut items, "c"));
     }
 
     #[test]
