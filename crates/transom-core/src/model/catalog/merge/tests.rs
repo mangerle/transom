@@ -241,33 +241,3 @@ fn pull_prefers_newer_local_session_over_remote() {
     assert_eq!(report.conflicts, 1, "保留本机较新版本属需要用户关注的差异");
 }
 
-#[test]
-fn engine_profiles_merge_by_newer_timestamp() {
-    use crate::model::container::{
-        ContainerEngineKind, ContainerEngineProfile, ContainerEngineRef,
-    };
-
-    let mut local_profile = ContainerEngineProfile::new(
-        "本机 Docker",
-        ContainerEngineRef::auto(ContainerEngineKind::Docker),
-    );
-    local_profile.updated_at = 10;
-    let mut remote_profile = local_profile.clone();
-    remote_profile.name = "远端 Docker".into();
-    remote_profile.updated_at = 20;
-    let local = SessionCatalog {
-        engines: vec![local_profile],
-        ..Default::default()
-    };
-    let remote = SessionCatalog {
-        engines: vec![remote_profile],
-        ..Default::default()
-    };
-
-    let (merged, report) = merge_catalogs(None, &local, &remote, MergePreference::Local);
-    assert_eq!(
-        merged.engines[0].name, "远端 Docker",
-        "配置合并与会话一致：时间戳较新者胜"
-    );
-    assert_eq!(report.engines_updated, 1);
-}

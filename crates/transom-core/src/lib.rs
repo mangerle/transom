@@ -30,10 +30,9 @@ pub use commands::{
     AiPromptRequest, AiPromptTargetKind, AiProviderCredentialMutation, AiRunStage, AiRunState,
     AiRunStateMachine, AiRunStateTransitionError, AiTerminalContextKind, AiToolCardDto,
     AiTurnMetricsDto, AiUiActionRequest, AiWorkspaceAction, AiWorkspacePanel, AppCommand, AppEvent,
-    ConnectParams, ContainerAppEvent, ContainerCommand, DeepLinkRequest, ForwardAppEvent,
-    ForwardCommand, HostAppEvent, HostCommand, SftpAppEvent, SftpCommand, SyncAppEvent,
-    SyncCommand, SystemStats, SystemStatsCapabilities, TerminalAppEvent, TerminalCommand,
-    ZmodemAppEvent, ZmodemCommand,
+    ConnectParams, DeepLinkRequest, ForwardAppEvent, ForwardCommand, HostAppEvent, HostCommand,
+    SftpAppEvent, SftpCommand, SyncAppEvent, SyncCommand, SystemStats, SystemStatsCapabilities,
+    TerminalAppEvent, TerminalCommand, ZmodemAppEvent, ZmodemCommand,
 };
 pub use commands::{
     AiApprovalGrantDto, AiConversationResourceScope, AiMcpServerConfig, AiPanelCapability,
@@ -41,31 +40,16 @@ pub use commands::{
 };
 pub use error::{AppError, ErrorCode, ErrorContext};
 pub use ids::{
-    ConnectionId, ContainerRequestId, EngineProfileId, FolderId, ForwardId, GroupId, IdentityId,
-    SessionId, SnippetId, SplitId, TabId, TransferId, TriggerId,
+    ConnectionId, FolderId, ForwardId, GroupId, IdentityId, SessionId, SnippetId, SplitId, TabId,
+    TransferId, TriggerId,
 };
 pub use model::catalog::{
-    CatalogError, DropSide, EngineFolder, FolderInheritedDefaults, MAX_PROXY_JUMP_DEPTH,
-    MergePreference, SessionCatalog, SessionFolder, SyncMergeReport, merge_catalogs,
+    CatalogError, DropSide, FolderInheritedDefaults, MAX_PROXY_JUMP_DEPTH, MergePreference,
+    SessionCatalog, SessionFolder, SyncMergeReport, merge_catalogs,
 };
 pub use model::color::Rgb;
 pub use model::completion::{
     CompletionItem, CompletionKind, CompletionPool, echo_lagging, last_token, merged_command,
-};
-pub use model::container::{
-    ComposeAction, ComposeProject, ContainerBlockDeviceIo, ContainerBuildSpec, ContainerConnection,
-    ContainerCreateSpec, ContainerDetails, ContainerEndpoint, ContainerEngineInfo,
-    ContainerEngineKind, ContainerEngineProfile, ContainerEngineRef, ContainerFileEntry,
-    ContainerFileKind, ContainerFileSystemChange, ContainerHealthDetails, ContainerHealthLog,
-    ContainerImageDetails, ContainerImageLayer, ContainerImageSummary, ContainerInterfaceIo,
-    ContainerLifecycleAction, ContainerMount, ContainerNetworkAttachment, ContainerNetworkDetails,
-    ContainerNetworkSpec, ContainerNetworkSummary, ContainerPathChangeKind, ContainerPodAction,
-    ContainerPodSummary, ContainerPort, ContainerPortPublish, ContainerProcess,
-    ContainerPruneReport, ContainerQuadletAction, ContainerQuadletUnit, ContainerRegistry,
-    ContainerRegistryAuth, ContainerState, ContainerStats, ContainerSummary,
-    ContainerSystemDiskUsage, ContainerUpdateSpec, ContainerVolumeDetails, ContainerVolumeSummary,
-    EngineEvent, ImageLayerProgress, ImageSearchResult, TlsConfig, compose_projects,
-    generate_docker_compose, generate_docker_run, is_valid_container_name, short_id,
 };
 pub use model::file_diff::{DEFAULT_CONTEXT_LINES, DiffHunk, FileDiff, MergeDirection};
 pub use model::forward::{

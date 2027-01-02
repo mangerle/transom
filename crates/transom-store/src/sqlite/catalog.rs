@@ -21,10 +21,6 @@ const CATALOG_EXTRAS_KEY: &str = "catalog_extras";
 struct CatalogExtras {
     #[serde(default)]
     identities: Vec<transom_core::Identity>,
-    #[serde(default)]
-    engines: Vec<transom_core::ContainerEngineProfile>,
-    #[serde(default)]
-    engine_folders: Vec<transom_core::EngineFolder>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -119,8 +115,6 @@ impl SessionStore for SqliteSessionStore {
                 folders,
                 sessions,
                 identities: extras.identities,
-                engines: extras.engines,
-                engine_folders: extras.engine_folders,
             })
         })
     }
@@ -142,8 +136,6 @@ impl SessionStore for SqliteSessionStore {
         }
         let extras = CatalogExtras {
             identities: catalog.identities.clone(),
-            engines: catalog.engines.clone(),
-            engine_folders: catalog.engine_folders.clone(),
         };
         let (extras_json, extras_hash) = hash_json_item(&extras)?;
         let fp = CatalogFingerprint {
@@ -419,7 +411,6 @@ fn connection_summary(conn: &Connection) -> (&'static str, String, u16) {
         Connection::Telnet(c) => ("telnet", c.host.clone(), c.port),
         Connection::Mosh(c) => ("mosh", c.host.clone(), c.ssh_port),
         Connection::Ftp(c) => ("ftp", c.host.clone(), c.port),
-        Connection::ContainerEngine(c) => ("container", c.display_name(), 0),
         Connection::Rdp(c) => ("rdp", c.host.clone(), c.port),
         _ => ("other", String::new(), 0),
     }

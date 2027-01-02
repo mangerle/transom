@@ -11,10 +11,8 @@
 //! - [`host`]：主机采样、拨测、公钥部署与进程动作
 //! - [`sync`]：云端备份与 Git 同步
 //! - [`zmodem`]：ZMODEM 传输协议事件
-//! - [`container`]：容器引擎、资源管理、日志、统计与 exec 事件
 //! - [`deep_link`]：外部唤起请求
 
-mod container;
 mod deep_link;
 mod forward;
 mod host;
@@ -23,7 +21,6 @@ mod sync;
 mod terminal;
 mod zmodem;
 
-pub use container::ContainerAppEvent;
 pub use deep_link::DeepLinkRequest;
 pub use forward::ForwardAppEvent;
 pub use host::HostAppEvent;

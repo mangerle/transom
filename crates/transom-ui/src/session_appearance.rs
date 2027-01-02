@@ -11,7 +11,7 @@ use gpui_kit::component::Sizable;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
-use transom_core::{ContainerEngineKind, SessionColor, SessionIcon};
+use transom_core::{SessionColor, SessionIcon};
 use transom_ui_icons::AppIcon;
 use transom_ui_icons::AppIconElement;
 use transom_ui_icons::CustomIcon;
@@ -92,17 +92,6 @@ pub(crate) fn default_icon_for_connection_choice(
         crate::session_form::ConnectionChoice::Mosh => UiIcon::RUN.into(),
         crate::session_form::ConnectionChoice::Ftp => UiIcon::FOLDER.into(),
         crate::session_form::ConnectionChoice::Rdp => DomainIcon::MONITOR.into(),
-    }
-}
-
-/// 容器引擎种类对应的默认单色图标。
-///
-/// 引擎连接没有显式选择图标时，Docker 与 Podman 使用各自轮廓的单色版本，
-/// 既保留品牌辨识度，又避免高饱和品牌色在侧栏、标签栏和选择器中突兀。
-pub(crate) fn container_engine_icon(kind: ContainerEngineKind) -> AppIcon {
-    match kind {
-        ContainerEngineKind::Docker => CustomIcon::DOCKER.into(),
-        ContainerEngineKind::Podman => CustomIcon::PODMAN.into(),
     }
 }
 

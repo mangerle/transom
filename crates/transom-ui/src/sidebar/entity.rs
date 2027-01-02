@@ -30,7 +30,6 @@ pub(crate) enum SessionSidebarEvent {
     },
     SelectTreeSession(SessionId),
     ConnectSession(SessionId),
-    OpenContainerWorkspace(SessionId),
     DuplicateSession(SessionId),
     EditSession(SessionId),
     OpenAuditViewer(SessionId),

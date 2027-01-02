@@ -124,7 +124,7 @@ fn session_context_menu(
     session_id: SessionId,
     folder_id: Option<FolderId>,
     menu_host: Option<String>,
-    is_ssh: bool,
+    _is_ssh: bool,
     view: Entity<SessionSidebarView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, _window, _cx| {
@@ -142,14 +142,6 @@ fn session_context_menu(
             AppIcon::Domain(DomainIcon::TERMINAL),
             SessionSidebarEvent::ConnectSession(session_id),
         );
-        if is_ssh {
-            menu = emit_item(
-                menu,
-                rust_i18n::t!("menu.manage_containers").to_string(),
-                AppIcon::Domain(DomainIcon::CONTAINER),
-                SessionSidebarEvent::OpenContainerWorkspace(session_id),
-            );
-        }
         if folder_id.is_some() {
             menu = emit_item(
                 menu,

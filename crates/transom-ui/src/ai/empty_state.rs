@@ -57,12 +57,6 @@ pub(super) fn render_empty_state(
             "/disk".to_owned(),
         ),
         (
-            AppIcon::Custom(CustomIcon::CPU),
-            rust_i18n::t!("ai.quick_docker_title").to_string(),
-            rust_i18n::t!("ai.quick_docker_desc").to_string(),
-            "/docker".to_owned(),
-        ),
-        (
             AppIcon::Domain(DomainIcon::TERMINAL),
             rust_i18n::t!("ai.quick_sessions_title").to_string(),
             rust_i18n::t!("ai.quick_sessions_desc").to_string(),

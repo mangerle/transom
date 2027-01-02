@@ -36,14 +36,6 @@ impl AppShell {
             AppEvent::Zmodem(zmodem_event) => {
                 self.dispatch_zmodem_event(zmodem_event, cx);
             }
-            AppEvent::Container(container_event) => {
-                crate::container::dispatch_container_event(
-                    &mut self.state,
-                    container_event,
-                    window,
-                    cx,
-                );
-            }
             AppEvent::Ai(ai_event) => {
                 crate::ai::dispatch_ai_event(&mut self.state, *ai_event, window, cx);
             }

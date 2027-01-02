@@ -29,8 +29,6 @@ apps/transom (组合根 + 控制平面)
   ├─ transom-updater (shipup 封装：签名清单 / 下载验签 / 崩溃回滚)
   ├─ transom-net (SSH / SFTP / 转发 / 串口 / Telnet / 统计解析)
   │    └─ transom-core
-  ├─ transom-container (容器引擎发现 / Docker 兼容 REST / exec 桥 / 归档文件)
-  │    └─ transom-core
   ├─ transom-zmodem (ZMODEM 协议状态机与终端挂载层)
   │    └─ transom-core
   ├─ transom-sync (云同步 WebDAV / S3 / Git 编排)
@@ -65,8 +63,6 @@ apps/transom (组合根 + 控制平面)
 
 碎片文件审计结论：小于 30 行的文件全部是 `mod.rs` 索引、`common.rs` 共享导入或 `tests.rs` 测试模块，不存在单函数碎片；守卫 `tiny_source_files_are_index_or_tests` 阻止新增无归属小文件。
 
-镜像构建历史视图按关注点拆为 `image_history/{mod,layer_card,fallback,slimming}.rs`，单文件保持在 500 行内；源码守卫 `no_source_file_over_500_lines` 阻止生产文件重新超过阈值。
-
 ### 全工作区结构与热路径守卫
 
 2026-11 的结构治理把原先只覆盖 UI 的约束扩展到全部 `apps/*/src` 与
@@ -84,15 +80,10 @@ apps/transom (组合根 + 控制平面)
   不得重新手写 `to_lowercase().contains(...)`。
 
 共享搜索器要求调用方先把查询统一转为小写。ASCII 字段直接在字节窗口上比较，
-不创建逐项小写副本；只有含 Unicode 字段或查询时才回退到完整小写折叠。容器
-列表、会话树、引擎侧栏、Git 引用树、命令面板、监控列表、差异查找和已知主机
-弹窗均走这一口径。
+不创建逐项小写副本；只有含 Unicode 字段或查询时才回退到完整小写折叠。会话树、
+Git 引用树、命令面板、监控列表、差异查找和已知主机弹窗均走这一口径。
 
-异步任务生命周期同样按所有权收敛：连接断线哨兵由
-`ManagedSessionContext` 持有；容器卷临时探针在异常取消时只同步登记清理项，
-下一次卷操作或 `ContainerService::shutdown` 再统一删除，不在 `Drop` 中派生
-脱管任务。容器 HTTP 连接池的 hyper 驱动句柄由 `DriverGuard` 持有，连接池或
-连接租约被销毁时主动 abort，避免 `JoinHandle` 被静默丢弃后留下后台驱动。
+异步任务生命周期同样按所有权收敛：连接断线哨兵由 `ManagedSessionContext` 持有。
 
 主窗口启动不再以 panic 结束：`transom_ui::run` 返回
 `Result<bool, UiRunError>`。`main` 先执行控制器优雅停机，再传播窗口创建错误，
@@ -107,7 +98,7 @@ apps/transom (组合根 + 控制平面)
 
 编辑器关闭续行的决策已收归 `EditorPanels`：桥接只传工作区快照与脏标签集合，实体返回 `EditorCloseRequest` 后由外壳排期执行。
 
-编辑器、SFTP、容器、Git、连接与弹窗宿主的桥接函数只接收 `&mut AppState`（只读路径用 `&AppState`），不再把外壳传进领域逻辑；需要窗口的动作（编辑器关闭、激活标签、关闭标签组、打开本地终端、右上角提示）统一经 `WindowRequest` 队列交给外壳在渲染期执行，避免在实体回调中重入读写外壳。设置保存与取消已下沉为 `AppState::save_settings` / `AppState::cancel_settings`。镜像概览拆为详情行（ID、基础元数据、运行时信息、摘要与父层）、概览卡片与摘要降级（守卫 `image_overview_is_split`）。
+编辑器、SFTP、Git、连接与弹窗宿主的桥接函数只接收 `&mut AppState`（只读路径用 `&AppState`），不再把外壳传进领域逻辑；需要窗口的动作（编辑器关闭、激活标签、关闭标签组、打开本地终端、右上角提示）统一经 `WindowRequest` 队列交给外壳在渲染期执行，避免在实体回调中重入读写外壳。设置保存与取消已下沉为 `AppState::save_settings` / `AppState::cancel_settings`。
 
 Git 文件树右键菜单按动作域拆为差异、编辑源、回滚、禁用项、补丁、历史与智能体上下文构造器（守卫 `git_file_tree_menu_is_split`）。
 
@@ -115,43 +106,13 @@ Git 日志过滤栏拆为标签推导、搜索框、作用域/日期/路径下�
 
 SFTP 检索行、队列动作按钮、远端互传任务、新建远端文件与压缩格式菜单改为参数对象（守卫 `sftp_helpers_use_params_objects`）。
 
-镜像卡片左栏、层卡片头、变更树、引擎右键菜单与详情标题改为参数对象或窄上下文（守卫 `render_helpers_use_params_objects`）。
-
-引擎表单构造拆为端点回填值推导（EngineFormValues）与基础/SSH/TLS 三组输入框构造（守卫 `engine_form_new_is_split`）。
-
-容器变更页拆为计数、筛选、工具栏、行渲染与徽标（守卫 `container_changes_is_split`）。
-
-容器推送弹窗拆为源镜像、目标仓库下拉、路径/标签输入、认证提示、错误横幅与页脚（守卫 `push_dialog_is_split`）。
-
-容器统计进程卡片拆为摘要、折叠头部、空态/表体、表头与进程行（守卫 `processes_card_is_split`）。
-
-运行容器表单的预览面板拆为预设切换、镜像元数据与命令预览三块（守卫 `run_preview_panel_is_split`）。
-
-容器日志页签拆为 `logs/mod.rs`（工具栏与日志主体）与 `logs/sidebar.rs`（右侧三组工具按钮），守卫 `logs_sidebar_is_split` 固定侧栏主函数不超过 80 行。
-
 SFTP 本地工具栏动作行拆为快捷目录、上传/对比、新建、编辑/属性/删除/文件管理器与显隐开关五组（守卫 `local_actions_row_is_split`）。
-
-系统磁盘看板弹窗拆为总览横幅、清理选项（两个独立开关行）与底部动作条（守卫 `system_df_dialog_is_split`）。
-
-引擎侧栏行拆为推导快照、交互外壳、右键菜单（每项一个构造器）、行体与拖拽覆盖层，并改用 `EngineRowParams` 参数对象（守卫 `engine_row_is_split_and_parameterized`）。
 
 纵向标签行拆为数据快照、高亮条、文字列、角标与事件装配（守卫 `vertical_tab_row_is_split`）。
 
-容器详情头部动作拆为生命周期动作、停止/终端按钮与“更多”菜单（每个菜单项一个构造器，守卫 `container_header_actions_is_split`）。
-
-容器统计端口卡片拆为加载态、头部、表体、已发布端口行与暴露端口行（守卫 `ports_card_is_split`）。
-
-设置页容器仓库列表拆为顶栏、卡片、身份摘要与动作组（守卫 `registries_list_is_split`）。
-
-镜像搜索结果卡片拆为头像、名称行、元信息徽标、标签胶囊与动作组，并改用 `HubResultCardParams` 参数对象（守卫 `hub_result_card_is_split`）。
-
-容器转发表单渲染拆为信息卡片、会话选择、输入区与页脚四个具名函数（守卫 `container_forward_dialog_is_split`）。
-
 SFTP 本地右键菜单按动作域拆为具名构造器（`sftp/local_pane_view/context_menu.rs`），主构造器只决定顺序与条件，守卫 `local_context_menu_is_split` 固定其不超过 60 行。
 
-容器详情渲染拆为 `container/detail/render.rs`：主函数只做空态、头部与按页签分发，各页签内容为独立具名函数，守卫 `container_detail_render_is_split` 固定其不超过 80 行。
-
-源码守卫 `container_modules_take_app_state_not_shell`、`git_modules_take_app_state_not_shell`、`connection_modules_take_app_state_not_shell`、`dialog_host_modules_take_app_state_not_shell`、`tiling_modules_take_app_state_not_shell`、`record_modules_take_app_state_not_shell` 与 `panels_take_app_state_not_shell` 阻止对应模块重新接收外壳参数；`whole_state_contexts_are_registered` 禁止任何整状态上下文复活，`git_actions_is_narrow_context` 与 `git_modal_actions_is_narrow_context` 固定 Git 侧两个窄上下文的字段集合；`shell_parameters_are_registered` 要求全仓携壳参数只留在窗口生命周期（`window_state.rs` 的保存窗口状态与关闭应用），其余模块已清零；`hotspot_functions_use_params_objects` 固定端口转发、SFTP 同步执行与回放播放器开场三处必须使用参数对象。
+源码守卫 `git_modules_take_app_state_not_shell`、`connection_modules_take_app_state_not_shell`、`dialog_host_modules_take_app_state_not_shell`、`tiling_modules_take_app_state_not_shell`、`record_modules_take_app_state_not_shell` 与 `panels_take_app_state_not_shell` 阻止对应模块重新接收外壳参数；`whole_state_contexts_are_registered` 禁止任何整状态上下文复活，`git_actions_is_narrow_context` 与 `git_modal_actions_is_narrow_context` 固定 Git 侧两个窄上下文的字段集合；`shell_parameters_are_registered` 要求全仓携壳参数只留在窗口生命周期（`window_state.rs` 的保存窗口状态与关闭应用），其余模块已清零；`hotspot_functions_use_params_objects` 固定端口转发、SFTP 同步执行与回放播放器开场三处必须使用参数对象。
 
 三条回归闸门固化上述约定：`app_shell_keeps_single_state_field` 禁止外壳重新平铺字段；`widgets_use_design_tokens` 禁止组件层写裸字号与间距；`menu_items_use_widget_constructor` 禁止手写菜单项链。
 
@@ -213,44 +174,6 @@ impl 面板                                       →  面板自己的动作
 串口由外壳消费事件）、连接确认弹窗（`ConnectionPromptsView`：鉴权问答、
 首连指纹与 OSC 52 授权三段状态/渲染归实体，凭据落盘、终端授权与剪贴板写入
 由外壳消费事件）。
-
-容器与 Git 的**每标签页状态**已收进 `Entity<ContainerWorkspace>` /
-`Entity<GitWorkspace>`：标签内容只存句柄，外壳读写都经 `read`/`update`。
-
-容器侧的在途请求登记、命令跟踪投递、列表刷新（防抖/单分类/全量预热）、
-选择项、生命周期与清理动作已迁入 `impl ContainerWorkspace`；请求按标签归属，
-事件用 `request_id` 在实体上反查标签，迟到结果自然丢弃。**`with_container` /
-`with_container_mut` 迁移桥已删除**，事件处理与动作全部改为「先取实体句柄，
-再 `workspace.update`」；列表、动作结果、日志/统计与文件事件的状态流转收敛到
-`container/events/apply.rs` 的实体具名方法。
-
-渲染已全部下沉：拉取抽屉、工作区头部（分类页签、引擎标识、工具条按钮）、
-中栏列表与工具条、右侧详情全部页签、文件页、变更、终端、Compose 详情/拓扑/
-YAML、镜像/卷/网络/镜像历史、详情头部与页签条均为容器模块内的自由渲染函数，
-以「实体句柄 + 只读状态快照 + Palette」为参数；需要 `Window` 或跨领域的动作经
-`ContainerWorkspaceEvent` → `WindowRequests` 排到渲染期执行。标签骨架（头部、
-列表/详情分栏、拉取抽屉）拆为 `render_container_tab_body`，连接态占位页与列表
-内容也改为自由函数；外壳只在 `workspace/panes.rs` 保留窗口级入口：列表焦点/
-键盘包装、`notice` 转通知与全屏覆盖层。分栏拖拽状态随工作区实体存活。
-
-14 个容器模态弹窗（确认、重命名、tag、export、commit、update、forward、
-network、files、pods、quadlet、push、system_df、build、hub）的渲染改为自由
-函数，取消/确认/提交直接调用实体方法；`dialog_host` 只按弹窗种类找到当前打开的
-工作区并注入状态。危险操作确认与重命名、文件弹窗、Pod/Quadlet 操作、构建与
-镜像中心的状态都归工作区实体，跨窗口动作经事件排队。
-
-容器引擎侧栏已迁为单例 `Entity<ContainerSidebarView>`：搜索框、选中项、分组
-表单与引擎发现面板归实体；引擎/分组目录与连接状态由外壳按渲染快照注入，
-侧栏渲染不反查外壳。折叠、改名、删除、移动、拖放与目录持久化经
-`ContainerSidebarEvent` 交外壳（`container/sidebar_events.rs`），打开工作区、
-连接表单与 SSH 会话联动也由外壳消费事件完成。
-
-`dialog_host` 的容器弹窗分发集中在 `container_workspace_body`：先按种类谓词
-定位工作区，再调用对应自由渲染函数；取消/提交动作同样直接 `update` 实体。
-源码守卫 `migrated_container_render_slices_do_not_return_to_shell` 覆盖全部已
-下沉文件，`container_has_no_shell_render_methods` 禁止容器渲染重新挂回
-`impl AppShell`，`container_sidebar_is_owned_by_entity` 与
-`container_migration_bridge_is_removed` 防止侧栏状态回退与迁移桥复活。
 
 Git 的标签页状态与动作已收进 `Entity<GitWorkspace>`，全局项目列表、分组、徽标、
 克隆任务和自动抓取调度收进 `Entity<GitSidebarView>`；命令读写经实体通道执行。
@@ -348,7 +271,7 @@ crates/transom-core/src/
   model/     领域模型与算法：session / settings / catalog / merge / appearance ...
   protocol/  线格式与契约：ssh_config / ssh_url / sftp / sync / system_stats(types) ...
   根        commands（命令/事件）、error、ids、prompt、secrets、storage、backup、transport（终端字节流契约）
-  commands/domain_events/  按 terminal/sftp/forward/host/sync/zmodem/container/deep_link 拆分事件契约
+  commands/domain_events/  按 terminal/sftp/forward/host/sync/zmodem/deep_link 拆分事件契约
   注：模块路径即规范路径，不再保留历史别名；
   仅界面队列使用的 TransferTask 系列模型在 transom-ui/sftp/task.rs。
 
@@ -399,26 +322,12 @@ crates/transom-net/src/
   ftp/        客户端生命周期、目录操作、文本内容与断点续传分层
   sftp/transfer.rs + sftp/transfer/local.rs  网络传输编排与本地目标管理分离
 
-crates/transom-container/src/
-  api/          Docker/Podman REST 客户端：按资源域拆分（容器/镜像/卷/网络/系统/exec）
-  models/       线格式结构体：按资源域拆分，转换逻辑随类型就近放置
-  cli/          CLI 兜底后端：按子命令拆分，共享进程执行管线留在 mod.rs
-  files/        容器文件传输：read / write / archive / listing 分层
-  engine/       引擎实例：mod.rs 核心与分派宏、operations.rs 操作面、
-                discovery.rs 发现/显式探测
-  discovery/    候选发现：parse/unix/cli/windows 分平台
-  registry/     仓库检索与鉴权：search/auth/tags/io
-  volume_files/ 数据卷文件访问：probe/backup/直接读写；probe 支持可等待的异常清理队列
-  transport.rs / http/（请求入口、连接池、响应体读取）
-  build/（ignore/stream/http/cli）/ logs.rs / exec.rs
-                通道、归档与长任务
-
 apps/transom/src/controller/
   mod.rs       接线与主循环（约 300 行：收事件、委托处理、判定停机）
   state.rs     ControllerState（全部状态表）与 ControllerCtx（共享句柄）
   commands/    用户命令处理（按连接/SFTP/转发/云同步/进程/停机拆分子模块）
   internal/    内部完成事件处理与单一接入路径：
-               mod.rs 只做分发，connected / disconnected / sftp / forward / container
+               mod.rs 只做分发，connected / disconnected / sftp / forward
                各处理一类事件
   lifecycle.rs 连接接入/清理/停机的公共流程
   pty.rs / samplers/ / sftp_exec/（dispatch + 按域拆分的 ops）/ sftp_finish.rs / sync_exec.rs / host_exec.rs

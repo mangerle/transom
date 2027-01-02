@@ -13,7 +13,6 @@ fn ui_does_not_bypass_storage_service_with_platform_internal_dirs() {
     let forbidden = [
         "paths::config_dir(",
         "paths::themes_dir(",
-        "paths::compose_dir(",
         "paths::recordings_dir(",
         "paths::audit_dir(",
         "paths::log_dir(",

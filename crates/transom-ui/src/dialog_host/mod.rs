@@ -64,46 +64,6 @@ pub(crate) enum ModalKind {
     SftpSync,
     /// 编辑器跳转到行。
     EditorGotoLine,
-    /// 容器引擎连接表单。
-    ContainerForm,
-    /// 引擎分组新建/重命名表单。
-    ContainerFolderForm,
-    /// 运行容器表单。
-    ContainerRunForm,
-    /// 拉取镜像 / 新建卷与网络的弹窗。
-    ContainerCreate,
-    /// 容器/镜像/卷/网络/Compose/文件删除确认。
-    ContainerConfirm,
-    /// 容器重命名。
-    ContainerRename,
-    /// 镜像打标签。
-    ContainerTagImage,
-    /// 容器提交为镜像。
-    ContainerCommit,
-    /// 容器资源限额修改。
-    ContainerUpdate,
-    /// 网络连接容器。
-    ContainerNetworkConnect,
-    /// 容器反向导出配置查看。
-    ContainerExportConfig,
-    /// 容器文件重命名。
-    ContainerFileRename,
-    /// 容器新建目录。
-    ContainerFileNewDir,
-    /// 远端镜像市场探索与搜索。
-    ContainerHub,
-    /// 镜像推送到远端仓库。
-    ContainerPush,
-    /// 全局系统磁盘用量看板与空间体检。
-    ContainerSystemDf,
-    /// 从 Dockerfile 构建镜像。
-    ContainerBuild,
-    /// 容器内端口一键建立 SSH 本地端口转发。
-    ContainerForward,
-    /// Podman Pod 列表与启停。
-    ContainerPods,
-    /// Podman Quadlet 单元列表与启停。
-    ContainerQuadlet,
     /// 会话与文件夹新建/编辑表单。
     SessionForm,
     /// 文件夹新建/编辑表单。
@@ -156,13 +116,11 @@ impl ModalKind {
                 | Self::ClipboardPrompt
                 | Self::ForwardConfirm
                 | Self::SftpConfirm
-                | Self::ContainerConfirm
         )
     }
 }
 
 mod body;
-mod container;
 mod entity;
 mod registry;
 mod sftp;
@@ -184,21 +142,6 @@ impl ModalKind {
     ) -> AnyElement {
         if let Some(body) = self.render_entity_modal_body(app, window, cx, p) {
             return body;
-        }
-        if let Some(body) = self.container_form_body(app, cx, p) {
-            return body;
-        }
-        if let Some(body) = self.container_run_form_body(app, cx, p) {
-            return body;
-        }
-        if let Some(body) = self.container_create_body(app, cx, p) {
-            return body;
-        }
-        if let Some(element) = {
-            let app_state = &app.read(cx).state;
-            self.container_workspace_body(app_state, cx, p)
-        } {
-            return element;
         }
         if matches!(
             self,
@@ -233,45 +176,6 @@ impl ModalKind {
             ModalKind::EditorGotoLine => {
                 crate::editor::render_editor_goto_line_body(app_state, app, cx, p)
             }
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerForm => div().into_any_element(),
-            ModalKind::ContainerFolderForm => {
-                let sidebar = app_state.features.containers.sidebar.clone();
-                let state = sidebar.read(cx);
-                crate::container::render_engine_folder_form_body(
-                    &sidebar,
-                    &state.state,
-                    &app_state.session.catalog,
-                    p,
-                )
-            }
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerRunForm => div().into_any_element(),
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerCreate => div().into_any_element(),
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            // 以下容器弹窗由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerConfirm
-            | ModalKind::ContainerRename
-            | ModalKind::ContainerTagImage
-            | ModalKind::ContainerCommit
-            | ModalKind::ContainerUpdate
-            | ModalKind::ContainerNetworkConnect
-            | ModalKind::ContainerExportConfig
-            | ModalKind::ContainerFileRename
-            | ModalKind::ContainerFileNewDir => div().into_any_element(),
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerHub => div().into_any_element(),
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerPush => div().into_any_element(),
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerSystemDf => div().into_any_element(),
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerBuild => div().into_any_element(),
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerForward => div().into_any_element(),
-            // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
-            ModalKind::ContainerPods | ModalKind::ContainerQuadlet => div().into_any_element(),
             // 由 [`Self::render_body`] 的实体分支处理，这里不会走到。
             ModalKind::SessionForm => div().into_any_element(),
             ModalKind::FolderForm => {

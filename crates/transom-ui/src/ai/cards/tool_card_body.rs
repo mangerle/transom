@@ -96,7 +96,7 @@ pub(in crate::app::ai) fn render_live_tool_box(params: LiveToolBoxParams<'_>) ->
 
 pub(in crate::app::ai) fn tool_row_icon(tool_name: &str) -> AppIcon {
     match tool_name {
-        "remote_exec" | "remote_exec_bulk" | "container_ops" => {
+        "remote_exec" | "remote_exec_bulk" => {
             AppIcon::Domain(DomainIcon::TERMINAL)
         }
         "remote_fs" | "transfer_file" | "read_output" => AppIcon::Ui(UiIcon::LIST_FILES),

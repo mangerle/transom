@@ -92,12 +92,7 @@ pub(super) fn filter_other_targets<'a>(
     };
     let mut out: Vec<&AiMentionCandidate> = candidates
         .iter()
-        .filter(|c| {
-            matches!(
-                c.kind,
-                AiMentionKind::Local | AiMentionKind::ContainerEngine
-            )
-        })
+        .filter(|c| matches!(c.kind, AiMentionKind::Local))
         .filter(matches_query)
         .collect();
     out.extend(
@@ -169,7 +164,6 @@ pub(in crate::app::ai) fn render_target_session_popup(
             matches!(
                 c.kind,
                 AiMentionKind::Local
-                    | AiMentionKind::ContainerEngine
                     | AiMentionKind::SshHost {
                         connected: false,
                         ..

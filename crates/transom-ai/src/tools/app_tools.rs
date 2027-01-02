@@ -219,7 +219,7 @@ define_app_tool! {
             "axis": { "type": "string", "enum": ["horizontal", "vertical"], "description": "split_pane 方向" },
             "panel": {
                 "type": "string",
-                "enum": ["sessions", "sftp", "monitor", "forwards", "containers", "git", "api", "ai", "snippets", "sync"]
+                "enum": ["sessions", "sftp", "monitor", "forwards", "git", "api", "ai", "snippets", "sync"]
             },
             "input": { "type": "string", "description": "send_terminal_input 发送的文本（末尾可含 \\n）" }
         }),

@@ -82,7 +82,7 @@ fn target_routing(session: Option<&SessionPromptContext>, scope: Option<&Session
     {
         return format!(
             "## 当前活动本机终端\n- 名称: {}\n- 登录标识: {}\n- 平台: {}\n\
-             当前作用域为本机：`remote_exec`、`remote_fs` 与 `container_workspace` 省略 `target` 或传 \
+             当前作用域为本机：`remote_exec` 与 `remote_fs` 省略 `target` 或传 \
              `target=\"active\"` 时默认操作本机；如需跨主机，仍可显式传入 `target=\"<服务器名或ID>\"`。\
              `transfer_file` 涉及远端路径，必须显式指定远端目标。",
             target.host_name, target.login, target.os_platform
@@ -90,16 +90,16 @@ fn target_routing(session: Option<&SessionPromptContext>, scope: Option<&Session
     }
     let Some(target) = session else {
         return "## 当前会话与全局目标路由\n你是 Transom 全局运维助手（不绑定单一标签页）。即使当前没有激活 SSH 标签，你也可以直接：\n\
-                1. 在 `remote_exec` / `remote_fs` / `container_workspace` 中传入 `target=\"local\"` 操作本机（构建产物、下载离线包、管理本机容器）；\n\
+                1. 在 `remote_exec` / `remote_fs` 中传入 `target=\"local\"` 操作本机（构建产物、下载离线包）；\n\
                 2. 调用 `session_catalog(action=\"list\")` 查看全部已保存服务器；\n\
-                3. 在 `remote_exec` / `remote_fs` / `transfer_file` / `container_workspace` 中传入 `target=\"<服务器名或session_id>\"`，控制平面会自动连接目标服务器并完成操作。"
+                3. 在 `remote_exec` / `remote_fs` / `transfer_file` 中传入 `target=\"<服务器名或session_id>\"`，控制平面会自动连接目标服务器并完成操作。"
             .to_owned();
     };
     format!(
         "## 当前活动远端主机\n- 名称: {}\n- 登录标识: {}\n- 平台: {}\n- 保护级别: {}\n\
         你是一个全局运维助手：上述主机是当前已连接并激活的默认会话；同时你也可以随时通过 \
         `remote_exec`/`remote_fs` 传入 `target=\"local\"` 操作本机，或通过 `session_catalog(action=\"list\")` \
-        查看全部服务器并在 `remote_exec`、`remote_fs`、`transfer_file`、`container_workspace` 中传入 `target=\"<服务器名或ID>\"` \
+        查看全部服务器并在 `remote_exec`、`remote_fs`、`transfer_file` 中传入 `target=\"<服务器名或ID>\"` \
         跨会话自动连接与协同部署。",
         target.host_name,
         target.login,

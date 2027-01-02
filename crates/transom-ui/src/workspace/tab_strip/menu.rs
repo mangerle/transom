@@ -132,10 +132,10 @@ pub(crate) fn build_tab_context_menu(
 fn append_session_menu_items(
     mut menu: PopupMenu,
     app: &Entity<AppShell>,
-    session_id: transom_core::SessionId,
+    _session_id: transom_core::SessionId,
     active_pane: TabId,
     host: Option<String>,
-    is_ssh: bool,
+    _is_ssh: bool,
 ) -> PopupMenu {
     if let Some(host) = host {
         let copy_app = app.clone();
@@ -149,24 +149,6 @@ fn append_session_menu_items(
                     this.state.ui.status =
                         Some(rust_i18n::t!("menu.copied_host", host = text).to_string());
                     cx.notify();
-                });
-            },
-        ));
-    }
-
-    if is_ssh {
-        let container_app = app.clone();
-        menu = menu.item(crate::widgets::menu_item(
-            rust_i18n::t!("menu.manage_containers").to_string(),
-            AppIcon::Domain(DomainIcon::CONTAINER),
-            move |_, window, cx| {
-                container_app.update(cx, |this, cx| {
-                    crate::container::open_container_workspace_for_session(
-                        &mut this.state,
-                        session_id,
-                        window,
-                        cx,
-                    );
                 });
             },
         ));

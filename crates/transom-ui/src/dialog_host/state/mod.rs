@@ -6,15 +6,8 @@
 use super::*;
 
 impl ModalKind {
-    /// 该弹窗此刻是否应当存在；容器工作区弹窗由 [`ContainerWorkspaceModal`] 统一接管，
-    /// 其余种类由注册表按种类提供。
+    /// 该弹窗此刻是否应当存在，由注册表按种类提供。
     pub(super) fn is_open(self, app_state: &AppState, cx: &App) -> bool {
-        if let Some(modal) = self.as_container_modal() {
-            return crate::container::find_container_modal_tab(app_state, cx, |ws| {
-                modal.is_open(ws)
-            })
-            .is_some();
-        }
         let state = super::registry::DialogCheckState::from_state(app_state);
         (super::registry::entry(self).is_open)(&state, cx)
     }
@@ -32,13 +25,6 @@ impl ModalKind {
 
     /// 该种类需要跟踪的文本项；返回空表示不参与脏判定（确认与授权类）。
     pub(super) fn field_values(self, app_state: &AppState, cx: &App) -> Vec<String> {
-        if let Some(modal) = self.as_container_modal() {
-            return crate::container::find_container_modal_tab(app_state, cx, |ws| {
-                modal.is_open(ws)
-            })
-            .map(|(_, ws)| modal.text_values(&ws.read(cx).state, cx))
-            .unwrap_or_default();
-        }
         let state = super::registry::DialogCheckState::from_state(app_state);
         (super::registry::entry(self).field_values)(&state, cx)
     }
@@ -62,9 +48,6 @@ impl ModalKind {
             return false;
         }
         app_state.ui.feedback.dialog_hint = None;
-        if let Some(handled) = self.container_cancel(app_state, cx) {
-            return handled;
-        }
         match self {
             ModalKind::SftpConfirm
             | ModalKind::HostKeyConfirm
@@ -176,41 +159,6 @@ impl ModalKind {
         match self {
             ModalKind::EditorGotoLine => {
                 crate::editor::cancel_editor_goto_line(app_state, window, cx);
-                true
-            }
-            ModalKind::ContainerForm => {
-                app_state
-                    .ui
-                    .modals
-                    .tools
-                    .container_form
-                    .update(cx, |view, cx| view.close(cx));
-                true
-            }
-            ModalKind::ContainerFolderForm => {
-                app_state
-                    .features
-                    .containers
-                    .sidebar
-                    .update(cx, |sidebar, cx| sidebar.dismiss_folder_form(cx));
-                true
-            }
-            ModalKind::ContainerRunForm => {
-                app_state
-                    .ui
-                    .modals
-                    .tools
-                    .run_form
-                    .update(cx, |view, cx| view.close(cx));
-                true
-            }
-            ModalKind::ContainerCreate => {
-                app_state
-                    .ui
-                    .modals
-                    .tools
-                    .create_dialog
-                    .update(cx, |view, cx| view.close(cx));
                 true
             }
             ModalKind::SessionForm => {

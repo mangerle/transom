@@ -36,8 +36,7 @@ pub(crate) use app::AppShell;
 pub use app::workspace::WorkspaceState;
 pub(crate) use app::{
     activity_bar, ai, audit, audit_viewer, backup, batch, broadcast, cast_player, cast_player_io,
-    chrome, cloud_sync, command_palette, connection, container, dialog_host, diff_pane,
-    diff_viewer, editor, forward, identity, keys, monitor, notify, pane_tree, performance, probe,
+    chrome, cloud_sync, command_palette, connection, dialog_host, diff_pane, diff_viewer, editor, forward, identity, keys, monitor, notify, pane_tree, performance, probe,
     rdp, record, session_appearance, session_form, settings, sftp, shortcuts, sidebar, snippets,
     sparkline, split, startup, status_bar, terminal_search, tiling, trigger_panel, window_state,
     workspace, zmodem,
@@ -70,8 +69,6 @@ pub struct UiServices {
     pub sync_history: Arc<dyn transom_store::SyncHistoryRepository>,
     /// 用户主题资产仓储。
     pub theme_assets: Arc<dyn transom_store::ThemeRepository>,
-    /// 受管 Compose YAML 资产仓储。
-    pub compose_assets: Arc<dyn transom_store::ComposeRepository>,
     /// 会话录制（`.cast`）资产仓储。
     pub recording_assets: Arc<dyn transom_store::RecordingRepository>,
     /// 会话审计目录资产仓储。
@@ -107,20 +104,13 @@ pub fn run(services: UiServices) -> Result<bool, UiRunError> {
     let restart_requested = Arc::new(AtomicBool::new(false));
     // 设置文件读不出来时不能把用户关在外面：按默认值起界面，但一定要在日志里留痕，
     // 否则"设置莫名其妙回到默认"这类报障完全没有线索可查。
-    let mut settings = match services.settings_store.load() {
+    let settings = match services.settings_store.load() {
         Ok(settings) => settings,
         Err(error) => {
             log::error!("读取设置失败，本次启动按默认配置运行，原因: {error}");
             AppSettings::default()
         }
     };
-    // 旧版本把镜像仓库密码明文写在 settings.json；启动时迁移到钥匙串，
-    // 并把清理后的设置重新落盘。失败只告警，不阻断应用启动。
-    if transom_store::hydrate_registry_passwords(&mut settings, services.secret_store.as_ref())
-        && let Err(error) = services.settings_store.save(&settings)
-    {
-        log::warn!("镜像仓库密码迁移后保存设置失败，原因: {error}");
-    }
     let language = i18n::resolve_language(&settings.language);
     reassert_default_terminal(&settings);
     reassert_uri_handler();

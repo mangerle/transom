@@ -16,26 +16,6 @@ const ALL: &[ModalKind] = &[
     ModalKind::SftpSearch,
     ModalKind::SftpSync,
     ModalKind::EditorGotoLine,
-    ModalKind::ContainerForm,
-    ModalKind::ContainerFolderForm,
-    ModalKind::ContainerRunForm,
-    ModalKind::ContainerCreate,
-    ModalKind::ContainerConfirm,
-    ModalKind::ContainerRename,
-    ModalKind::ContainerTagImage,
-    ModalKind::ContainerCommit,
-    ModalKind::ContainerUpdate,
-    ModalKind::ContainerNetworkConnect,
-    ModalKind::ContainerExportConfig,
-    ModalKind::ContainerFileRename,
-    ModalKind::ContainerFileNewDir,
-    ModalKind::ContainerHub,
-    ModalKind::ContainerPush,
-    ModalKind::ContainerSystemDf,
-    ModalKind::ContainerBuild,
-    ModalKind::ContainerForward,
-    ModalKind::ContainerPods,
-    ModalKind::ContainerQuadlet,
     ModalKind::SessionForm,
     ModalKind::FolderForm,
     ModalKind::BatchEdit,
@@ -59,7 +39,6 @@ fn consequential_decisions_use_alert_dialog() {
         ModalKind::ClipboardPrompt,
         ModalKind::ForwardConfirm,
         ModalKind::SftpConfirm,
-        ModalKind::ContainerConfirm,
     ] {
         assert!(
             kind.uses_alert_dialog(),
@@ -70,7 +49,6 @@ fn consequential_decisions_use_alert_dialog() {
     for kind in [
         ModalKind::AuthPrompt,
         ModalKind::SftpInput,
-        ModalKind::ContainerForm,
         ModalKind::Settings,
     ] {
         assert!(

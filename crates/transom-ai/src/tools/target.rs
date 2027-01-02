@@ -55,7 +55,7 @@ pub trait ToolTargetResolver: Send + Sync {
 /// 同名的 `session_id` 字段被误判为远端执行。
 pub fn target_argument_for_tool<'a>(tool_name: &str, parsed: &'a Value) -> Option<&'a str> {
     let field = match tool_name {
-        "remote_exec" | "remote_fs" | "transfer_file" | "container_workspace" => "target",
+        "remote_exec" | "remote_fs" | "transfer_file" => "target",
         "host_monitor" | "port_forward_ops" | "sftp_transfer" => "session_id",
         _ => return None,
     };

@@ -106,7 +106,6 @@ pub(super) enum GroupSearch {
     /// 关于页：软件更新组。
     Update,
     /// 容器与镜像源页：镜像仓库源管理组。
-    ContainerRegistries,
     /// Git 版本控制页：可执行程序与自动刷新组。
     GitExecutable,
     /// Git 版本控制页：提交与推送安全组。
@@ -146,7 +145,6 @@ impl GroupSearch {
             DesktopIntegration => "settings.tab_general",
             MonitorSections | MonitorBehavior | Performance => "settings.tab_monitor",
             GitExecutable | GitCommitPush | GitDiff => "settings.tab_git",
-            ContainerRegistries => "settings.tab_containers",
             About | Update => "settings.tab_about",
         }
     }
@@ -221,7 +219,6 @@ mod tests {
         GroupSearch::Performance,
         GroupSearch::About,
         GroupSearch::Update,
-        GroupSearch::ContainerRegistries,
         GroupSearch::GitExecutable,
         GroupSearch::GitCommitPush,
         GroupSearch::GitDiff,

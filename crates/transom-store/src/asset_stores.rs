@@ -3,7 +3,7 @@
 //! 设计原理（Why）：
 //! - 这些资产属于大体积文件或独立格式文件，不适合强行塞进 SQLite 业务表，
 //!   但其目录归属、防穿越校验、原子写入与扫描/删除必须收归存储层；
-//! - 上层仅通过仓储 Trait（`ThemeRepository`、`ComposeRepository`、`RecordingRepository`、
+//! - 上层仅通过仓储 Trait（`ThemeRepository`、`RecordingRepository`、
 //!   `AuditRepository`）交互，支持测试替身与后续存储策略演进。
 
 use std::fs;
@@ -45,16 +45,6 @@ pub trait ThemeRepository: Send + Sync {
     fn list_theme_contents(&self) -> Vec<String>;
     /// 原子保存用户主题 JSON 文件，返回保存路径。
     fn save_theme_file(&self, file_stem: &str, content: &str) -> Result<PathBuf, AppError>;
-}
-
-/// 应用托管的 Compose YAML 资产仓储接口。
-pub trait ComposeRepository: Send + Sync {
-    /// 创建新的受管 Compose 文件，返回落盘路径。
-    fn create_compose_file(&self, filename: &str, content: &str) -> Result<PathBuf, AppError>;
-    /// 从外部路径导入 Compose 文件到受管目录，返回目标路径。
-    fn import_compose_file(&self, src: &Path, filename: &str) -> Result<PathBuf, AppError>;
-    /// 判断已规范化的路径是否位于受管 Compose 目录内。
-    fn is_managed_path(&self, canonical_path: &Path) -> bool;
 }
 
 /// 会话脚本录制（`.cast`）资产仓储接口。
@@ -151,60 +141,6 @@ impl ThemeRepository for ThemeAssetStore {
         let path = self.dir.join(format!("{safe_stem}.json"));
         write_atomic(&path, content.as_bytes())?;
         Ok(path)
-    }
-}
-
-/// 应用托管的 Compose YAML 资产仓储实现。
-#[derive(Clone, Debug)]
-pub struct ComposeAssetStore {
-    dir: PathBuf,
-}
-
-impl ComposeAssetStore {
-    /// 使用指定 Compose 目录构造仓储。
-    pub fn new(dir: PathBuf) -> Self {
-        Self { dir }
-    }
-}
-
-impl ComposeRepository for ComposeAssetStore {
-    fn create_compose_file(&self, filename: &str, content: &str) -> Result<PathBuf, AppError> {
-        let safe_name = sanitize_single_segment(filename)?;
-        let path = self.dir.join(safe_name);
-        write_atomic(&path, content.as_bytes())?;
-        Ok(path)
-    }
-
-    fn import_compose_file(&self, src: &Path, filename: &str) -> Result<PathBuf, AppError> {
-        let safe_name = sanitize_single_segment(filename)?;
-        fs::create_dir_all(&self.dir).map_err(|error| {
-            AppError::with_detail(
-                ErrorCode::Io,
-                format!(
-                    "创建 Compose 托管目录失败（{}）: {error}",
-                    self.dir.display()
-                ),
-            )
-        })?;
-        let destination = self.dir.join(safe_name);
-        fs::copy(src, &destination).map_err(|error| {
-            AppError::with_detail(
-                ErrorCode::Io,
-                format!(
-                    "导入 Compose 文件失败（{} -> {}）: {error}",
-                    src.display(),
-                    destination.display()
-                ),
-            )
-        })?;
-        Ok(destination)
-    }
-
-    fn is_managed_path(&self, canonical_path: &Path) -> bool {
-        self.dir
-            .canonicalize()
-            .ok()
-            .is_some_and(|root| canonical_path.starts_with(root))
     }
 }
 
@@ -418,13 +354,13 @@ fn sanitize_single_segment(name: &str) -> Result<&str, AppError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AuditAssetStore, AuditRepository, ComposeAssetStore, ComposeRepository,
-        RecordingAssetStore, RecordingRepository, ThemeAssetStore, ThemeRepository,
+        AuditAssetStore, AuditRepository, RecordingAssetStore, RecordingRepository,
+        ThemeAssetStore, ThemeRepository,
     };
     use tempfile::tempdir;
 
     #[test]
-    fn theme_and_compose_stores_reject_path_traversal() {
+    fn theme_store_rejects_path_traversal() {
         let dir = tempdir().expect("创建临时目录失败");
         let themes = ThemeAssetStore::new(dir.path().join("themes"));
         assert!(themes.save_theme_file("../evil", "{}").is_err());
@@ -433,14 +369,6 @@ mod tests {
             .expect("合法主题名应保存成功");
         assert!(saved.starts_with(dir.path().join("themes")));
         assert_eq!(themes.list_theme_contents().len(), 1);
-
-        let compose = ComposeAssetStore::new(dir.path().join("compose"));
-        assert!(compose.create_compose_file("a/b.yaml", "").is_err());
-        let created = compose
-            .create_compose_file("demo.yaml", "services: {}")
-            .expect("合法 Compose 文件应创建成功");
-        let canon = created.canonicalize().expect("规范化路径失败");
-        assert!(compose.is_managed_path(&canon));
     }
 
     #[test]

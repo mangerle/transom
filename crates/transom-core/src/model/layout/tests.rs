@@ -119,7 +119,6 @@ fn move_within_top_only_reorders() {
             ActivityItemId::QuickOpen,
             ActivityItemId::Forwards,
             ActivityItemId::Monitor,
-            ActivityItemId::Containers,
             ActivityItemId::CloudSync,
             ActivityItemId::AiAssistant,
         ]
@@ -144,7 +143,6 @@ fn moving_top_to_bottom_start_grows_bottom() {
             ActivityItemId::Forwards,
             ActivityItemId::Sftp,
             ActivityItemId::Monitor,
-            ActivityItemId::Containers,
             ActivityItemId::CloudSync,
             ActivityItemId::AiAssistant,
         ]

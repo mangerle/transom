@@ -8,7 +8,6 @@
 //! 代价与局限：合并后按入队顺序执行，跨领域动作的先后由产生顺序决定；
 //! 需要严格先后的动作应在产生点排好，而不是依赖队列分组的固定次序。
 
-use crate::container::ContainerWorkspaceEvent;
 use crate::editor::{EditorCloseRequest, EditorPanelEvent};
 use crate::monitor::MonitorPanelEvent;
 use crate::settings::SettingsRequest;
@@ -21,13 +20,6 @@ pub(crate) enum WindowRequest {
     Monitor(MonitorPanelEvent),
     Editor(EditorPanelEvent),
     Settings(SettingsRequest),
-    /// 容器工作区动作：标签 id 在事件订阅时确定，执行时不回读实体。
-    Container {
-        tab_id: TabId,
-        event: ContainerWorkspaceEvent,
-    },
-    /// 容器侧栏动作：侧栏是单例实体，事件自带全部数据。
-    ContainerSidebar(crate::container::ContainerSidebarEvent),
     /// 会话侧栏发往外壳的意图动作。
     SessionSidebar(crate::sidebar::SessionSidebarEvent),
     /// 激活指定标签并同步窗口焦点。
@@ -119,18 +111,6 @@ impl WindowRequests {
 
     pub(crate) fn push_settings(&mut self, request: SettingsRequest) {
         self.push(WindowRequest::Settings(request));
-    }
-
-    /// 容器工作区的窗口动作：事件在派发阶段不持有实体句柄，直接连标签 id 入队。
-    pub(crate) fn push_container(&mut self, tab_id: TabId, event: ContainerWorkspaceEvent) {
-        self.push(WindowRequest::Container { tab_id, event });
-    }
-
-    pub(crate) fn push_container_sidebar(
-        &mut self,
-        event: crate::container::ContainerSidebarEvent,
-    ) {
-        self.push(WindowRequest::ContainerSidebar(event));
     }
 
     pub(crate) fn push_session_sidebar(&mut self, event: crate::sidebar::SessionSidebarEvent) {

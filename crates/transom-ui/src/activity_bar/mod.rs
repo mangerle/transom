@@ -83,9 +83,6 @@ fn activity_item_selected(
             .and_then(|tab_id| app_state.workspace.tab(tab_id)?.sftp_view())
             .is_some_and(|view| view.read(cx).state.open),
         ActivityItemId::Monitor => monitor_open,
-        ActivityItemId::Containers => {
-            app_state.session.sidebar.visible() && section == SidebarSection::Containers
-        }
         ActivityItemId::CloudSync => {
             app_state.session.sidebar.visible() && section == SidebarSection::CloudSync
         }
@@ -287,13 +284,6 @@ fn activate_activity_item(
                 None => {}
             }
         }
-        ActivityItemId::Containers => {
-            app_state
-                .session
-                .sidebar
-                .toggle_section(SidebarSection::Containers);
-            cx.notify();
-        }
         ActivityItemId::Language => app_state.toggle_language(cx),
         ActivityItemId::ImportSshConfig => crate::connection::import_ssh_config(app_state, cx),
         ActivityItemId::KnownHosts => {
@@ -370,7 +360,6 @@ mod labels {
             ActivityItemId::Forwards => DomainIcon::FORWARD.into(),
             ActivityItemId::Sftp => UiIcon::PROJECT.into(),
             ActivityItemId::Monitor => DomainIcon::MONITOR.into(),
-            ActivityItemId::Containers => CustomIcon::DOCKER.into(),
             ActivityItemId::Language => UiIcon::LANGUAGE.into(),
             ActivityItemId::ImportSshConfig => UiIcon::DOWNLOAD.into(),
             ActivityItemId::KnownHosts => CustomIcon::FINGERPRINT.into(),
@@ -390,7 +379,6 @@ mod labels {
             ActivityItemId::Forwards => "forward.title",
             ActivityItemId::Sftp => "sftp.title",
             ActivityItemId::Monitor => "monitor.title",
-            ActivityItemId::Containers => "container.title",
             ActivityItemId::CloudSync => "activity.cloud_sync",
             ActivityItemId::AiAssistant => "activity.ai_assistant",
             ActivityItemId::Language => "activity.language",

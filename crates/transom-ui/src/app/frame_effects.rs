@@ -267,17 +267,6 @@ impl AppShell {
                 WindowRequest::Settings(event) => {
                     crate::settings::handle_settings_request(&mut self.state, event, window, cx)
                 }
-                WindowRequest::Container { tab_id, event } => {
-                    self.handle_container_request(tab_id, &event, window, cx);
-                }
-                WindowRequest::ContainerSidebar(event) => {
-                    crate::container::on_container_sidebar_event(
-                        &mut self.state,
-                        &event,
-                        window,
-                        cx,
-                    );
-                }
                 WindowRequest::SessionSidebar(event) => {
                     crate::sidebar::on_session_sidebar_event(&mut self.state, &event, window, cx);
                 }

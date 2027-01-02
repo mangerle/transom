@@ -312,41 +312,6 @@ fn audit_hotspot_functions_stay_split() {
             60,
         ),
         (
-            "crates/transom-ui/src/app/container_requests.rs",
-            "handle_container_request",
-            50,
-        ),
-        (
-            "crates/transom-ui/src/container/hub/dialog.rs",
-            "render_hub_results_body",
-            30,
-        ),
-        (
-            "crates/transom-ui/src/container/detail/network.rs",
-            "render_network_detail",
-            50,
-        ),
-        (
-            "crates/transom-ui/src/container/detail/files/mod.rs",
-            "render_files",
-            45,
-        ),
-        (
-            "crates/transom-ui/src/container/pull_drawer.rs",
-            "render_pull_task_card",
-            50,
-        ),
-        (
-            "crates/transom-ui/src/container/sidebar/empty.rs",
-            "render_container_discovery",
-            50,
-        ),
-        (
-            "crates/transom-ui/src/container/stats/mod.rs",
-            "render_container_stats",
-            60,
-        ),
-        (
             "crates/transom-ui/src/session_form/serial.rs",
             "render_serial_fields",
             40,
@@ -365,21 +330,6 @@ fn audit_hotspot_functions_stay_split() {
             "crates/transom-ui/src/session_form/rdp.rs",
             "render_rdp_basic_fields",
             45,
-        ),
-        (
-            "crates/transom-ui/src/container/detail/files/row.rs",
-            "render_entry_row",
-            35,
-        ),
-        (
-            "crates/transom-ui/src/container/detail/raw_inspect.rs",
-            "render_raw_inspect",
-            35,
-        ),
-        (
-            "crates/transom-ui/src/container/detail/overview.rs",
-            "render_container_overview",
-            35,
         ),
     ] {
         let source = std::fs::read_to_string(root.join(relative))

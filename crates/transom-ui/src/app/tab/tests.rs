@@ -4,17 +4,15 @@ use super::model::TabContentKind;
 use super::{TabCloseAction, TabContent, TabGroupOwner, TabStatus, WorkspaceTab};
 use crate::app::install_app_settings;
 use crate::cast_player::{CastPlayerParams, CastPlayerView};
-use crate::container::{ContainerWorkspace, ContainerWorkspaceState};
-use crate::workspace::WorkspaceState;
 use gpui_kit::component::Root;
 use gpui_kit::{
-    App, AppContext, Context, IntoElement, Render, Size, Styled, TestAppContext, VisualTestContext,
+    AppContext, Context, IntoElement, Render, Size, Styled, TestAppContext, VisualTestContext,
     Window, div, init, px,
 };
 use std::path::PathBuf;
 use transom_core::{
-    AppSettings, AuthMethod, Connection, ContainerEngineKind, ContainerEngineProfile,
-    ContainerEngineRef, Session, SessionCatalog, SshConnection, TabId, TerminalProfile,
+    AppSettings, AuthMethod, Connection, Session, SessionCatalog, SshConnection, TabId,
+    TerminalProfile,
 };
 use transom_terminal::CastHeader;
 
@@ -42,22 +40,6 @@ fn probe_window(cx: &mut TestAppContext) -> &mut VisualTestContext {
     });
     cx.update(|window, cx| window.draw(cx).clear(cx));
     cx
-}
-
-fn new_container_tab(
-    window: &mut Window,
-    cx: &mut App,
-    profile: ContainerEngineProfile,
-) -> WorkspaceTab {
-    let title = profile.display_name();
-    let (command_tx, _) = flume::bounded(16);
-    let workspace = cx.new(|cx| {
-        let state = ContainerWorkspaceState::new(profile.clone(), window, cx);
-        let compose_assets: std::sync::Arc<dyn transom_store::ComposeRepository> =
-            std::sync::Arc::new(transom_store::ComposeAssetStore::new(std::env::temp_dir()));
-        ContainerWorkspace::new(state, TabId::new(), command_tx, compose_assets)
-    });
-    WorkspaceTab::new_container(TabId::new(), title, profile, workspace)
 }
 
 fn assert_no_session_side_effects(tab: &WorkspaceTab) {
@@ -134,23 +116,9 @@ fn tab_group_owner_keeps_session_tabs_together() {
 }
 
 #[test]
-fn closing_container_tab_sends_container_disconnect() {
-    let tab_id = TabId::new();
-    let action = TabCloseAction::for_kind(TabContentKind::Container, tab_id);
-    assert!(matches!(
-        action,
-        TabCloseAction::DisconnectContainer { tab_id: actual } if actual == tab_id
-    ));
-}
-
-#[test]
 fn closing_non_session_tab_does_not_send_terminal_close() {
     let tab_id = TabId::new();
-    for kind in [
-        TabContentKind::Player,
-        TabContentKind::Monitor,
-        TabContentKind::Container,
-    ] {
+    for kind in [TabContentKind::Player, TabContentKind::Monitor] {
         let action = TabCloseAction::for_kind(kind, tab_id);
         assert!(!matches!(action, TabCloseAction::CloseTerminal { .. }));
     }
@@ -160,11 +128,7 @@ fn closing_non_session_tab_does_not_send_terminal_close() {
 fn non_session_tab_cannot_split_or_receive_session_events() {
     assert!(TabContentKind::Session.supports_split());
     assert!(TabContentKind::Session.is_session());
-    for kind in [
-        TabContentKind::Player,
-        TabContentKind::Monitor,
-        TabContentKind::Container,
-    ] {
+    for kind in [TabContentKind::Player, TabContentKind::Monitor] {
         assert!(!kind.supports_split());
         assert!(!kind.is_session());
     }
@@ -207,57 +171,6 @@ fn restore_skips_unknown_session_keys() {
             .is_none()
     );
     assert!(crate::app::tab_coordination::saved_session_for_key(&catalog, &session_key).is_some());
-}
-
-#[test]
-fn container_tab_open_and_close_are_typed() {
-    let mut app = TestAppContext::single();
-    let cx = probe_window(&mut app);
-    let tab = cx.update(|window, cx| {
-        let profile = ContainerEngineProfile::new(
-            "测试引擎",
-            ContainerEngineRef::auto(ContainerEngineKind::Docker),
-        );
-        new_container_tab(window, cx, profile)
-    });
-
-    assert!(tab.session().is_none());
-    assert!(tab.connection_id().is_none());
-    assert!(tab.session_pane().is_none());
-    assert_eq!(tab.group_owner(), TabGroupOwner::Workspace(tab.id));
-    assert!(matches!(
-        tab.close_action(),
-        TabCloseAction::DisconnectContainer { .. }
-    ));
-    assert_no_session_side_effects(&tab);
-    assert!(tab.container_workspace().is_some());
-    assert!(tab.container_profile().is_some());
-}
-
-#[test]
-fn container_profile_reuses_existing_tab_id() {
-    let mut app = TestAppContext::single();
-    let cx = probe_window(&mut app);
-    let (profile, first, second) = cx.update(|window, cx| {
-        let profile = ContainerEngineProfile::new(
-            "复用引擎",
-            ContainerEngineRef::auto(ContainerEngineKind::Docker),
-        );
-        let first = new_container_tab(window, cx, profile.clone());
-        let second = new_container_tab(window, cx, profile.clone());
-        (profile, first, second)
-    });
-    let first_id = first.id;
-    let second_id = second.id;
-    let mut workspace = WorkspaceState::new();
-    workspace.tabs.push(first);
-    workspace.tabs.push(second);
-
-    assert_eq!(
-        workspace.container_tab_for_profile(profile.id),
-        Some(first_id)
-    );
-    assert_ne!(first_id, second_id);
 }
 
 #[test]

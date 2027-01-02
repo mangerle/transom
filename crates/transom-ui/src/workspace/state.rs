@@ -15,7 +15,7 @@ use crate::tiling::TiledTabs;
 use gpui_kit::Entity;
 use gpui_kit::component::resizable::ResizableState;
 use std::collections::{HashMap, HashSet};
-use transom_core::{EngineProfileId, GroupId, SplitId, TabId};
+use transom_core::{GroupId, SplitId, TabId};
 
 /// 工作区核心状态：聚合全部活动标签、分割树分组、并排平铺网格与焦点追踪。
 pub struct WorkspaceState {
@@ -64,15 +64,6 @@ impl WorkspaceState {
     /// 标签是否存在。
     pub(crate) fn has_tab(&self, id: TabId) -> bool {
         self.tabs.iter().any(|tab| tab.id == id)
-    }
-
-    /// 按引擎配置 ID 查找已打开的容器标签。
-    pub(crate) fn container_tab_for_profile(&self, profile_id: EngineProfileId) -> Option<TabId> {
-        self.tabs.iter().find_map(|tab| {
-            tab.container_profile()
-                .is_some_and(|profile| profile.id == profile_id)
-                .then_some(tab.id)
-        })
     }
 
     /// 选择监控标签页的采样目标：已有监控跟随其目标，否则只选真实会话标签。

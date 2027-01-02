@@ -26,8 +26,6 @@ pub(crate) mod cloud_sync;
 pub(crate) mod command_palette;
 #[path = "../connection/mod.rs"]
 pub(crate) mod connection;
-#[path = "../container/mod.rs"]
-pub(crate) mod container;
 #[path = "../dialog_host/mod.rs"]
 pub(crate) mod dialog_host;
 #[path = "../diff_pane/mod.rs"]
@@ -96,7 +94,6 @@ pub(crate) mod zmodem;
 mod backup_prompt;
 mod bootstrap;
 mod completion_source;
-mod container_requests;
 pub(crate) mod event_handlers;
 mod event_terminal_ready;
 pub(crate) mod events;
@@ -154,7 +151,7 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use transom_core::{
-    AppCommand, AppSettings, SessionCatalog, StartupTabs, TabId, TabPosition, UiThemeMode,
+    AppCommand, AppSettings, SessionCatalog, StartupTabs, TabPosition, UiThemeMode,
 };
 
 pub(crate) use types::*;
@@ -203,20 +200,6 @@ impl AppShell {
             Notification::error(msg)
         };
         self.push_toast(notification, window, cx);
-    }
-
-    /// 右上角中性提示，用于正在执行、传输开始等非成功/失败回执。
-    pub(crate) fn show_info_toast(
-        &mut self,
-        message: impl Into<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let msg = message.into();
-        if self.state.ui.feedback.should_dedup_toast(&msg) {
-            return;
-        }
-        self.push_toast(Notification::info(msg), window, cx);
     }
 
     fn push_toast(
@@ -326,43 +309,6 @@ impl AppShell {
             StartupTabs::EmptyWorkspace => {}
             StartupTabs::NewLocalTerminal => {
                 crate::connection::open_local_terminal(&mut self.state, window, cx)
-            }
-        }
-    }
-
-    /// 每 24 小时对已连接的容器工作区执行一次轻量清理；默认关闭。
-    fn tick_container_cleanup(&mut self, cx: &mut Context<Self>) {
-        const INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
-        if !app_settings(cx).container_automation.auto_prune_enabled {
-            self.state.runtime.automation.container_auto_prune_last = None;
-            return;
-        }
-        let now = std::time::Instant::now();
-        let Some(last) = self.state.runtime.automation.container_auto_prune_last else {
-            // 首次启用只开始计时，不立即执行破坏性清理。
-            self.state.runtime.automation.container_auto_prune_last = Some(now);
-            return;
-        };
-        if now.duration_since(last) < INTERVAL {
-            return;
-        }
-        let tabs: Vec<TabId> = self
-            .state
-            .workspace
-            .tabs
-            .iter()
-            .filter_map(|tab| {
-                let workspace = tab.container_workspace()?;
-                (workspace.read(cx).state.status
-                    == crate::container::ContainerWorkspaceStatus::Connected)
-                    .then_some(tab.id)
-            })
-            .collect();
-        self.state.runtime.automation.container_auto_prune_last = Some(now);
-        for tab_id in tabs {
-            let workspace = self.state.container_workspace(tab_id);
-            if let Some(workspace) = workspace {
-                workspace.update(cx, |workspace, _| workspace.request_auto_prune());
             }
         }
     }

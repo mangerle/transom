@@ -1,8 +1,6 @@
 //! 工作区标签的公共类型与构造器。
 
-use super::{
-    ContainerTab, MonitorTab, PlayerTab, RdpTab, SessionPaneState, SessionTab, TabGroupOwner,
-};
+use super::{MonitorTab, PlayerTab, RdpTab, SessionPaneState, SessionTab, TabGroupOwner};
 use transom_core::{AppError, Session, SessionId, TabId};
 
 /// 标签栏的展示状态。
@@ -33,7 +31,6 @@ pub(crate) enum TabContent {
     Session(Box<SessionTab>),
     Player(PlayerTab),
     Monitor(Box<MonitorTab>),
-    Containers(Box<ContainerTab>),
     Rdp(Box<RdpTab>),
 }
 
@@ -43,7 +40,6 @@ pub(crate) enum TabContentKind {
     Session,
     Player,
     Monitor,
-    Container,
     Rdp,
 }
 
@@ -54,7 +50,6 @@ impl TabContent {
             Self::Session(_) => TabContentKind::Session,
             Self::Player(_) => TabContentKind::Player,
             Self::Monitor(_) => TabContentKind::Monitor,
-            Self::Containers(_) => TabContentKind::Container,
             Self::Rdp(_) => TabContentKind::Rdp,
         }
     }
@@ -75,7 +70,6 @@ impl TabContentKind {
 /// 标签关闭时由外壳执行的控制器动作。
 pub(crate) enum TabCloseAction {
     CloseTerminal { tab_id: TabId },
-    DisconnectContainer { tab_id: TabId },
     DropOnly,
 }
 
@@ -110,9 +104,7 @@ impl WorkspaceTab {
         match &self.content {
             TabContent::Session(session) => TabGroupOwner::Session(session.session_id),
             TabContent::Monitor(monitor) => TabGroupOwner::Session(monitor.target_session_id),
-            TabContent::Player(_) | TabContent::Containers(_) | TabContent::Rdp(_) => {
-                TabGroupOwner::Workspace(self.id)
-            }
+            TabContent::Player(_) | TabContent::Rdp(_) => TabGroupOwner::Workspace(self.id),
         }
     }
 
@@ -131,7 +123,6 @@ impl TabCloseAction {
     pub(crate) fn for_kind(kind: TabContentKind, tab_id: TabId) -> Self {
         match kind {
             TabContentKind::Session => Self::CloseTerminal { tab_id },
-            TabContentKind::Container => Self::DisconnectContainer { tab_id },
             TabContentKind::Player | TabContentKind::Monitor | TabContentKind::Rdp => {
                 Self::DropOnly
             }

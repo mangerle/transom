@@ -18,7 +18,6 @@ use crate::tools::plan::PlanSnapshot;
 /// 按场景按需激活低频软件领域工具的可见性开关（抑制 Tool Schema 上下文膨胀）。
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct AppToolVisibility {
-    pub container: bool,
     pub settings_ops: bool,
     pub memory_skills: bool,
 }
@@ -33,7 +32,6 @@ impl AppToolVisibility {
     /// 全部开启（适用于全局作用域或全量能力测试）。
     pub const fn all() -> Self {
         Self {
-            container: true,
             settings_ops: true,
             memory_skills: true,
         }
@@ -42,7 +40,6 @@ impl AppToolVisibility {
     /// 全部关闭（仅保留高频核心软件工具）。
     pub const fn none() -> Self {
         Self {
-            container: false,
             settings_ops: false,
             memory_skills: false,
         }

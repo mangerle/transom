@@ -155,16 +155,6 @@ fn build_mention_candidates(state: &crate::app::AppState) -> Vec<super::state::A
             });
         }
     }
-    for engine in &state.session.catalog.engines {
-        if let Some(token) = mention_token(&engine.name) {
-            out.push(AiMentionCandidate {
-                token,
-                label: engine.name.clone(),
-                detail: rust_i18n::t!("ai.mention_docker_desc").to_string(),
-                kind: AiMentionKind::ContainerEngine,
-            });
-        }
-    }
     out.push(AiMentionCandidate {
         token: "local".to_owned(),
         label: "local".to_owned(),

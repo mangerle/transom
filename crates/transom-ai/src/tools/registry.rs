@@ -113,7 +113,6 @@ macro_rules! for_each_app_bridge_tool {
             app_tools::SftpTransferTool,
             app_tools::HostMonitorTool,
             app_tools::PortForwardOpsTool,
-            app_tools_dev::ContainerWorkspaceTool,
             app_tools_dev::AppSettingsOpsTool,
             app_tools_dev::AiMemorySkillsTool,
         )
@@ -144,7 +143,6 @@ pub(crate) fn export_mcp_tool_schemas() -> Vec<serde_json::Value> {
         <ops::RemoteFsTool as ToolMetadata>::mcp_schema(),
         <ops::TransferFileTool as ToolMetadata>::mcp_schema(),
         <ops::InspectHostRuntimeTool as ToolMetadata>::mcp_schema(),
-        <ops::ContainerOpsTool as ToolMetadata>::mcp_schema(),
         <remote::GetRecentBlocksTool as ToolMetadata>::mcp_schema(),
         <remote::ReadTerminalTool as ToolMetadata>::mcp_schema(),
         <extra::ReadToolOutputTool as ToolMetadata>::mcp_schema(),
@@ -183,9 +181,6 @@ macro_rules! for_each_planned_tool {
                 app_tools::HostMonitorTool,
                 app_tools::PortForwardOpsTool,
             );
-            if $plan.app_visibility.container {
-                $emit!(app_tools_dev::ContainerWorkspaceTool);
-            }
             if $plan.app_visibility.settings_ops {
                 $emit!(app_tools_dev::AppSettingsOpsTool);
             }
@@ -205,7 +200,6 @@ macro_rules! for_each_planned_tool {
                 remote::ReadTerminalTool,
                 remote::ProposeHostMemoryTool,
                 ops::InspectHostRuntimeTool,
-                ops::ContainerOpsTool,
                 extra::PortForwardTool,
             );
         }

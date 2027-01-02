@@ -80,7 +80,6 @@ pub(crate) fn icon(connection: &Connection) -> AppIcon {
         Connection::Ftp(_) => AppIcon::Ui(UiIcon::FOLDER),
         Connection::Mosh(_) => AppIcon::Ui(UiIcon::RUN),
         Connection::Rdp(_) => AppIcon::Domain(DomainIcon::MONITOR),
-        Connection::ContainerEngine(_) => AppIcon::Domain(DomainIcon::CONTAINER),
         _ => AppIcon::Ui(UiIcon::WEB_SERVER),
     }
 }

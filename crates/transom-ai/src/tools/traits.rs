@@ -204,36 +204,14 @@ pub trait TerminalContextProvider: Send + Sync {
     async fn read_screen_tail(&self, lines: usize) -> Result<String, ToolError>;
 }
 
-/// 运行时监控与容器诊断执行器。
+/// 运行时监控执行器。
 #[async_trait]
 pub trait RuntimeInspector: Send + Sync {
     async fn host_runtime_snapshot(&self) -> Result<String, ToolError>;
-    async fn container_action(
-        &self,
-        action: &str,
-        container_id: Option<&str>,
-        tail: Option<usize>,
-    ) -> Result<String, ToolError>;
 
     /// 带统一截止时间与取消门的主机运行时快照。
     async fn host_runtime_snapshot_with_io(&self, io: &ToolIoContext) -> Result<String, ToolError> {
         with_io_guard("inspect_host_runtime", io, self.host_runtime_snapshot()).await
-    }
-
-    /// 带统一截止时间与取消门的容器动作。
-    async fn container_action_with_io(
-        &self,
-        action: &str,
-        container_id: Option<&str>,
-        tail: Option<usize>,
-        io: &ToolIoContext,
-    ) -> Result<String, ToolError> {
-        with_io_guard(
-            "container_ops",
-            io,
-            self.container_action(action, container_id, tail),
-        )
-        .await
     }
 }
 

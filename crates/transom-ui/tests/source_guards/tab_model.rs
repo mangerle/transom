@@ -58,13 +58,6 @@ fn non_session_tabs_do_not_construct_placeholder_sessions() {
 }
 
 #[test]
-fn container_tabs_use_typed_content() {
-    let engines = read("src/container/engines.rs");
-    assert!(engines.contains("WorkspaceTab::new_container"));
-    assert!(engines.contains("create_group_for_tab"));
-}
-
-#[test]
 fn session_fields_are_accessed_through_typed_accessors() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let forbidden = [
@@ -106,10 +99,8 @@ fn tab_close_actions_are_type_specific() {
     let model = read("src/app/tab/model.rs");
     let close = read("src/app/tab_coordination.rs");
     assert!(model.contains("Self::CloseTerminal"));
-    assert!(model.contains("Self::DisconnectContainer"));
     assert!(model.contains("Self::DropOnly"));
     assert!(close.contains("TabCloseAction::CloseTerminal"));
-    assert!(close.contains("ContainerCommand::Disconnect"));
     assert!(close.contains("TabCloseAction::DropOnly"));
 }
 

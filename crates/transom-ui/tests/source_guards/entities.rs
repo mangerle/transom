@@ -303,34 +303,6 @@ fn panel_event_handlers_do_not_read_back() {
     );
 }
 
-/// 容器工作区必须由实体持有：标签内容存 `Entity<ContainerWorkspace>`，旧的
-/// 可变引用访问器不得复活。实体化后状态生命周期随标签页。
-#[test]
-fn container_workspace_is_owned_by_entity() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let types =
-        std::fs::read_to_string(root.join("src/app/tab/model.rs")).expect("读取标签模型失败");
-    let container = std::fs::read_to_string(root.join("src/app/tab/container.rs"))
-        .expect("读取容器标签类型失败");
-    assert!(
-        types.contains("Containers(Box<ContainerTab>)")
-            && container.contains("workspace: Entity<ContainerWorkspace>"),
-        "TabContent::Containers 必须通过 ContainerTab 持有 Entity<ContainerWorkspace>"
-    );
-    let container = std::fs::read_to_string(root.join("src/container/mod.rs"))
-        .expect("读取 container/mod.rs 失败");
-    assert!(
-        !container.contains("fn container_workspace_mut("),
-        "旧的 container_workspace_mut 不得复活"
-    );
-    let entity =
-        std::fs::read_to_string(root.join("src/container/entity.rs")).expect("读取容器实体失败");
-    assert!(
-        entity.contains("pub(crate) struct ContainerWorkspace"),
-        "ContainerWorkspace 实体必须存在于 container/entity.rs"
-    );
-}
-
 /// 已知主机弹窗必须由实体持有，旧的 `AppState` 刷新入口不得复活。
 #[test]
 fn known_hosts_modal_is_owned_by_entity() {
@@ -711,34 +683,6 @@ fn assert_app_shell_confined_to(domain: &str, allowed_suffixes: &[&str]) {
         offenders.is_empty(),
         "{domain} 领域非桥接文件不得引入 AppShell 耦合：\n{}",
         offenders.join("\n")
-    );
-}
-
-/// 容器域除明确登记的外壳桥接/事件写回文件外，其余所有视图、状态与弹窗不得引用 AppShell。
-#[test]
-fn container_app_shell_is_confined_to_bridges() {
-    assert_app_shell_confined_to(
-        "container",
-        &[
-            "/container/engines.rs",
-            "/container/event.rs",
-            "/container/events/connection.rs",
-            "/container/events/file_stats.rs",
-            "/container/events/listing.rs",
-            "/container/events/mod.rs",
-            "/container/events/operations.rs",
-            "/container/events/pull.rs",
-            "/container/events/result.rs",
-            "/container/events/system.rs",
-            "/container/events/terminal.rs",
-            "/container/form/mod.rs",
-            "/container/form/run/mod.rs",
-            "/container/lifecycle.rs",
-            "/container/mod.rs",
-            "/container/port_forward.rs",
-            "/container/sidebar_events.rs",
-            "/container/terminal.rs",
-        ],
     );
 }
 

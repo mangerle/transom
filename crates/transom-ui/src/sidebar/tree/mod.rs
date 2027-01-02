@@ -5,7 +5,6 @@
 mod folder_row;
 pub(crate) use folder_row::render_folder_row;
 pub(crate) mod reorder;
-pub(crate) use reorder::SidebarDragPreview;
 mod rows;
 mod session_row;
 pub(crate) use session_row::{SessionRowRenderParams, render_session_row};

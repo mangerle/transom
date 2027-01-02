@@ -23,8 +23,8 @@ use crate::sqlite::{
     SqliteSyncStateStore, SyncStateRepository,
 };
 use crate::{
-    AiStore, AuditAssetStore, AuditRepository, CatalogBackupService, ComposeAssetStore,
-    ComposeRepository, KeyringSecretStore, RecordingAssetStore, RecordingRepository,
+    AiStore, AuditAssetStore, AuditRepository, CatalogBackupService, KeyringSecretStore,
+    RecordingAssetStore, RecordingRepository,
     SyncHistoryRepository, ThemeAssetStore, ThemeRepository, paths,
 };
 
@@ -85,11 +85,6 @@ impl RuntimePaths {
         self.config_root.join("recordings")
     }
 
-    /// 应用托管的 Compose YAML 目录。
-    pub fn compose_dir(&self) -> PathBuf {
-        self.config_root.join("compose")
-    }
-
     /// 私有 Git 同步本地缓存目录。
     pub fn git_sync_cache_dir(&self) -> PathBuf {
         self.config_root.join("sync").join("git")
@@ -120,7 +115,6 @@ pub struct StorageService {
     pub ai_store: Arc<AiStore>,
     pub sync_history: Arc<dyn SyncHistoryRepository>,
     pub theme_assets: Arc<dyn ThemeRepository>,
-    pub compose_assets: Arc<dyn ComposeRepository>,
     pub recording_assets: Arc<dyn RecordingRepository>,
     pub audit_assets: Arc<dyn AuditRepository>,
     pub runtime_paths: RuntimePaths,
@@ -185,8 +179,6 @@ impl StorageService {
             Arc::new(SqliteSyncHistoryStore::new(db.clone()));
         let theme_assets: Arc<dyn ThemeRepository> =
             Arc::new(ThemeAssetStore::new(runtime_paths.themes_dir()));
-        let compose_assets: Arc<dyn ComposeRepository> =
-            Arc::new(ComposeAssetStore::new(runtime_paths.compose_dir()));
         let recording_assets: Arc<dyn RecordingRepository> =
             Arc::new(RecordingAssetStore::new(runtime_paths.recordings_dir()));
         let audit_assets: Arc<dyn AuditRepository> =
@@ -204,7 +196,6 @@ impl StorageService {
             ai_store,
             sync_history,
             theme_assets,
-            compose_assets,
             recording_assets,
             audit_assets,
             runtime_paths,

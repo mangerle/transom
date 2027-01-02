@@ -52,7 +52,6 @@ pub enum AiWorkspaceAction {
 #[serde(rename_all = "snake_case")]
 pub enum AiWorkspacePanel {
     Sessions,
-    Containers,
     Sync,
     Ai,
     Monitor,
@@ -71,7 +70,6 @@ pub enum AiUiActionRequest {
     SetHostSampling { enabled: bool },
     ListSftpTransfers { tab_id: TabId },
     CancelSftpTransfer { tab_id: TabId, transfer_id: String },
-    OpenContainerExecTerminal,
 }
 
 impl AiUiActionRequest {
@@ -95,7 +93,6 @@ impl AiUiActionRequest {
             Self::SetHostSampling { .. } => "set_host_sampling",
             Self::ListSftpTransfers { .. } => "list_sftp_transfers",
             Self::CancelSftpTransfer { .. } => "cancel_sftp_transfer",
-            Self::OpenContainerExecTerminal => "open_container_exec_terminal",
         }
     }
 }

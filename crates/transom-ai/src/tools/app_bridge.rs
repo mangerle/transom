@@ -23,7 +23,6 @@ pub enum AppBridgeDomain {
     HostMonitor,
     PortForwardOps,
     SftpTransfer,
-    ContainerWorkspace,
     AppSettingsOps,
     AiMemorySkills,
     RemoteExec,
@@ -33,13 +32,12 @@ pub enum AppBridgeDomain {
 
 impl AppBridgeDomain {
     /// 面向内置 AI 的软件操作领域清单，不包含远端执行/文件/传输路由。
-    pub const SOFTWARE_DOMAINS: [Self; 8] = [
+    pub const SOFTWARE_DOMAINS: [Self; 7] = [
         Self::SessionCatalog,
         Self::WorkspaceControl,
         Self::HostMonitor,
         Self::PortForwardOps,
         Self::SftpTransfer,
-        Self::ContainerWorkspace,
         Self::AppSettingsOps,
         Self::AiMemorySkills,
     ];
@@ -59,7 +57,6 @@ impl AppBridgeDomain {
             Self::HostMonitor => "host_monitor",
             Self::PortForwardOps => "port_forward_ops",
             Self::SftpTransfer => "sftp_transfer",
-            Self::ContainerWorkspace => "container_workspace",
             Self::AppSettingsOps => "app_settings_ops",
             Self::AiMemorySkills => "ai_memory_skills",
             Self::RemoteExec => "remote_exec",
@@ -76,7 +73,6 @@ impl AppBridgeDomain {
             Self::HostMonitor => AiPanelCapability::HostMonitor,
             Self::PortForwardOps => AiPanelCapability::PortForward,
             Self::SftpTransfer => AiPanelCapability::SftpTransfer,
-            Self::ContainerWorkspace => AiPanelCapability::ContainerWorkspace,
             Self::AppSettingsOps => AiPanelCapability::Settings,
             Self::AiMemorySkills => AiPanelCapability::MemorySkills,
             Self::RemoteExec => AiPanelCapability::RemoteExec,
@@ -96,7 +92,6 @@ impl AppBridgeDomain {
             "host_monitor" => Ok(Self::HostMonitor),
             "port_forward_ops" => Ok(Self::PortForwardOps),
             "sftp_transfer" => Ok(Self::SftpTransfer),
-            "container_workspace" => Ok(Self::ContainerWorkspace),
             "app_settings_ops" => Ok(Self::AppSettingsOps),
             "ai_memory_skills" => Ok(Self::AiMemorySkills),
             "remote_exec" => Ok(Self::RemoteExec),

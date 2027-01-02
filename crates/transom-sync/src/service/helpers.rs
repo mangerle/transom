@@ -170,9 +170,7 @@ pub(super) fn resolve_relation(
 ) -> (bool, bool, SyncRelation) {
     let has_local_content = local_summary.sessions > 0
         || local_summary.folders > 0
-        || local_summary.identities > 0
-        || local_summary.engines > 0
-        || local_summary.engine_folders > 0;
+        || local_summary.identities > 0;
     let baseline = settings.active_baseline();
     let local_changed = baseline
         .last_sync_catalog_hash

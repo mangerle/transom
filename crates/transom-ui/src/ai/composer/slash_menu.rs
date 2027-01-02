@@ -97,7 +97,6 @@ fn slash_item_icon(command: &str) -> AppIcon {
         "/clear" => AppIcon::Ui(UiIcon::RESET),
         "/compact" => AppIcon::Ui(UiIcon::COLLAPSE_ALL),
         "/disk" => AppIcon::Custom(CustomIcon::DISK),
-        "/docker" => AppIcon::Custom(CustomIcon::DOCKER),
         _ => AppIcon::Ui(UiIcon::LIGHTNING),
     }
 }

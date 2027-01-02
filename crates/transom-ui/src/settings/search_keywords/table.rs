@@ -289,7 +289,6 @@ impl GroupSearch {
             GroupSearch::Performance => super::table_workspace::PERFORMANCE,
             GroupSearch::About => super::table_workspace::ABOUT,
             GroupSearch::Update => super::table_workspace::UPDATE,
-            GroupSearch::ContainerRegistries => super::table_workspace::CONTAINER_REGISTRIES,
             GroupSearch::GitExecutable => super::table_workspace::GIT_EXECUTABLE,
             GroupSearch::GitCommitPush => super::table_workspace::GIT_COMMIT_PUSH,
             GroupSearch::GitDiff => super::table_workspace::GIT_DIFF,

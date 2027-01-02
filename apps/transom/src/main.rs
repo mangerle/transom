@@ -103,7 +103,6 @@ fn main() -> anyhow::Result<()> {
         ai_store: storage.ai_store,
         sync_history: storage.sync_history,
         theme_assets: storage.theme_assets,
-        compose_assets: storage.compose_assets,
         recording_assets: storage.recording_assets,
         audit_assets: storage.audit_assets,
         runtime_paths: storage.runtime_paths,

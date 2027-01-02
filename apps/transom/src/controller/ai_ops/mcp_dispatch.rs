@@ -273,20 +273,6 @@ pub(super) async fn dispatch_single_tool(
             .await
             .map_err(|e| e.to_string())
         }
-        "container_ops" => {
-            let insp = HostRuntimeBridge {
-                remote: target.remote.clone(),
-            };
-            let io = ToolIoContext::new(snap.command_timeout, cancel.clone());
-            insp.container_action_with_io(
-                args["action"].as_str().unwrap_or("list"),
-                args["container_id"].as_str(),
-                args["tail"].as_u64().map(|n| n as usize),
-                &io,
-            )
-            .await
-            .map_err(|e| e.to_string())
-        }
         "get_recent_blocks" => {
             let term = UiTerminalBridge {
                 tab_id: target.meta.tab_id,

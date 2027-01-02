@@ -222,14 +222,12 @@ macro_rules! for_each_tool_policy {
         $callback!(plan::RequestUserInputTool);
         $callback!(plan::SearchKnowledgeTool);
         $callback!(runtime_ops::InspectHostRuntimeTool);
-        $callback!(runtime_ops::ContainerOpsTool);
         $callback!(skill_tool::LoadSkillTool);
         $callback!(app_tools::SessionCatalogTool);
         $callback!(app_tools::WorkspaceControlTool);
         $callback!(app_tools::SftpTransferTool);
         $callback!(app_tools::HostMonitorTool);
         $callback!(app_tools::PortForwardOpsTool);
-        $callback!(app_tools_dev::ContainerWorkspaceTool);
         $callback!(app_tools_dev::AppSettingsOpsTool);
         $callback!(app_tools_dev::AiMemorySkillsTool);
     };

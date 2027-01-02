@@ -53,7 +53,7 @@ pub(in crate::app::ai) fn summarize_work_group_compact(items: &[UiChatItem]) -> 
         } = item
         {
             match tool_name.as_str() {
-                "remote_exec" | "remote_exec_bulk" | "container_ops" => cmd_count += 1,
+                "remote_exec" | "remote_exec_bulk" => cmd_count += 1,
                 "remote_fs" | "transfer_file" | "read_output" => file_count += 1,
                 "delegate_task" => sub_count += 1,
                 _ => {}
@@ -103,7 +103,7 @@ pub(in crate::app::ai) fn summarize_tool_activity(
     for item in items {
         if let UiChatItem::ToolCard { tool_name, .. } = item {
             match tool_name.as_str() {
-                "remote_exec" | "remote_exec_bulk" | "container_ops" => has_cmd = true,
+                "remote_exec" | "remote_exec_bulk" => has_cmd = true,
                 "remote_fs" | "transfer_file" | "read_output" => has_file = true,
                 _ => {}
             }

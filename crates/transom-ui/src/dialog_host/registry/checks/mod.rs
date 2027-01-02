@@ -3,10 +3,8 @@
 //! 每个函数只服务注册表里的一个条目，签名统一为 `fn(&DialogCheckState, &App)`。
 //! 新增弹窗时在对应领域文件补一对函数，再在 [`super::MODALS`] 登记一行。
 
-mod container;
 mod session;
 
-pub(super) use container::*;
 pub(super) use session::*;
 
 use super::DialogCheckState;

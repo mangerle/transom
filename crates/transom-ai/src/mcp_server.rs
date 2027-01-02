@@ -503,7 +503,7 @@ mod tests {
         assert!(!list.contains("compare_hosts"));
         assert!(list.contains("session_catalog"));
         assert!(list.contains("workspace_control"));
-        assert!(list.contains("container_workspace"));
+        assert!(!list.contains("container_workspace"));
         assert!(!list.contains("git_workspace"));
         assert!(list.contains("ai_memory_skills"));
 

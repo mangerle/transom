@@ -26,8 +26,6 @@ pub(crate) enum SparklineChartType {
 pub(crate) enum SparklineLayout {
     /// 固定高度，未采样时段在左侧补齐占位槽位或基线（主机监控使用）。
     FixedWindow,
-    /// 弹性高度，仅按已有样本铺满容器宽度（容器统计卡片使用）。
-    FlexFill,
 }
 
 /// 走势图渲染配置。
@@ -79,7 +77,6 @@ pub(crate) fn render_network_dual_sparkline(
 fn apply_container_box(el: Div, config: SparklineConfig) -> Div {
     let base = match config.layout {
         SparklineLayout::FixedWindow => el.h(px(config.height_px)),
-        SparklineLayout::FlexFill => el.flex_1().min_h(px(config.height_px)),
     };
     base.w_full()
         .overflow_hidden()
@@ -88,20 +85,6 @@ fn apply_container_box(el: Div, config: SparklineConfig) -> Div {
         .bg(config.muted_color.opacity(0.18))
         .border_1()
         .border_color(config.muted_color.opacity(0.3))
-}
-
-/// 无样本时的占位横条（仅 `FlexFill` 柱状形态使用）。
-fn render_empty_flex_bar(config: SparklineConfig) -> AnyElement {
-    apply_container_box(h_flex(), config)
-        .items_end()
-        .child(
-            div()
-                .w_full()
-                .h(px(1.5))
-                .rounded_full()
-                .bg(config.muted_color.opacity(0.2)),
-        )
-        .into_any_element()
 }
 
 /// 构造单个占位的空槽位。
@@ -117,13 +100,8 @@ fn empty_slot_bar(muted_color: Hsla) -> Div {
 /// 柱状形态绘制百分比走势。
 fn render_percent_bars(history: &[f32], color: Hsla, config: SparklineConfig) -> AnyElement {
     let data_len = history.len().min(config.slots);
-    if matches!(config.layout, SparklineLayout::FlexFill) && data_len == 0 {
-        return render_empty_flex_bar(config);
-    }
-
     let padding_count = match config.layout {
         SparklineLayout::FixedWindow => config.slots.saturating_sub(history.len()),
-        SparklineLayout::FlexFill => 0,
     };
     let mut slots = Vec::with_capacity(data_len + padding_count);
     for _ in 0..padding_count {
@@ -142,17 +120,6 @@ fn render_percent_bars(history: &[f32], color: Hsla, config: SparklineConfig) ->
                     .h(px(bar_h))
                     .rounded_t_xs()
                     .bg(color)
-            }
-            SparklineLayout::FlexFill => {
-                let fraction = (val / 100.0).clamp(0.02, 1.0);
-                div().flex_1().min_w_0().h_full().flex().items_end().child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .h(relative(fraction))
-                        .rounded_t_xs()
-                        .bg(color),
-                )
             }
         };
         slots.push(slot);
@@ -200,24 +167,10 @@ fn paint_percent_line(
     let effective_h = (h - pad_y * 2.0).max(px(1.0));
     let data_len = history.len().min(config.slots);
 
-    match config.layout {
-        SparklineLayout::FixedWindow if history.is_empty() => {
-            let line_rect = Bounds::new(point(bounds.origin.x, baseline_y), size(w, px(1.0)));
-            window.paint_quad(fill(line_rect, config.muted_color.opacity(0.2)));
-            return;
-        }
-        SparklineLayout::FlexFill if data_len <= 1 => {
-            let line_rect = Bounds::new(point(bounds.origin.x, baseline_y), size(w, px(1.0)));
-            window.paint_quad(fill(line_rect, config.muted_color.opacity(0.2)));
-            if data_len == 1 {
-                let fraction = (history[0] / 100.0).clamp(0.0, 1.0);
-                let y = baseline_y - effective_h * fraction;
-                let single_rect = Bounds::new(point(bounds.origin.x, y), size(w, px(1.5)));
-                window.paint_quad(fill(single_rect, color));
-            }
-            return;
-        }
-        _ => {}
+    if matches!(config.layout, SparklineLayout::FixedWindow) && history.is_empty() {
+        let line_rect = Bounds::new(point(bounds.origin.x, baseline_y), size(w, px(1.0)));
+        window.paint_quad(fill(line_rect, config.muted_color.opacity(0.2)));
+        return;
     }
 
     let (padding_slots, step_x) = compute_x_step(w, data_len, config);
@@ -250,13 +203,8 @@ fn render_network_bars(
     let peak = compute_network_peak(rx_history, tx_history);
     let len = rx_history.len().max(tx_history.len());
     let data_len = len.min(config.slots);
-    if matches!(config.layout, SparklineLayout::FlexFill) && data_len == 0 {
-        return render_empty_flex_bar(config);
-    }
-
     let padding_count = match config.layout {
         SparklineLayout::FixedWindow => config.slots.saturating_sub(len),
-        SparklineLayout::FlexFill => 0,
     };
     let mut slots = Vec::with_capacity(data_len + padding_count);
     for _ in 0..padding_count {
@@ -282,24 +230,6 @@ fn render_network_bars(
                         .w_full()
                         .min_w_0()
                         .h(px(tx_h))
-                        .rounded_t_xs()
-                        .bg(tx_color),
-                )
-            }
-            SparklineLayout::FlexFill => {
-                let rx_frac = (rx as f32 / peak as f32).clamp(0.02, 1.0);
-                let tx_frac = (tx as f32 / peak as f32).clamp(0.02, 1.0);
-                (
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .h(relative(rx_frac))
-                        .rounded_t_xs()
-                        .bg(rx_color),
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .h(relative(tx_frac))
                         .rounded_t_xs()
                         .bg(tx_color),
                 )
@@ -394,7 +324,6 @@ fn paint_network_lines(
     let data_len = len.min(config.slots);
     let no_curve = match config.layout {
         SparklineLayout::FixedWindow => len == 0,
-        SparklineLayout::FlexFill => data_len <= 1,
     };
     if no_curve {
         let line_rect = Bounds::new(point(bounds.origin.x, baseline_y), size(w, px(1.0)));
@@ -435,7 +364,6 @@ fn compute_x_step(w: Pixels, data_len: usize, config: SparklineConfig) -> (usize
             let step_x = w / ((config.slots.max(2) - 1) as f32);
             (padding_slots, step_x)
         }
-        SparklineLayout::FlexFill => (0, w / ((data_len.max(2) - 1) as f32)),
     }
 }
 

@@ -78,8 +78,6 @@ fn domain_for_field(field: &str) -> Result<SettingsDomain, AppError> {
         | "history"
         | "proxy"
         | "allow_sha1_publickey_auth"
-        | "container_registries"
-        | "container_automation"
         | "git" => Ok(SettingsDomain::Sync),
         _ => Err(AppError::with_detail(
             ErrorCode::Configuration,

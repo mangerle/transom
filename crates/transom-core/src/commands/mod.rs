@@ -26,12 +26,12 @@ pub use ai_resources::{
 };
 
 pub use domain_commands::{
-    ConnectParams, ContainerCommand, ForwardCommand, HostCommand, SftpCommand, SyncCommand,
-    TerminalCommand, ZmodemCommand,
+    ConnectParams, ForwardCommand, HostCommand, SftpCommand, SyncCommand, TerminalCommand,
+    ZmodemCommand,
 };
 pub use domain_events::{
-    ContainerAppEvent, DeepLinkRequest, ForwardAppEvent, HostAppEvent, SftpAppEvent, SyncAppEvent,
-    TerminalAppEvent, ZmodemAppEvent,
+    DeepLinkRequest, ForwardAppEvent, HostAppEvent, SftpAppEvent, SyncAppEvent, TerminalAppEvent,
+    ZmodemAppEvent,
 };
 
 /// 应用顶层命令：按业务领域划分为子枚举。
@@ -42,8 +42,6 @@ pub enum AppCommand {
     Host(HostCommand),
     Sync(Box<SyncCommand>),
     Zmodem(ZmodemCommand),
-    /// 容器命令体量明显大于其它领域，装箱避免整个 AppCommand 被撑大。
-    Container(Box<ContainerCommand>),
     Ai(Box<AiCommand>),
 }
 
@@ -83,12 +81,6 @@ impl From<ZmodemCommand> for AppCommand {
     }
 }
 
-impl From<ContainerCommand> for AppCommand {
-    fn from(cmd: ContainerCommand) -> Self {
-        Self::Container(Box::new(cmd))
-    }
-}
-
 impl From<AiCommand> for AppCommand {
     fn from(cmd: AiCommand) -> Self {
         Self::Ai(Box::new(cmd))
@@ -103,7 +95,6 @@ pub enum AppEvent {
     Host(HostAppEvent),
     Sync(SyncAppEvent),
     Zmodem(ZmodemAppEvent),
-    Container(ContainerAppEvent),
     Ai(Box<AiAppEvent>),
     DeepLink { request: DeepLinkRequest },
 }
@@ -141,12 +132,6 @@ impl From<SyncAppEvent> for AppEvent {
 impl From<ZmodemAppEvent> for AppEvent {
     fn from(event: ZmodemAppEvent) -> Self {
         Self::Zmodem(event)
-    }
-}
-
-impl From<ContainerAppEvent> for AppEvent {
-    fn from(event: ContainerAppEvent) -> Self {
-        Self::Container(event)
     }
 }
 

@@ -68,13 +68,6 @@ pub(crate) fn handle_app_action(
             state.send_command(SftpCommand::SftpCancel { tab_id, op_id });
             Ok(format!("Requested transfer cancel: {op_id}"))
         }
-        AiUiActionRequest::OpenContainerExecTerminal => {
-            state
-                .session
-                .sidebar
-                .show_section(SidebarSection::Containers);
-            Ok("Switched to container sidebar".to_owned())
-        }
     }
 }
 
@@ -177,10 +170,6 @@ fn open_panel(
 ) -> Result<String, String> {
     match panel {
         AiWorkspacePanel::Sessions => state.session.sidebar.show_section(SidebarSection::Sessions),
-        AiWorkspacePanel::Containers => state
-            .session
-            .sidebar
-            .show_section(SidebarSection::Containers),
         AiWorkspacePanel::Sync => state
             .session
             .sidebar
@@ -199,7 +188,6 @@ fn open_panel(
 fn panel_label(panel: AiWorkspacePanel) -> &'static str {
     match panel {
         AiWorkspacePanel::Sessions => "sessions",
-        AiWorkspacePanel::Containers => "containers",
         AiWorkspacePanel::Sync => "sync",
         AiWorkspacePanel::Ai => "ai",
         AiWorkspacePanel::Monitor => "monitor",

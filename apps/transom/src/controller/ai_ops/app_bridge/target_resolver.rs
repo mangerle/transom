@@ -20,7 +20,7 @@ mod path;
 pub(in crate::controller) use headless::{
     HeadlessConnectContext, connect_headless_by_session_id, connect_headless_ssh_session,
 };
-pub(super) use path::{ensure_remote_dir, ensure_sftp, guard_readonly, shell_quote};
+pub(super) use path::{ensure_remote_dir, ensure_sftp, guard_readonly};
 
 /// 控制平面目标解析器：只读取当前会话与保存目录的元数据，不在审批前建立连接。
 pub(in crate::controller) struct ControllerTargetResolver {

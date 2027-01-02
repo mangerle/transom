@@ -73,14 +73,6 @@ pub enum ErrorCode {
     CloudSyncConflict,
     /// 云端还没有任何备份：首次拉取属预期状态，界面按提示而非故障处理。
     CloudSyncMissing,
-    /// 本机找不到可用的容器引擎，或引擎端点不可达。
-    ContainerUnavailable,
-    /// 容器引擎返回了非预期状态码或无法解析的响应。
-    ContainerApi,
-    /// 容器、镜像或容器内路径不存在。
-    ContainerNotFound,
-    /// 操作与容器当前状态冲突（如重复启动、运行中强制删除失败）。
-    ContainerConflict,
     /// 远端路径不存在；与通用 SFTP 故障分开，便于界面给出刷新或创建路径的恢复动作。
     SftpNotFound,
     /// SFTP 操作与当前文件状态冲突，例如目标已存在或版本条件不满足。

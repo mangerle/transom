@@ -85,7 +85,7 @@ The name: a *transom* is the crossbar in a doorway, and a porthole is a transom 
 | :--- | :--- | :--- |
 | Linux (Wayland / X11) | Primary interactive target | Full native CI, deb and AppImage release builds, XDG default-terminal integration, `ssh://` single-instance handoff. |
 | macOS (Intel / Apple silicon) | Supported | Native CI tests and Clippy, DMG and self-update zip, Ed25519-signed update manifest, LaunchServices `ssh://` registration, OS-native opener. |
-| Windows (x64 / arm64) | Supported | Native CI tests and Clippy, NSIS installer and portable zip, Ed25519-signed update manifest, named-pipe/WSL/WSLC container discovery, `ssh://` candidate registration, OS-native opener. |
+| Windows (x64 / arm64) | Supported | Native CI tests and Clippy, NSIS installer and portable zip, Ed25519-signed update manifest, `ssh://` candidate registration, OS-native opener. |
 
 CI runs on all three operating systems, but it is headless. Hardware- and driver-specific desktop behavior still needs a release smoke test on representative machines.
 
@@ -93,7 +93,7 @@ Explicit platform differences:
 
 - Default-terminal takeover uses the freedesktop XDG specification and is therefore Linux-only. macOS has no XDG-style default-terminal API, and Windows has no equivalent system-wide default-terminal registration; both platforms register `ssh://` as an application candidate and leave the final default choice to the user.
 - The macOS self-update archive replaces only `Transom.app/Contents/MacOS/transom`. `Info.plist` and bundle resources stay at the installed version; independent resources would require a `.pkg` or whole-bundle update path.
-- Windows WSL-backed container discovery, WSL Mosh, OpenSSH agent/Pageant, Docker Desktop, WSLC and Podman machine integration depend on those external tools being installed and configured. Linux terminal hyperlinks depend on `xdg-open`; macOS and Windows use their native opener APIs.
+- Windows WSL Mosh and OpenSSH agent/Pageant integration depend on those external tools being installed and configured. Linux terminal hyperlinks depend on `xdg-open`; macOS and Windows use their native opener APIs.
 
 ### Desktop integration (default terminal, `ssh://` links)
 

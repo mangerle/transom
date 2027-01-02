@@ -10801,7 +10801,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "transom-ai",
- "transom-container",
  "transom-core",
  "transom-net",
  "transom-platform",
@@ -10855,39 +10854,6 @@ dependencies = [
  "transom-core",
  "transom-platform",
  "uuid",
-]
-
-[[package]]
-name = "transom-container"
-version = "1.12.0"
-dependencies = [
- "base64 0.23.1",
- "bytes",
- "chrono",
- "command-group",
- "directories",
- "flume",
- "futures",
- "globset",
- "http-body-util",
- "hyper",
- "hyper-util",
- "log",
- "parking_lot 0.13.0",
- "reqwest 0.13.5",
- "rustls",
- "rustls-pki-types",
- "serde",
- "serde_json",
- "tar",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "transom-core",
- "transom-net",
- "webpki-roots 1.0.11",
- "zeroize",
 ]
 
 [[package]]

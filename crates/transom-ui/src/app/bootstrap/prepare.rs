@@ -70,10 +70,6 @@ pub(super) fn assemble_state(
     let key_wizard = cx.new(|_| KeyWizardView::new(default_ssh_dir(), services.command_tx.clone()));
     let replay = cx.new(|_| crate::record::ReplayModalView::new(services.recording_assets.clone()));
     let connection_prompts = cx.new(|_| crate::connection::ConnectionPromptsView::new());
-    let container_form =
-        cx.new(|_| crate::container::ContainerFormView::new(services.command_tx.clone()));
-    let container_run_form = cx.new(|_| crate::container::ContainerRunFormView::new());
-    let container_create_dialog = cx.new(|_| crate::container::ContainerCreateDialogView::new());
     let cloud_sync = cx.new(|_| CloudSyncView::new(services.sync_history.clone()));
     let update = cx.new(|_| crate::app::update::UpdateView::new());
     let ai_panel = cx.new(|cx| {
@@ -119,9 +115,6 @@ pub(super) fn assemble_state(
                     audit_viewer,
                     key_wizard,
                     replay,
-                    container_form,
-                    run_form: container_run_form,
-                    create_dialog: container_create_dialog,
                 },
                 inputs.quick_open_state.clone(),
                 SnippetPanelState {
@@ -145,7 +138,6 @@ pub(super) fn assemble_state(
             cloud_sync,
             update,
             monitor,
-            containers: crate::container::ContainerUiState::new(window, cx),
             editors,
             diff_viewer: None,
             broadcast: BroadcastBarState {

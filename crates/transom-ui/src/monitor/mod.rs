@@ -15,5 +15,5 @@ mod view;
 
 pub(crate) use entity::MonitorView;
 pub(crate) use panel_event::MonitorPanelEvent;
-pub(crate) use types::{MonitorSectionCollapse, SampleIntervalMode, SparklineChartType};
+pub(crate) use types::{MonitorSectionCollapse, SampleIntervalMode};
 pub(crate) use view::MonitorTabParams;

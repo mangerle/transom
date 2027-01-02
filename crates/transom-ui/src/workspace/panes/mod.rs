@@ -5,15 +5,12 @@ use crate::divider::{h_resizable, v_resizable};
 use crate::palette::Palette;
 use crate::pane_tree::LayoutNode;
 use gpui_kit::base::v_flex;
-use gpui_kit::component::Sizable;
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use gpui_kit::component::resizable::{ResizableState, resizable_panel};
 use gpui_kit::*;
 use transom_core::{Connection, SplitAxis, SplitId, TabId};
 use transom_ui_icons::AppIcon;
-use transom_ui_icons::AppIconElement;
 use transom_ui_icons::CustomIcon;
-use transom_ui_icons::DomainIcon;
 use transom_ui_icons::UiIcon;
 
 /// 渲染一帧窗格树时共享的上下文。
@@ -238,38 +235,6 @@ impl AppShell {
         if let Some(player) = self.state.workspace.tabs[index].player() {
             return div().size_full().child(player).into_any_element();
         }
-        if self.state.workspace.tabs[index]
-            .container_workspace()
-            .is_some()
-        {
-            if self.state.features.containers.fullscreen == Some(tab_id) {
-                return v_flex()
-                    .size_full()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(p.muted_foreground)
-                            .child(rust_i18n::t!("container.fullscreen.active").to_string()),
-                    )
-                    .child(
-                        gpui_kit::component::button::Button::new(ElementId::Name(
-                            format!("container-exit-fullscreen-{tab_id}").into(),
-                        ))
-                        .small()
-                        .child(AppIconElement::new(AppIcon::Ui(UiIcon::MINIMIZE)).small())
-                        .label(rust_i18n::t!("container.fullscreen_exit").to_string())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.state.features.containers.fullscreen = None;
-                            cx.notify();
-                        })),
-                    )
-                    .into_any_element();
-            }
-            return self.render_container_tab(tab_id, window, cx, p);
-        }
         if let Some(target_id) = self.state.workspace.tabs[index]
             .monitor()
             .map(|monitor| monitor.target_tab_id)
@@ -340,17 +305,9 @@ fn pane_context_menu(
     zoom_label: String,
     zoom_icon: AppIcon,
     app: Entity<AppShell>,
-    cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
+    _cx: &mut Context<gpui_kit::component::menu::PopupMenu>,
 ) -> gpui_kit::component::menu::PopupMenu {
-    let maybe_ssh_session_id = {
-        let shell = app.read(cx);
-        shell.state.workspace.tab(tab_id).and_then(|tab| {
-            let session = tab.session()?;
-            matches!(&session.connection, Connection::Ssh(_)).then_some(session.id)
-        })
-    };
-
-    let mut menu = menu
+    let menu = menu
         .item(crate::widgets::menu_item(
             rust_i18n::t!("ai.explain_recent_output").to_string(),
             AppIcon::Custom(CustomIcon::AI_SPARKLE),
@@ -434,27 +391,5 @@ fn pane_context_menu(
             },
         ));
 
-    if let Some(session_id) = maybe_ssh_session_id {
-        let container_app = app.clone();
-        menu = menu
-            .item(PopupMenuItem::separator())
-            .item(crate::widgets::menu_item(
-                rust_i18n::t!("menu.manage_containers").to_string(),
-                AppIcon::Domain(DomainIcon::CONTAINER),
-                move |_, window, cx| {
-                    container_app.update(cx, |this, cx| {
-                        crate::container::open_container_workspace_for_session(
-                            &mut this.state,
-                            session_id,
-                            window,
-                            cx,
-                        );
-                    });
-                },
-            ));
-    }
-
     menu
 }
-
-mod container_tab;

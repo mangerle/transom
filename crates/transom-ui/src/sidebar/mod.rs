@@ -60,9 +60,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use transom_core::{FolderId, SessionId};
 use transom_ui_icons::{AppIcon, UiIcon};
-pub(crate) use tree::{
-    ROW_CHEVRON_SIZE, ROW_HEIGHT_REM, ROW_ICON_SIZE, SidebarDragPreview, SidebarRow, indent_padding,
-};
+pub(crate) use tree::SidebarRow;
 use tree::{
     SessionRowRenderParams, SidebarDrag, SidebarTarget, build_rows, render_folder_row,
     render_session_row,

@@ -27,8 +27,6 @@ pub(crate) enum SidebarSection {
     Sessions,
     /// 纵向终端标签列表。
     Tabs,
-    /// 容器连接与引擎列表。
-    Containers,
     /// 云同步状态、冲突与历史。
     CloudSync,
 }
@@ -190,13 +188,13 @@ mod tests {
 
     #[test]
     fn switching_sections_keeps_exactly_one_active_view() {
-        let mut navigation = SidebarNavigation::new(true, SidebarSection::Containers);
+        let mut navigation = SidebarNavigation::new(true, SidebarSection::CloudSync);
 
         assert!(navigation.toggle_section(SidebarSection::Sessions));
         assert!(navigation.visible);
         assert_eq!(navigation.section, SidebarSection::Sessions);
         assert!(navigation.is_showing(SidebarSection::Sessions));
-        assert!(!navigation.is_showing(SidebarSection::Containers));
+        assert!(!navigation.is_showing(SidebarSection::CloudSync));
     }
 
     #[test]
@@ -223,20 +221,20 @@ mod tests {
             SidebarSection::Tabs
         );
         assert_eq!(
-            SidebarSection::Containers.resolved_for_tab_position(TabPosition::Top),
-            SidebarSection::Containers
+            SidebarSection::CloudSync.resolved_for_tab_position(TabPosition::Top),
+            SidebarSection::CloudSync
         );
     }
 
     #[test]
     fn toggling_visibility_preserves_selected_section() {
-        let mut navigation = SidebarNavigation::new(true, SidebarSection::Containers);
+        let mut navigation = SidebarNavigation::new(true, SidebarSection::CloudSync);
 
         navigation.toggle_visible();
         assert!(!navigation.visible);
-        assert_eq!(navigation.section, SidebarSection::Containers);
+        assert_eq!(navigation.section, SidebarSection::CloudSync);
 
         navigation.toggle_visible();
-        assert!(navigation.is_showing(SidebarSection::Containers));
+        assert!(navigation.is_showing(SidebarSection::CloudSync));
     }
 }

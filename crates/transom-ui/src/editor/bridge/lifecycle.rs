@@ -26,18 +26,13 @@ pub(crate) fn prune_tab_diff_overlay(app_state: &mut AppState, cx: &App) {
     }
 }
 
-/// 按存活标签集合裁剪编辑面板、对比面板与容器/Git 工作区订阅。
+/// 按存活标签集合裁剪编辑面板与对比面板。
 pub(crate) fn prune_tab_overlays(app_state: &mut AppState, cx: &mut Context<AppShell>) {
     let alive: Vec<TabId> = app_state.workspace.tabs.iter().map(|tab| tab.id).collect();
     app_state
         .features
         .editors
         .update(cx, |panels, _| panels.prune_dead_tabs(&alive));
-    app_state
-        .runtime
-        .tasks
-        .subscriptions
-        .prune_container_workspaces(&alive);
     prune_tab_diff_overlay(app_state, cx);
 }
 

@@ -4,7 +4,7 @@ use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::component::input::InlineToken;
 use gpui_kit::*;
 use transom_core::SessionId;
-use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, DomainIcon, UiIcon};
+use transom_ui_icons::{AppIcon, AppIconElement, DomainIcon, UiIcon};
 
 use crate::app::ai::slash_menu::step_slash_index;
 use crate::app::ai::view::AiAssistantView;
@@ -20,7 +20,6 @@ pub(crate) enum AiMentionKind {
         connected: bool,
         session_id: SessionId,
     },
-    ContainerEngine,
 }
 
 /// 输入框 `@` 提及候选项。
@@ -80,11 +79,6 @@ fn mention_icon_and_badge(kind: AiMentionKind) -> (AppIcon, String, bool) {
         } => (
             AppIcon::Ui(UiIcon::WEB_SERVER),
             rust_i18n::t!("ai.mention_badge_ssh").to_string(),
-            false,
-        ),
-        AiMentionKind::ContainerEngine => (
-            AppIcon::Custom(CustomIcon::DOCKER),
-            rust_i18n::t!("ai.mention_badge_docker").to_string(),
             false,
         ),
         AiMentionKind::Local => (

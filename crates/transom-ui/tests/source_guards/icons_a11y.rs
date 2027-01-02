@@ -9,7 +9,6 @@ fn large_lists_use_virtualization() {
     for (relative, required) in [
         ("src/editor/diff.rs", "render_diff_body("),
         ("src/diff_pane/controls.rs", "Diff::new("),
-        ("src/container/list/render.rs", "v_virtual_list"),
     ] {
         let content = std::fs::read_to_string(root.join(relative)).expect("读取列表文件失败");
         assert!(content.contains(required), "{relative} 必须使用虚拟列表");
@@ -33,7 +32,6 @@ fn file_lists_use_shared_file_type_icons() {
         "src/sftp/preview_view.rs",
         "src/editor/list.rs",
         "src/editor/view.rs",
-        "src/container/detail/files/row.rs",
     ] {
         let content = std::fs::read_to_string(root.join(relative)).expect("读取文件列表源码失败");
         assert!(

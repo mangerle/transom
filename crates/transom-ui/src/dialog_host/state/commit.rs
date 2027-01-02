@@ -20,10 +20,7 @@ impl ModalKind {
     }
 
     fn run_commit(self, app_state: &mut AppState, window: &mut Window, cx: &mut Context<AppShell>) {
-        if self.container_commit(app_state, window, cx).is_some()
-            || self.sftp_commit(app_state, window, cx)
-            || self.connection_commit(app_state, cx)
-        {
+        if self.sftp_commit(app_state, window, cx) || self.connection_commit(app_state, cx) {
             return;
         }
         self.tool_and_session_commit(app_state, window, cx);
@@ -123,29 +120,6 @@ impl ModalKind {
             ModalKind::EditorGotoLine => {
                 crate::editor::commit_editor_goto_line(app_state, window, cx)
             }
-            ModalKind::ContainerForm => app_state
-                .ui
-                .modals
-                .tools
-                .container_form
-                .update(cx, |view, cx| view.save(cx)),
-            ModalKind::ContainerFolderForm => app_state
-                .features
-                .containers
-                .sidebar
-                .update(cx, |sidebar, cx| sidebar.submit_folder_form(cx)),
-            ModalKind::ContainerRunForm => app_state
-                .ui
-                .modals
-                .tools
-                .run_form
-                .update(cx, |view, cx| view.submit(cx)),
-            ModalKind::ContainerCreate => app_state
-                .ui
-                .modals
-                .tools
-                .create_dialog
-                .update(cx, |view, cx| view.submit(cx)),
             ModalKind::SessionForm => app_state
                 .ui
                 .modals
@@ -196,10 +170,7 @@ impl ModalKind {
     /// 一律走 `as_ref()` 安全取值：关闭动作可能在对账把弹窗弹出栈之前就把状态
     /// 清空，这一帧仍可能渲染一次；用 `expect` 会把这条正常路径变成 panic。
     pub(in super::super) fn focus_target(self, app_state: &AppState, cx: &App) -> ModalFocus {
-        if let Some(target) = self
-            .container_focus_target(app_state, cx)
-            .or_else(|| self.sftp_focus_target(app_state, cx))
-        {
+        if let Some(target) = self.sftp_focus_target(app_state, cx) {
             return target;
         }
         self.tool_and_session_focus_target(app_state, cx)
@@ -259,49 +230,6 @@ impl ModalKind {
                     .as_ref()
                     .map(|modal| modal.input.clone())
             }),
-            ModalKind::ContainerForm => app_state
-                .ui
-                .modals
-                .tools
-                .container_form
-                .read(cx)
-                .state()
-                .map_or(ModalFocus::None, |form| {
-                    ModalFocus::Input(form.name.clone())
-                }),
-            ModalKind::ContainerFolderForm => app_state
-                .features
-                .containers
-                .sidebar
-                .read(cx)
-                .state
-                .engine_folder_form
-                .as_ref()
-                .map_or(ModalFocus::None, |form| {
-                    ModalFocus::Input(form.input.clone())
-                }),
-            ModalKind::ContainerRunForm => app_state
-                .ui
-                .modals
-                .tools
-                .run_form
-                .read(cx)
-                .state()
-                .map_or(ModalFocus::None, |form| {
-                    ModalFocus::Input(form.image.clone())
-                }),
-            ModalKind::ContainerCreate => app_state
-                .ui
-                .modals
-                .tools
-                .create_dialog
-                .read(cx)
-                .state()
-                .and_then(|dialog| {
-                    let workspace = app_state.container_workspace(dialog.tab_id)?;
-                    Some(workspace.read(cx).state.create_input.clone())
-                })
-                .map_or(ModalFocus::None, ModalFocus::Input),
             ModalKind::SessionForm => app_state
                 .ui
                 .modals

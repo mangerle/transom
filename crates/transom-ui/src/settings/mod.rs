@@ -13,7 +13,6 @@ pub(crate) use entity::{SettingsServices, SettingsView};
 pub(crate) use event::{SettingsEvent, SettingsRequest};
 pub(crate) use handler::{handle_settings_request, on_settings_event};
 mod appearance_page;
-mod containers_page;
 mod files_page;
 mod font_coverage;
 mod font_field;
@@ -72,7 +71,6 @@ pub(crate) fn page_entries() -> Vec<(&'static str, AppIcon)> {
         ("settings.tab_general", AppIcon::Ui(UiIcon::SETTINGS)),
         ("settings.tab_monitor", AppIcon::Custom(CustomIcon::CPU)),
         ("settings.tab_git", AppIcon::Ui(UiIcon::VCS)),
-        ("settings.tab_containers", AppIcon::Ui(UiIcon::DEPENDENCIES)),
         ("settings.tab_about", AppIcon::Ui(UiIcon::HELP)),
     ]
 }

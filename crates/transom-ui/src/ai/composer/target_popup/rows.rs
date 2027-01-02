@@ -3,7 +3,7 @@
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::*;
 use transom_core::{SessionId, TabId};
-use transom_ui_icons::{AppIcon, AppIconElement, CustomIcon, DomainIcon, UiIcon};
+use transom_ui_icons::{AppIcon, AppIconElement, DomainIcon, UiIcon};
 
 use crate::app::ai::mention_menu::{AiMentionCandidate, AiMentionKind};
 use crate::app::ai::state::ActiveAiSessionInfo;
@@ -238,10 +238,6 @@ pub(super) fn render_other_row(
         AiMentionKind::Local => (
             AppIcon::Domain(DomainIcon::TERMINAL),
             format!("{} (@{})", item.detail, item.token),
-        ),
-        AiMentionKind::ContainerEngine => (
-            AppIcon::Custom(CustomIcon::DOCKER),
-            format!("Docker · {}", item.label),
         ),
         AiMentionKind::SshHost { .. } => {
             (AppIcon::Ui(UiIcon::WEB_SERVER), format!("@{}", item.token))

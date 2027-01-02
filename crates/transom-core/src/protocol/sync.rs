@@ -95,8 +95,6 @@ pub struct SyncDocumentSummary {
     pub sessions: usize,
     pub folders: usize,
     pub identities: usize,
-    pub engines: usize,
-    pub engine_folders: usize,
     pub secrets: usize,
 }
 
@@ -107,8 +105,6 @@ impl SyncDocumentSummary {
             sessions: catalog.sessions.len(),
             folders: catalog.folders.len(),
             identities: catalog.identities.len(),
-            engines: catalog.engines.len(),
-            engine_folders: catalog.engine_folders.len(),
             secrets: 0,
         }
     }
@@ -119,8 +115,6 @@ impl SyncDocumentSummary {
             sessions: document.sessions.len(),
             folders: document.folders.len(),
             identities: document.identities.len(),
-            engines: document.engines.len(),
-            engine_folders: document.engine_folders.len(),
             secrets: document.secrets.as_ref().map_or(0, Vec::len),
         }
     }

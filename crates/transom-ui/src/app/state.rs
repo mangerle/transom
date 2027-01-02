@@ -45,8 +45,6 @@ use transom_platform::shell::ShellOption;
 pub(crate) struct AutomationState {
     /// 定时 Git 同步的分钟节拍。
     pub(crate) git_sync_schedule: GitSyncScheduler,
-    /// 上次容器自动清理时间；关闭自动化后清空，重新开启从头计时。
-    pub(crate) container_auto_prune_last: Option<std::time::Instant>,
 }
 
 /// 应用级界面反馈、通知队列与帧副作用调度状态。
@@ -141,7 +139,6 @@ pub(crate) struct FeatureState {
     /// 窗口级应用更新状态：启动检查、侧栏提示与更新弹窗共享同一份状态机。
     pub(crate) update: Entity<crate::app::update::UpdateView>,
     pub(crate) monitor: Entity<crate::monitor::MonitorView>,
-    pub(crate) containers: crate::container::ContainerUiState,
     pub(crate) editors: Entity<EditorPanels>,
     pub(crate) diff_viewer: Option<Entity<crate::diff_viewer::DiffViewerView>>,
     pub(crate) broadcast: BroadcastBarState,

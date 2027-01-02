@@ -13,7 +13,7 @@
 
 use gpui_kit::{Subscription, Task};
 use std::collections::{HashMap, VecDeque};
-use transom_core::{SessionId, TabId};
+use transom_core::SessionId;
 
 /// 可替换的后台任务。
 pub(crate) struct BackgroundTasks {
@@ -49,10 +49,6 @@ pub(crate) struct PanelSubscriptions {
     pub(crate) editor: Option<Subscription>,
     pub(crate) monitor: Option<Subscription>,
     pub(crate) forward: HashMap<transom_core::TabId, Subscription>,
-    /// 容器工作区发往外壳的意图事件：一个标签一份订阅，按标签回收。
-    pub(crate) container_workspaces: HashMap<TabId, Subscription>,
-    /// 容器引擎侧栏发往外壳的意图事件：侧栏是单例实体。
-    pub(crate) container_sidebar: Option<Subscription>,
     /// 会话侧栏发往外壳的意图事件：侧栏是单例实体。
     pub(crate) session_sidebar: Option<Subscription>,
     /// 云同步视图发往外壳的意图事件：单例实体。
@@ -62,12 +58,6 @@ pub(crate) struct PanelSubscriptions {
     pub(crate) settings: Option<Subscription>,
     /// 会话表单：保存落目录与删除会话由外壳处理。
     pub(crate) session_form: Option<Subscription>,
-    /// 容器引擎连接表单：保存落目录与删除连接由外壳处理。
-    pub(crate) container_form: Option<Subscription>,
-    /// 运行容器表单：提交后的命令投递与通知由外壳处理。
-    pub(crate) container_run_form: Option<Subscription>,
-    /// 拉取/新建弹窗：主输入校验、命令投递与关闭由外壳处理。
-    pub(crate) container_create: Option<Subscription>,
     pub(crate) known_hosts: Option<Subscription>,
     /// 连接确认弹窗：凭据暂存与剪贴板授权由外壳处理。
     pub(crate) connection_prompts: Option<Subscription>,
@@ -93,16 +83,11 @@ impl PanelSubscriptions {
             editor: None,
             monitor: None,
             forward: HashMap::new(),
-            container_workspaces: HashMap::new(),
-            container_sidebar: None,
             session_sidebar: None,
             cloud_sync: None,
             update: None,
             settings: None,
             session_form: None,
-            container_form: None,
-            container_run_form: None,
-            container_create: None,
             known_hosts: None,
             connection_prompts: None,
             key_wizard: None,
@@ -116,15 +101,6 @@ impl PanelSubscriptions {
         }
     }
 
-    /// 丢弃已关闭标签的容器工作区事件订阅。
-    ///
-    /// 设计原理（Why）：订阅的生命周期必须跟随标签，而不是跟随进程。关闭窗格、
-    /// 关闭整组、删除会话与连接失败四条路径最终都会走外壳的存活标签裁剪，因此
-    /// 集中在这里按 `TabId` 回收即可，避免某个关闭入口漏掉后订阅一直留在映射里。
-    pub(crate) fn prune_container_workspaces(&mut self, alive: &[TabId]) {
-        self.container_workspaces
-            .retain(|tab_id, _| alive.contains(tab_id));
-    }
 }
 
 /// 聚合应用外壳持有的全部后台异步任务与事件订阅。

@@ -177,17 +177,6 @@ impl AppShell {
                 cx.notify();
             },
         ));
-        self.state.runtime.tasks.subscriptions.container_sidebar = Some(cx.subscribe(
-            &self.state.features.containers.sidebar,
-            |shell, _view, event: &crate::container::ContainerSidebarEvent, cx| {
-                shell
-                    .state
-                    .ui
-                    .window_requests
-                    .push_container_sidebar(event.clone());
-                cx.notify();
-            },
-        ));
         self.state.runtime.tasks.subscriptions.session_sidebar = Some(cx.subscribe(
             &self.state.session.session_sidebar,
             |shell, _view, event: &crate::sidebar::SessionSidebarEvent, cx| {
@@ -292,26 +281,6 @@ impl AppShell {
                 shell.on_session_form_event(event, window, cx);
             },
         ));
-        self.state.runtime.tasks.subscriptions.container_form = Some(cx.subscribe_in(
-            &self.state.ui.modals.tools.container_form,
-            window,
-            |shell, _view, event: &crate::container::ContainerFormEvent, window, cx| {
-                crate::container::on_container_form_event(&mut shell.state, event, window, cx);
-            },
-        ));
-        self.state.runtime.tasks.subscriptions.container_run_form = Some(cx.subscribe(
-            &self.state.ui.modals.tools.run_form,
-            |shell, _view, event: &crate::container::ContainerRunFormEvent, cx| {
-                crate::container::on_container_run_form_event(&mut shell.state, event, cx);
-            },
-        ));
-        self.state.runtime.tasks.subscriptions.container_create = Some(cx.subscribe_in(
-            &self.state.ui.modals.tools.create_dialog,
-            window,
-            |shell, _view, event: &crate::container::ContainerCreateDialogEvent, window, cx| {
-                crate::container::on_container_create_event(&mut shell.state, event, window, cx);
-            },
-        ));
         self.state.runtime.tasks.subscriptions.cloud_sync = Some(cx.subscribe_in(
             &self.state.features.cloud_sync,
             window,
@@ -397,7 +366,6 @@ impl AppShell {
                         if minute_elapsed >= 60 {
                             minute_elapsed = 0;
                             this.tick_git_sync(cx);
-                            this.tick_container_cleanup(cx);
                         }
                     })
                     .is_err()

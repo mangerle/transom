@@ -252,37 +252,6 @@ fn apply_palette_target(
                 crate::snippets::apply_snippet(app_state, &snippet, execute, cx);
             }
         }
-        Some(PaletteTarget::Container {
-            tab_id,
-            container_id,
-        }) => {
-            app_state.ui.window_requests.push_activate_tab(tab_id);
-            if let Some(workspace) = app_state.container_workspace(tab_id) {
-                workspace.update(cx, |workspace, _| {
-                    workspace
-                        .state
-                        .apply_section(crate::container::ContainerSection::Containers);
-                });
-            }
-            if let Some(workspace) = app_state.container_workspace(tab_id) {
-                workspace.update(cx, |workspace, _| {
-                    workspace.select_container_item(container_id)
-                });
-            }
-            cx.notify();
-        }
-        Some(PaletteTarget::ContainerLifecycle {
-            tab_id,
-            container_name,
-            action,
-        }) => {
-            if let Some(workspace) = app_state.container_workspace(tab_id) {
-                workspace.update(cx, |workspace, cx| {
-                    workspace.container_lifecycle(container_name, action, cx);
-                });
-            }
-            cx.notify();
-        }
         // 动作已由组件派发；None 表示索引失效，静默忽略。
         Some(PaletteTarget::Action) | None => {}
     }

@@ -248,14 +248,6 @@ static SETTINGS_PAGES: &[PageSpec] = &[
         ],
     },
     PageSpec {
-        title_key: "settings.tab_containers",
-        icon: AppIcon::Ui(UiIcon::DEPENDENCIES),
-        groups: &[plain(
-            GroupSearch::ContainerRegistries,
-            SettingsView::render_settings_container_registries,
-        )],
-    },
-    PageSpec {
         title_key: "settings.tab_about",
         icon: AppIcon::Ui(UiIcon::HELP),
         groups: &[

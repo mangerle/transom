@@ -1,7 +1,6 @@
 //! 串口、Telnet、本地 Shell 连接契约与连接总枚举。
 
 use super::ssh::{AuthMethod, SessionOptions, SshConnection};
-use crate::model::container::ContainerEngineProfile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -74,8 +73,6 @@ pub enum Connection {
     Mosh(MoshConnection),
     /// FTP/FTPS 文件传输会话：不产生终端，连接成功后直接打开文件面板。
     Ftp(FtpConnection),
-    /// 容器引擎管理工作区：打开的是三栏管理页，不建立终端连接。
-    ContainerEngine(ContainerEngineProfile),
     /// RDP 远程桌面连接会话：打开远程图形桌面视图。
     Rdp(RdpConnection),
 }

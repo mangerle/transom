@@ -83,7 +83,7 @@
 | :--- | :--- | :--- |
 | Linux（Wayland / X11） | 主要交互开发平台 | 完整原生 CI、deb 与 AppImage 发布构建、XDG 默认终端集成、`ssh://` 单实例转交。 |
 | macOS（Intel / Apple silicon） | 支持 | 原生 CI 测试与 Clippy、DMG 与自更新 zip、Ed25519 签名的更新清单、LaunchServices `ssh://` 注册、系统原生打开能力。 |
-| Windows（x64 / arm64） | 支持 | 原生 CI 测试与 Clippy、NSIS 安装包与便携 zip、Ed25519 签名的更新清单、命名管道/WSL/WSLC 容器发现、`ssh://` 候选注册、系统原生打开能力。 |
+| Windows（x64 / arm64） | 支持 | 原生 CI 测试与 Clippy、NSIS 安装包与便携 zip、Ed25519 签名的更新清单、`ssh://` 候选注册、系统原生打开能力。 |
 
 三个平台的 CI 都会真实运行，但属于无头测试；具体硬件、显卡或桌面环境仍应在代表性机器上做发布前冒烟验证。
 
@@ -91,7 +91,7 @@
 
 - 默认终端接管遵循 freedesktop XDG 规范，因此只在 Linux 提供。macOS 没有 XDG 式系统默认终端 API，Windows 也没有等价的全系统默认终端注册；两端只登记 `ssh://` 应用候选，最终默认项由用户选择。
 - macOS 自更新压缩包只替换 `Transom.app/Contents/MacOS/transom`，`Info.plist` 与包内资源保持安装时版本；需要独立更新资源时必须改为 `.pkg` 或整包替换路径。
-- Windows 的 WSL 容器发现、WSL Mosh、OpenSSH Agent/Pageant、Docker Desktop、WSLC 与 Podman machine 集成依赖对应外部工具已安装并配置。Linux 终端超链接依赖 `xdg-open`，macOS 与 Windows 使用系统原生打开接口。
+- Windows 的 WSL Mosh 与 OpenSSH Agent/Pageant 集成依赖对应外部工具已安装并配置。Linux 终端超链接依赖 `xdg-open`，macOS 与 Windows 使用系统原生打开接口。
 
 ### 桌面集成（默认终端、`ssh://` 链接）
 

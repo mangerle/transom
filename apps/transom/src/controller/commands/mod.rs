@@ -8,7 +8,6 @@ pub(in crate::controller) mod forward;
 mod host;
 mod sync;
 
-use super::container_ops::handle_container_command;
 use super::lifecycle::{ConnectingTab, ShutdownTables, drop_local_host, shutdown_all};
 use super::pty::{ConnectDispatch, dispatch_connect};
 use super::sftp_exec::{SftpDispatch, dispatch_sftp_op};
@@ -53,10 +52,6 @@ pub(super) async fn handle_command(
         }
         AppCommand::Zmodem(cmd) => {
             handle_zmodem_command(state, cmd);
-            LoopControl::Continue
-        }
-        AppCommand::Container(cmd) => {
-            handle_container_command(state, ctx, *cmd);
             LoopControl::Continue
         }
         AppCommand::Ai(cmd) => {
@@ -122,7 +117,7 @@ async fn handle_terminal_command(
             LoopControl::Continue
         }
         TerminalCommand::CloseTab { tab_id } => {
-            close_tab(state, ctx, tab_id);
+            close_tab(state, tab_id);
             LoopControl::Continue
         }
         TerminalCommand::Shutdown => LoopControl::Shutdown,
@@ -202,7 +197,7 @@ fn start_connect(state: &mut ControllerState, dispatch: ConnectDispatch) {
 }
 
 /// 关闭标签：注销连接意图与全部附属任务，优雅断开远端。
-fn close_tab(state: &mut ControllerState, ctx: &ControllerCtx, tab_id: TabId) {
+fn close_tab(state: &mut ControllerState, tab_id: TabId) {
     // 关闭即注销连接意图并取消建连任务：DNS/握手/认证等待中的连接随任务
     // 中止，迟到的完成结果被接入裁决拒收。
     if let Some(entry) = state.connecting.remove(&tab_id) {
@@ -218,15 +213,6 @@ fn close_tab(state: &mut ControllerState, ctx: &ControllerCtx, tab_id: TabId) {
             true
         }
     });
-    // 容器工作区与终端会话互不影响，但同一标签关闭时必须一起回收。
-    if let Some(task) = state.container_connects.remove(&tab_id) {
-        task.abort();
-    }
-    if let Some(mut workspace) = state.container_workspaces.remove(&tab_id) {
-        for request_id in workspace.shutdown() {
-            ctx.container.finish(request_id);
-        }
-    }
 }
 
 /// 停机收尾：中止在途云同步、停全部后台任务、断开全部远端并限时等待。
@@ -235,7 +221,6 @@ fn close_tab(state: &mut ControllerState, ctx: &ControllerCtx, tab_id: TabId) {
 /// 让远端断开会话随运行时关闭被取消。
 pub(super) async fn shutdown(
     state: &mut ControllerState,
-    ctx: &ControllerCtx,
     shutdown_tx: &std::sync::mpsc::Sender<()>,
 ) {
     // 在途云同步没有可续传的事务，停机即中止。
@@ -251,16 +236,6 @@ pub(super) async fn shutdown(
     })
     .await;
     state.monitor_set.shutdown().await;
-    // 容器工作区：中止探测、长任务与一次性查询，不留脱缰任务。
-    for (_, handle) in state.container_connects.drain() {
-        handle.abort();
-    }
-    for (_, mut workspace) in state.container_workspaces.drain() {
-        workspace.shutdown();
-    }
-    state.container_ops.shutdown().await;
-    // 容器任务取消时只同步登记探针清理项；运行时关闭前在这里统一清空。
-    ctx.container.shutdown().await;
     // 取消并回收所有在途 AI 运行任务。
     super::ai_ops::shutdown_ai_runs(state).await;
     let _ = shutdown_tx.send(());

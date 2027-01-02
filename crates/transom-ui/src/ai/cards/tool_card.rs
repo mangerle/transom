@@ -46,7 +46,7 @@ pub(in crate::app::ai) fn render_tool_card(
 
     let is_cmd = matches!(
         tool_name.as_str(),
-        "remote_exec" | "remote_exec_bulk" | "container_ops"
+        "remote_exec" | "remote_exec_bulk"
     );
     let on_toggle = callbacks.on_toggle_expand;
     let row_title = if summary.trim().is_empty() {

@@ -121,9 +121,6 @@ impl AppShell {
                 &p,
             ));
         }
-        if let Some(tab_id) = self.state.features.containers.fullscreen {
-            overlays.push(self.render_container_fullscreen(tab_id, window, cx, &p));
-        }
         overlays
     }
 }

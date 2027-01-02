@@ -67,9 +67,6 @@ pub(crate) fn validate_software_action(
         AppBridgeDomain::PortForwardOps => {
             parse_app_action::<PortForwardOpsAction>(domain.as_str(), action, args).map(|_| ())
         }
-        AppBridgeDomain::ContainerWorkspace => {
-            parse_app_action::<ContainerWorkspaceAction>(domain.as_str(), action, args).map(|_| ())
-        }
         AppBridgeDomain::AppSettingsOps => {
             parse_app_action::<AppSettingsOpsAction>(domain.as_str(), action, args).map(|_| ())
         }
@@ -242,30 +239,6 @@ pub enum PortForwardOpsAction {
     Probe {
         forward_id: String,
     },
-}
-
-/// 领域 6：`container_workspace` 强类型动作。
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case")]
-pub enum ContainerWorkspaceAction {
-    DiscoverEngines,
-    ListContainers,
-    InspectContainer,
-    ContainerLogs,
-    StartContainer,
-    StopContainer,
-    RestartContainer,
-    RemoveContainer,
-    CreateAndStartContainer,
-    DeployComposeYaml,
-    ListImages,
-    PullImage,
-    RemoveImage,
-    ListNetworks,
-    ListVolumes,
-    ComposeUp,
-    ComposeDown,
-    OpenExecTerminal,
 }
 
 /// 领域 9：`app_settings_ops` 强类型动作。

@@ -11,8 +11,7 @@ use crate::sftp::PendingEditorClose;
 use crate::tiling::StripEntry;
 use gpui_kit::*;
 use transom_core::{
-    Connection, ContainerCommand, GroupId, SavedTabGroup, Session, SessionCatalog, TabId,
-    TerminalCommand,
+    Connection, GroupId, SavedTabGroup, Session, SessionCatalog, TabId, TerminalCommand,
 };
 
 impl AppShell {
@@ -301,10 +300,6 @@ impl AppShell {
                     super::TabCloseAction::CloseTerminal { tab_id } => {
                         self.state
                             .send_command(TerminalCommand::CloseTab { tab_id });
-                    }
-                    super::TabCloseAction::DisconnectContainer { tab_id } => {
-                        self.state
-                            .send_command(ContainerCommand::Disconnect { tab_id });
                     }
                     super::TabCloseAction::DropOnly => {}
                 }

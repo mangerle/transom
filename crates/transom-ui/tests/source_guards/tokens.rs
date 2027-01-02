@@ -27,11 +27,6 @@ fn key_structural_sizes_use_rem_tokens() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let checks = [
         (
-            "src/container/list/render.rs",
-            &[".h(px(40.0))", ".h(px(40))"][..],
-            "rems(2.5)",
-        ),
-        (
             "src/sidebar/tree/mod.rs",
             &[".h(px(38.0))"][..],
             "ROW_HEIGHT_REM",
@@ -191,12 +186,6 @@ fn feedback_uses_theme_and_progress_components() {
         "拖拽预览必须读取主题调色板"
     );
     assert!(!drag.contains("hsla("), "拖拽预览不得硬编码颜色");
-    let system_df = std::fs::read_to_string(root.join("src/container/system_df_dialog.rs"))
-        .expect("读取磁盘用量弹窗失败");
-    assert!(
-        !system_df.contains("\"...\".to_string()"),
-        "加载态不得使用字符点"
-    );
 }
 
 /// 选择型控件和应用内命令必须使用正确的语义组件与变体。
@@ -214,12 +203,6 @@ fn selection_and_command_semantics_are_explicit() {
     assert!(
         !snippets.contains(".link()"),
         "应用内新增命令不得使用 Link 语义"
-    );
-    let container_list = std::fs::read_to_string(root.join("src/container/list/render.rs"))
-        .expect("读取容器列表失败");
-    assert!(
-        !container_list.contains(".left_0()"),
-        "选中行不得使用左侧强调条"
     );
 }
 

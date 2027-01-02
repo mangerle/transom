@@ -10,12 +10,10 @@
 use super::{SessionMenuData, TabContent, TabProgress, TabStatus, WorkspaceTab};
 use crate::app::AppState;
 use crate::palette::Palette;
-use crate::session_appearance::{session_color, session_icon};
 use crate::workspace::pane_status_indicator;
 use gpui_kit::*;
-use transom_core::ContainerEngineKind;
 use transom_ui_icons::AppIcon;
-use transom_ui_icons::{CustomIcon, DomainIcon, UiIcon};
+use transom_ui_icons::{DomainIcon, UiIcon};
 
 /// 单个标签条目的完整展示数据。
 pub(crate) struct TabPresentation {
@@ -79,21 +77,6 @@ pub(crate) fn tab_icon(
     if tab.is_monitor() {
         return (AppIcon::Domain(DomainIcon::MONITOR), p.primary);
     }
-    if let Some(profile) = tab.container_profile() {
-        let icon = session_icon(profile.icon).unwrap_or_else(|| {
-            if profile.engine.kind == ContainerEngineKind::Docker {
-                CustomIcon::DOCKER.into()
-            } else {
-                AppIcon::Domain(DomainIcon::CONTAINER)
-            }
-        });
-        let color = session_color(profile.color).unwrap_or(if active {
-            p.sidebar_accent_foreground
-        } else {
-            p.muted_foreground
-        });
-        return (icon, color);
-    }
     let appearance = state.session_appearance(tab);
     let Some(session) = tab.session() else {
         return (
@@ -138,7 +121,6 @@ pub(crate) fn tab_subtitle(tab: &WorkspaceTab) -> String {
             .unwrap_or_default(),
         TabContent::Player(_) => rust_i18n::t!("tab_subtitle.player").to_string(),
         TabContent::Monitor(_) => rust_i18n::t!("tab_subtitle.monitor").to_string(),
-        TabContent::Containers(_) => rust_i18n::t!("tab_subtitle.containers").to_string(),
         TabContent::Rdp(_) => rust_i18n::t!("rdp.desktop").to_string(),
     }
 }
@@ -152,13 +134,6 @@ pub(crate) fn compact_tab_icon(tab: &WorkspaceTab) -> AppIcon {
             .unwrap_or_else(|| AppIcon::Ui(UiIcon::ERROR)),
         TabContent::Player(_) | TabContent::Monitor(_) | TabContent::Rdp(_) => {
             AppIcon::Domain(DomainIcon::MONITOR)
-        }
-        TabContent::Containers(container) => {
-            if container.profile.engine.kind == ContainerEngineKind::Docker {
-                CustomIcon::DOCKER.into()
-            } else {
-                AppIcon::Domain(DomainIcon::CONTAINER)
-            }
         }
     }
 }

@@ -1,7 +1,5 @@
 //! 控制平面软件操作统一桥接层。
 
-mod container_deploy;
-mod dev;
 mod file_io;
 pub(in crate::controller) mod forward_ops;
 pub(in crate::controller::ai_ops) mod local_ops;
@@ -347,7 +345,6 @@ impl AppActionBridge for ControllerAppActionBridge {
             AppBridgeDomain::SftpTransfer => {
                 system::handle_sftp_transfer(self, action, &args).await
             }
-            AppBridgeDomain::ContainerWorkspace => dev::handle_container(self, action, &args).await,
             AppBridgeDomain::AppSettingsOps => system::handle_settings(self, action, &args).await,
             AppBridgeDomain::AiMemorySkills => {
                 memory::handle_memory_skills(self, action, &args).await

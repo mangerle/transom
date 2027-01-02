@@ -199,24 +199,6 @@ impl AppShell {
                 .section()
                 .resolved_for_tab_position(app_settings(cx).window.tab_position);
             let content = match section {
-                SidebarSection::Containers => {
-                    // 目录与连接状态由外壳按渲染快照注入，侧栏实体不反查外壳。
-                    let sidebar = self.state.features.containers.sidebar.clone();
-                    let profile_states = self.state.container_profile_states(cx);
-                    let active = self.state.active_engine_profile_id();
-                    let state = sidebar.read(cx);
-                    crate::container::render_container_sidebar(
-                        crate::container::ContainerSidebarParams {
-                            view: &sidebar,
-                            state: &state.state,
-                            cx,
-                            catalog: &self.state.session.catalog,
-                            active,
-                            profile_states: &profile_states,
-                        },
-                        p,
-                    )
-                }
                 SidebarSection::CloudSync => {
                     self.state.features.cloud_sync.clone().into_any_element()
                 }

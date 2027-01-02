@@ -20,7 +20,6 @@ pub enum AiPanelCapability {
     HostMonitor,
     PortForward,
     SftpTransfer,
-    ContainerWorkspace,
     Settings,
     MemorySkills,
     RemoteExec,
@@ -40,7 +39,6 @@ impl AiPanelCapability {
         Self::HostMonitor,
         Self::PortForward,
         Self::SftpTransfer,
-        Self::ContainerWorkspace,
         Self::Settings,
         Self::MemorySkills,
         Self::RemoteExec,
@@ -60,7 +58,6 @@ impl AiPanelCapability {
             Self::HostMonitor => "host_monitor",
             Self::PortForward => "port_forward",
             Self::SftpTransfer => "sftp_transfer",
-            Self::ContainerWorkspace => "container_workspace",
             Self::Settings => "settings",
             Self::MemorySkills => "memory_skills",
             Self::RemoteExec => "remote_exec",
@@ -127,10 +124,6 @@ pub const BUILTIN_TOOL_CATALOG: &[AiToolCatalogEntry] = &[
         capability: AiPanelCapability::PortForward,
     },
     AiToolCatalogEntry {
-        name: "container_workspace",
-        capability: AiPanelCapability::ContainerWorkspace,
-    },
-    AiToolCatalogEntry {
         name: "app_settings_ops",
         capability: AiPanelCapability::Settings,
     },
@@ -157,10 +150,6 @@ pub const BUILTIN_TOOL_CATALOG: &[AiToolCatalogEntry] = &[
     AiToolCatalogEntry {
         name: "inspect_host_runtime",
         capability: AiPanelCapability::HostMonitor,
-    },
-    AiToolCatalogEntry {
-        name: "container_ops",
-        capability: AiPanelCapability::ContainerWorkspace,
     },
     AiToolCatalogEntry {
         name: "get_recent_blocks",

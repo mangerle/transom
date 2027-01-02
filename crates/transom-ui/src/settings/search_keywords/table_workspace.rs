@@ -206,19 +206,6 @@ pub(super) const UPDATE: (&str, &[&str]) = (
     ],
 );
 
-pub(super) const CONTAINER_REGISTRIES: (&str, &[&str]) = (
-    "settings.container_registries_group",
-    &[
-        "settings.container_registries_desc",
-        "settings.add_registry",
-        "settings.edit_registry",
-        "settings.registry_name",
-        "settings.registry_url",
-        "settings.registry_username",
-        "settings.registry_default",
-    ],
-);
-
 pub(super) const GIT_EXECUTABLE: (&str, &[&str]) = (
     "settings.git_executable_group",
     &[

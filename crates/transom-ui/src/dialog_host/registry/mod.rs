@@ -17,10 +17,8 @@
 //! 而不是在调用点特判。
 use super::{ModalKind, ModalSpec};
 use crate::app::{AppState, ModalHub};
-use crate::container::ContainerUiState;
 use crate::diff_viewer::DiffViewerView;
 use crate::keymap::ShortcutRecordingState;
-use crate::workspace::WorkspaceState;
 use gpui_kit::{App, Entity, Pixels, Window};
 
 mod checks;
@@ -57,8 +55,6 @@ pub(super) struct DialogCheckState<'a> {
     pub(super) shortcut_recording: &'a ShortcutRecordingState,
     pub(super) diff_viewer: &'a Option<Entity<DiffViewerView>>,
     pub(super) update: &'a Entity<crate::app::update::UpdateView>,
-    pub(super) containers: &'a ContainerUiState,
-    pub(super) workspace: &'a WorkspaceState,
 }
 
 impl<'a> DialogCheckState<'a> {
@@ -69,8 +65,6 @@ impl<'a> DialogCheckState<'a> {
             shortcut_recording: &state.ui.shortcut_recording,
             diff_viewer: &state.features.diff_viewer,
             update: &state.features.update,
-            containers: &state.features.containers,
-            workspace: &state.workspace,
         }
     }
 }
@@ -248,146 +242,6 @@ pub(super) static MODALS: &[ModalEntry] = &[
         slug: "diff-viewer",
         width: ModalWidth::Viewport(0.94),
         is_open: checks::diff_viewer_open,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerForm,
-        slug: "container-form",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::FILTER),
-        is_open: checks::container_form_open,
-        field_values: checks::container_form_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerFolderForm,
-        slug: "container-folder-form",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::INPUT),
-        is_open: checks::container_folder_form_open,
-        field_values: checks::container_folder_form_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerRunForm,
-        slug: "container-run",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::CONTAINER_RUN),
-        is_open: checks::container_run_form_open,
-        field_values: checks::container_run_form_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerCreate,
-        slug: "container-create",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::CONFIRM),
-        is_open: checks::container_create_open,
-        field_values: checks::container_create_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerConfirm,
-        slug: "container-confirm",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::CONFIRM),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerRename,
-        slug: "container-rename",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::INPUT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerTagImage,
-        slug: "container-tag-image",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::INPUT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerCommit,
-        slug: "container-commit",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::FILTER),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerUpdate,
-        slug: "container-update",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::INPUT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerNetworkConnect,
-        slug: "container-network-connect",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::INPUT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerExportConfig,
-        slug: "container-export-config",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::AUDIT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerFileRename,
-        slug: "container-file-rename",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::INPUT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerFileNewDir,
-        slug: "container-file-new-dir",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::INPUT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerHub,
-        slug: "container-hub",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::AUDIT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerPush,
-        slug: "container-push",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::FILTER),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerSystemDf,
-        slug: "container-system-df",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::AUDIT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerBuild,
-        slug: "container-build",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::AUDIT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerForward,
-        slug: "container-forward",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::FILTER),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerPods,
-        slug: "container-pods",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::AUDIT),
-        is_open: checks::workspace_modal_placeholder,
-        field_values: checks::no_values,
-    },
-    ModalEntry {
-        kind: ModalKind::ContainerQuadlet,
-        slug: "container-quadlet",
-        width: ModalWidth::Token(crate::theme::tokens::dialog::AUDIT),
-        is_open: checks::workspace_modal_placeholder,
         field_values: checks::no_values,
     },
     ModalEntry {
